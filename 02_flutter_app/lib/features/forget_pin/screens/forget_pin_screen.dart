@@ -383,6 +383,11 @@ class _ForgetPinScreenState extends State<ForgetPinScreen> {
               prefixIcon: Icon(Icons.email_outlined),
             ),
           ),
+          const SizedBox(height: 8),
+          Text(
+            'email_otp_no_verified_email_contact_support'.tr,
+            style: const TextStyle(color: AmialColors.textMuted, height: 1.5),
+          ),
           const SizedBox(height: 16),
           FilledButton.icon(
             onPressed: _busy || _resendSeconds > 0 ? null : _requestCode,
