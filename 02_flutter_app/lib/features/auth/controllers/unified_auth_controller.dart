@@ -285,9 +285,11 @@ class UnifiedAuthController extends GetxController implements GetxService {
 
   /// يطلب إرسال رمز تفعيل جديد لحسابٍ اعتمده موثّق (عند انتهاء صلاحية الرمز الأول).
   Future<({bool ok, int resendAfterSeconds, String message})>
-      requestActivationCode(String email) async {
+      requestActivationCode(String identifier, {bool byPhone = false}) async {
     try {
-      final r = await repo.requestActivationOtp(email.trim());
+      final r = byPhone
+          ? await repo.requestPhoneActivationOtp(identifier.trim())
+          : await repo.requestActivationOtp(identifier.trim());
       if (r.statusCode == 200 && r.body is Map && r.body['success'] == true) {
         final meta = r.body['meta'] is Map ? r.body['meta'] as Map : const {};
         final resend = int.tryParse('${meta['resend_after_seconds']}') ?? 60;
