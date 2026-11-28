@@ -144,4 +144,26 @@ class MuwathaqRegistrationHardeningTest extends TestCase
         (new SendMuwathaqWelcomeEmailJob($u->id, 'customer', (string) Str::ulid()))->handle(app(MuwathaqWelcomeEmailService::class));
         $this->assertSame(1, DB::table('audit_decisions')->where('action', 'MUWATHAQ_WELCOME_EMAIL_FAILED')->where('subject_id', (string) $u->id)->count());
     }
+    /** @test */
+    public function a_customer_without_email_is_provisioned_with_null_and_no_fake_identity(): void
+    {
+        Queue::fake();
+        $user = $this->provision($this->event(['email' => null]));
+        $this->assertNull($user->email);
+        $this->assertSame(0, (int) $user->is_email_verified);
+        $this->assertTrue((bool) $user->requires_pin_setup);
+        Queue::assertPushed(SendMuwathaqWelcomeEmailJob::class, 1);
+    }
+
+    /** @test */
+    public function a_non_customer_without_email_is_rejected_at_the_provisioning_boundary(): void
+    {
+        Queue::fake();
+        $event = $this->event(['email' => null], 'agent');
+        $event['verification_path'] = 'agent_operation';
+        $this->expectException(\DomainException::class);
+        $this->expectExceptionMessage('MUWATHAQ_APPLICANT_INCOMPLETE');
+        app(MuwathaqProvisioningService::class)->provisionApproved($event);
+    }
+
 }
