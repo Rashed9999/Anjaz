@@ -168,6 +168,7 @@ class AccountActivationController extends Controller
             ->whereNull('email')
             ->where('type', CUSTOMER_TYPE)
             ->where('is_active', 1)
+            ->where('requires_pin_setup', 1)
             ->limit(2)->get();
         if ($matches->count() !== 1) {
             return null;
