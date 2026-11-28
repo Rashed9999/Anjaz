@@ -115,6 +115,12 @@ class AccountActivationController extends Controller
                     $user->is_phone_verified = 1;
                     $user->save();
                 } elseif ((string) $row->channel === 'email') {
+                    $meta = json_decode((string) ($row->meta ?? '{}'), true) ?: [];
+                    if (! empty($meta['activation_phone_attempted'])) {
+                        // One code may have been sent on two channels. Accept it
+                        // for activation, but never infer mailbox ownership.
+                        $user->save();
+                    } else {
                     $this->identities->authorizeMutation($user, function () use ($user): void {
                         $user->is_email_verified = 1;
                         if (Schema::hasColumn('users', 'email_verified_at')) {
@@ -122,6 +128,7 @@ class AccountActivationController extends Controller
                         }
                         $user->save();
                     });
+                    }
                 } else {
                     throw new RuntimeException('INVALID_ACTIVATION_CHANNEL');
                 }
