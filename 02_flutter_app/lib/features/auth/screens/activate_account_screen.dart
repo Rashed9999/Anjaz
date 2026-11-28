@@ -33,7 +33,9 @@ class _ActivateAccountScreenState extends State<ActivateAccountScreen> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _email =
       TextEditingController(text: widget.initialEmail);
+  final _phone = TextEditingController();
   final _code = TextEditingController();
+  bool _useEmail = false;
   final _password = TextEditingController();
   final _password2 = TextEditingController();
   final _pin = TextEditingController();
@@ -47,6 +49,7 @@ class _ActivateAccountScreenState extends State<ActivateAccountScreen> {
   @override
   void initState() {
     super.initState();
+    _useEmail = widget.initialEmail.trim().isNotEmpty;
     SecureScreen.enable();
   }
 
@@ -54,7 +57,7 @@ class _ActivateAccountScreenState extends State<ActivateAccountScreen> {
   void dispose() {
     SecureScreen.disable();
     _cooldownTimer?.cancel();
-    for (final c in [_email, _code, _password, _password2, _pin, _pin2]) {
+    for (final c in [_email, _phone, _code, _password, _password2, _pin, _pin2]) {
       c.dispose();
     }
     super.dispose();
