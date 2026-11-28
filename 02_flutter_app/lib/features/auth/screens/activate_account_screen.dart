@@ -99,6 +99,294 @@ class _ActivateAccountScreenState extends State<ActivateAccountScreen> {
     return null;
   }
 
+  String? _validatePhone(String? value) {
+    final phone = (value ?? '').replaceAll(RegExp(r'[\s-]'), '').trim();
+    if (!RegExp(r'^(?:\+?967)?7[0-9]{8}
+    if (_resending || _resendCooldown > 0) return;
+    final contactErr = _useEmail ? _validateEmail(_email.text) : _validatePhone(_phone.text);
+    if (contactErr != null) {
+      _snack(contactErr, danger: true);
+      return;
+    }
+
+    setState(() => _resending = true);
+    try {
+      final result = await Get.find<UnifiedAuthController>()
+          .requestActivationCode(_useEmail ? _email.text.trim() : _phone.text.trim(), byPhone: !_useEmail);
+      if (!mounted) return;
+      _snack(result.message, danger: !result.ok);
+      if (result.ok && result.resendAfterSeconds > 0) {
+        _startCooldown(result.resendAfterSeconds);
+      }
+    } finally {
+      if (mounted) setState(() => _resending = false);
+    }
+  }
+
+  Future<void> _submit() async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    final controller = Get.find<UnifiedAuthController>();
+    final ok = await controller.activateAccount(
+      email: _useEmail ? _email.text.trim() : null,
+      phone: _useEmail ? null : _phone.text.trim(),
+      otp: _code.text.trim(),
+      password: _password.text,
+      pin: _pin.text,
+    );
+    if (!mounted) return;
+    if (ok) {
+      controller.navigateToHomeForRole();
+      return;
+    }
+    final message = controller.lastError.value;
+    _snack(
+      message.isNotEmpty ? message : 'auth_activate_failed'.tr,
+      danger: !controller.activatedOnly.value,
+    );
+    if (controller.activatedOnly.value && Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AmialColors.background,
+      appBar: AppBar(title: Text('auth_activate_title'.tr)),
+      body: SafeArea(
+        child: Directionality(
+          textDirection: appTextDirection(),
+          child: ListView(
+            padding: const EdgeInsets.all(AmialSpacing.lg),
+            children: [
+              Container(
+                padding: const EdgeInsets.all(AmialSpacing.lg),
+                decoration: BoxDecoration(
+                  color: AmialColors.cardSurface,
+                  borderRadius: BorderRadius.circular(AmialSpacing.radiusXl),
+                  border: Border.all(color: AmialColors.border),
+                  boxShadow: AmialSpacing.cardShadow,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Center(child: AmialBrandLogo(height: 72)),
+                    const SizedBox(height: 16),
+                    Text(
+                      'auth_activate_heading'.tr,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w900,
+                        color: AmialColors.primary,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'auth_activate_subtitle'.tr,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: AmialColors.textSecondary,
+                        height: 1.55,
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    Form(
+                      key: _formKey,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          TextFormField(
+                            controller: _email,
+                            keyboardType: TextInputType.emailAddress,
+                            textDirection: TextDirection.ltr,
+                            autofillHints: const [AutofillHints.email],
+                            decoration: InputDecoration(
+                              labelText: 'email'.tr,
+                              hintText: 'name@example.com',
+                              prefixIcon: const Icon(Icons.email_outlined),
+                              border: const OutlineInputBorder(),
+                            ),
+                            validator: _validateEmail,
+                          ),
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: _code,
+                            keyboardType: TextInputType.number,
+                            textDirection: TextDirection.ltr,
+                            maxLength: 6,
+                            inputFormatters: [
+                              const ArabicDigitsNormalizingFormatter(),
+                              FilteringTextInputFormatter.digitsOnly,
+                            ],
+                            decoration: InputDecoration(
+                              labelText: 'auth_activate_code_label'.tr,
+                              prefixIcon: const Icon(Icons.verified_outlined),
+                              border: const OutlineInputBorder(),
+                              counterText: '',
+                            ),
+                            validator: (v) =>
+                                (v == null || v.trim().length != 6)
+                                    ? 'auth_activate_code_invalid'.tr
+                                    : null,
+                          ),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton.icon(
+                              onPressed: (_resending || _resendCooldown > 0)
+                                  ? null
+                                  : _resendActivationCode,
+                              icon: _resending
+                                  ? const SizedBox(
+                                      width: 14,
+                                      height: 14,
+                                      child: CircularProgressIndicator(strokeWidth: 2),
+                                    )
+                                  : const Icon(Icons.refresh_rounded, size: 18),
+                              label: Text(
+                                _resendCooldown > 0
+                                    ? 'auth_activate_resend_wait'
+                                        .trParams({'seconds': '$_resendCooldown'})
+                                    : 'auth_activate_resend_cta'.tr,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          TextFormField(
+                            controller: _password,
+                            obscureText: _obscure,
+                            decoration: InputDecoration(
+                              labelText: 'auth_activate_password_label'.tr,
+                              prefixIcon: const Icon(Icons.lock_outline),
+                              border: const OutlineInputBorder(),
+                              suffixIcon: IconButton(
+                                icon: Icon(_obscure
+                                    ? Icons.visibility_outlined
+                                    : Icons.visibility_off_outlined),
+                                onPressed: () =>
+                                    setState(() => _obscure = !_obscure),
+                              ),
+                            ),
+                            validator: (v) {
+                              if (v == null || v.length < 8) {
+                                return 'auth_activate_password_min'.tr;
+                              }
+                              if (RegExp(r'^\d+$').hasMatch(v)) {
+                                return 'auth_activate_password_non_numeric'.tr;
+                              }
+                              return null;
+                            },
+                          ),
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: _password2,
+                            obscureText: _obscure,
+                            decoration: InputDecoration(
+                              labelText: 'auth_activate_password_confirm'.tr,
+                              prefixIcon: const Icon(Icons.lock_reset_outlined),
+                              border: const OutlineInputBorder(),
+                            ),
+                            validator: (v) => v != _password.text
+                                ? 'auth_activate_password_mismatch'.tr
+                                : null,
+                          ),
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: _pin,
+                            obscureText: true,
+                            keyboardType: TextInputType.number,
+                            maxLength: 6,
+                            inputFormatters: [
+                              const ArabicDigitsNormalizingFormatter(),
+                              FilteringTextInputFormatter.digitsOnly,
+                            ],
+                            decoration: InputDecoration(
+                              labelText: 'auth_activate_pin_label'.tr,
+                              prefixIcon: const Icon(Icons.pin_outlined),
+                              border: const OutlineInputBorder(),
+                              counterText: '',
+                            ),
+                            validator: (v) {
+                              if (v == null || v.length < 4 || v.length > 6) {
+                                return 'auth_activate_pin_length'.tr;
+                              }
+                              if (_weakPins.contains(v)) {
+                                return 'auth_activate_pin_weak'.tr;
+                              }
+                              if (v == _password.text) {
+                                return 'auth_activate_pin_distinct'.tr;
+                              }
+                              return null;
+                            },
+                          ),
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: _pin2,
+                            obscureText: true,
+                            keyboardType: TextInputType.number,
+                            maxLength: 6,
+                            inputFormatters: [
+                              const ArabicDigitsNormalizingFormatter(),
+                              FilteringTextInputFormatter.digitsOnly,
+                            ],
+                            decoration: InputDecoration(
+                              labelText: 'auth_activate_pin_confirm'.tr,
+                              prefixIcon: const Icon(Icons.pin_outlined),
+                              border: const OutlineInputBorder(),
+                              counterText: '',
+                            ),
+                            validator: (v) => v != _pin.text
+                                ? 'auth_activate_pin_mismatch'.tr
+                                : null,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    Obx(() {
+                      final loading =
+                          Get.find<UnifiedAuthController>().isSubmitting.value;
+                      return FilledButton.icon(
+                        onPressed: loading ? null : _submit,
+                        icon: loading
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(Icons.verified_user_outlined),
+                        label: Text(
+                          loading
+                              ? 'auth_activate_submitting'.tr
+                              : 'auth_activate_title'.tr,
+                        ),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AmialColors.primary,
+                          foregroundColor: Colors.white,
+                          minimumSize:
+                              const Size.fromHeight(AmialSpacing.buttonHeight),
+                        ),
+                      );
+                    }),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+).hasMatch(phone)) {
+      return 'auth_activate_phone_invalid'.tr;
+    }
+    return null;
+  }
+
   Future<void> _resendActivationCode() async {
     if (_resending || _resendCooldown > 0) return;
     final emailErr = _validateEmail(_email.text);
