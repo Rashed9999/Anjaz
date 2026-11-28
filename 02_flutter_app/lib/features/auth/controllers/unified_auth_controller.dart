@@ -243,7 +243,8 @@ class UnifiedAuthController extends GetxController implements GetxService {
   final RxBool activatedOnly = false.obs;
 
   Future<bool> activateAccount({
-    required String email,
+    String? email,
+    String? phone,
     required String otp,
     required String password,
     required String pin,
@@ -253,7 +254,8 @@ class UnifiedAuthController extends GetxController implements GetxService {
       lastError.value = '';
       activatedOnly.value = false;
       final r = await repo.activate({
-        'email': email,
+        if (email != null && email.trim().isNotEmpty) 'email': email.trim(),
+        if (phone != null && phone.trim().isNotEmpty) 'phone': phone.trim(),
         'otp': otp,
         'password': password,
         'password_confirmation': password,
