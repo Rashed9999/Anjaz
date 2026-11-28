@@ -103,6 +103,7 @@ class EmailOtpService
         array $meta = [],
         bool $afterCommit = false,
         ?string $phone = null,
+        bool $emailOnlyForActivation = false,
     ): array {
         $email = $this->normalizeEmail($email);
         $this->assertPurpose($purpose);
@@ -179,15 +180,15 @@ class EmailOtpService
             // Support approval must commit before an external email can escape.
             // Rollback discards this callback. Delivery failures remain visible
             // on the challenge; they must not undo an already committed approval.
-            DB::afterCommit(function () use ($email, $otp, $purpose, $challengeId, $phone): void {
+            DB::afterCommit(function () use ($email, $otp, $purpose, $challengeId, $phone, $emailOnlyForActivation): void {
                 try {
-                    $this->deliver($email, $otp, $purpose, $challengeId, $phone);
+                    $this->deliver($email, $otp, $purpose, $challengeId, $phone, $emailOnlyForActivation);
                 } catch (RuntimeException) {
                     // deliver() persisted a sanitized failure on this challenge.
                 }
             });
         } else {
-            $this->deliver($email, $otp, $purpose, $challengeId, $phone);
+            $this->deliver($email, $otp, $purpose, $challengeId, $phone, $emailOnlyForActivation);
         }
 
         return [
@@ -203,11 +204,16 @@ class EmailOtpService
      * يوصل الرمز عبر قنوات الغرض بالترتيب (`channelsFor`) حتى تنجح إحداها: الهاتف (SMS/واتساب عبر `ProviderRegistry`) ثم البريد احتياطاً.
      * قناةٌ بلا مزوّدٍ مفعَّل أو بلا رقمٍ تُتخطّى لا تُفشل الإرسال. تُسجَّل القناة التي نجحت في `otp_challenges.channel`.
      */
-    private function deliver(string $email, string $otp, string $purpose, string $challengeId, ?string $phone = null): void
+    private function deliver(string $email, string $otp, string $purpose, string $challengeId, ?string $phone = null, bool $emailOnlyForActivation = false): void
     {
         $lastError = null;
         $lastThrowable = null;
-        foreach ($this->channelsFor($purpose) ?: ['email'] as $channel) {
+        // A user explicitly choosing email recovery/activation must not receive
+        // another SMS that could be delivered late to a lost/old phone.
+        $channels = $emailOnlyForActivation && $purpose === self::PURPOSE_ACCOUNT_ACTIVATION
+            ? ['email']
+            : ($this->channelsFor($purpose) ?: ['email']);
+        foreach ($channels as $channel) {
             try {
                 if ($channel === 'email') {
                     $providerId = $this->sendViaResend($email, $otp, $purpose, $challengeId);
