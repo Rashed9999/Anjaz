@@ -216,6 +216,17 @@ class EmailOtpService
                         $lastError = 'NO_PHONE';
                         continue;
                     }
+                    // A gateway may return "unknown" even after queueing an SMS.
+                    // Record the attempt BEFORE sending. If the same code later
+                    // goes to email, it cannot establish email ownership by itself.
+                    if ($purpose === self::PURPOSE_ACCOUNT_ACTIVATION
+                        && app(ProviderRegistry::class)->hasEnabled($channel)) {
+                        $row = DB::table('otp_challenges')->where('challenge_id', $challengeId)->first(['meta']);
+                        $meta = json_decode((string) ($row->meta ?? '{}'), true) ?: [];
+                        $meta['activation_phone_attempted'] = true;
+                        DB::table('otp_challenges')->where('challenge_id', $challengeId)
+                            ->update(['meta' => json_encode($meta, JSON_THROW_ON_ERROR), 'updated_at' => now()]);
+                    }
                     $result = app(ProviderRegistry::class)->sendOtp($channel, trim((string) $phone), $otp);
                     if ($result !== 'success') {
                         $lastError = strtoupper($channel).'_'.strtoupper($result);
