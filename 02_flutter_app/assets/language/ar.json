@@ -1290,6 +1290,7 @@
   "auth_open_step_2": "استلام الرمز: يصلك رمز تفعيل من 6 أرقام فور الاعتماد.",
   "auth_open_step_3": "التفعيل الفوري: أدخل الرمز هنا واختر كلمة السر والرمز المالي.",
   "auth_open_go_muwathaq": "الانتقال إلى موثّق",
+  "email_otp_no_verified_email_contact_support": "إذا لم تسجّل بريدًا إلكترونيًا موثّقًا وفقدت رقم الهاتف، يُرجى التواصل مع الدعم لاستعادة الوصول.",
   "auth_activate_title": "تفعيل الحساب",
   "auth_activate_phone_option": "رقم الهاتف",
   "auth_activate_email_option": "البريد الإلكتروني",
