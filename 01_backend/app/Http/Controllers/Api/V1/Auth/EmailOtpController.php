@@ -63,8 +63,7 @@ class EmailOtpController extends Controller
             // رمز التفعيل لا يخرج إلا لحسابٍ اعتمده موثّق ولم يُفعَّل بعد؛ ولا يُرسَل لمالكٍ موثّقٍ فعلاً.
             $user = $purpose === EmailOtpService::PURPOSE_ACCOUNT_ACTIVATION
                 ? $this->identities->findMuwathaqProvisionedOwner($email)
-                : ($this->identities->findVerifiedOwner($email)
-                    ?? ($purpose === EmailOtpService::PURPOSE_PASSWORD_RESET ? $this->identities->findMuwathaqProvisionedOwner($email) : null));
+                : $this->identities->findVerifiedOwner($email);
             if (! $user) {
                 return $this->acceptedRecoveryReply($email);
             }
@@ -199,8 +198,7 @@ class EmailOtpController extends Controller
                     (string) $request->input('verification_token'),
                 );
                 $user = User::whereKey($challenge->user_id)->lockForUpdate()->first();
-                $provisioned = ! $pin && $user && $this->identities->findMuwathaqProvisionedOwner((string) $challenge->identifier)?->is($user);
-                if (! $user || (! $provisioned && ! $this->identities->matchesVerifiedUser($user, (string) $challenge->identifier))) {
+                if (! $user || ! $this->identities->matchesVerifiedUser($user, (string) $challenge->identifier)) {
                     throw new RuntimeException('EMAIL_IDENTITY_CHANGED');
                 }
                 if ($pin) {
@@ -215,18 +213,7 @@ class EmailOtpController extends Controller
                         throw new \InvalidArgumentException('كلمة المرور الجديدة لا يجوز أن تطابق رمز المعاملات (PIN)');
                     }
                     $user->password = Hash::make($newPassword);
-                    if ($provisioned) {
-                        // نجاح الرمز على هذا البريد هو إثبات ملكيته لحسابٍ أنشأه موثّق؛ وحارس الهوية لا يسمح بالتوثيق إلا ضمن تفويضه.
-                        $this->identities->authorizeMutation($user, function () use ($user): void {
-                            $user->is_email_verified = 1;
-                            if (\Illuminate\Support\Facades\Schema::hasColumn('users', 'email_verified_at')) {
-                                $user->email_verified_at = now();
-                            }
-                            $user->save();
-                        });
-                    } else {
-                        $user->save();
-                    }
+                    $user->save();
                 }
                 $this->revokeSessions($user);
                 $this->audit->record([
@@ -486,7 +473,7 @@ class EmailOtpController extends Controller
             'expires_in_seconds' => max(1, (int) config('amial_otp.ttl_minutes', 5)) * 60,
             'resend_after_seconds' => max(30, (int) config('amial_otp.resend_seconds', 60)),
             'delivery_status' => 'accepted',
-        ], 'OTP_ACCEPTED', 'إذا كان البريد مسجلاً وموثقاً فسيصلك رمز التحقق');
+        ], 'OTP_ACCEPTED', 'إذا كان البريد مسجلاً وموثقاً فسيصلك رمز التحقق. إذا لم تسجّل بريداً موثقاً وفقدت رقمك، تواصل مع الدعم.');
     }
 
     private function otpError(RuntimeException $e): JsonResponse
