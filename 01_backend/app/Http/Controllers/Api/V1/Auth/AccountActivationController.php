@@ -7,6 +7,8 @@ use App\Models\User;
 use App\Services\AuditService;
 use App\Services\EmailIdentityService;
 use App\Services\Otp\EmailOtpService;
+use App\Services\Muwathaq\OpeningPhoneOtpService;
+use App\Support\Phone;
 use App\Services\TransactionPinService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -33,10 +35,38 @@ class AccountActivationController extends Controller
         private readonly EmailIdentityService $identities,
     ) {}
 
+    /** Public resend without account enumeration; SMSGate must be explicitly enabled. */
+    public function requestPhoneCode(Request $request): JsonResponse
+    {
+        $v = Validator::make($request->all(), ['phone' => 'required|string|max:20']);
+        if ($v->fails()) {
+            return $this->fail('VALIDATION_FAILED', 'أدخل رقم هاتف صحيحاً.', 422, $v->errors()->toArray());
+        }
+        $user = $this->phoneOnlyOwner((string) $request->input('phone'));
+        if ($user !== null) {
+            $application = DB::table('muwathaq_account_opening_applications')
+                ->where('user_id', $user->id)->where('origin', 'muwathaq')
+                ->where('status', 'approved')->orderByDesc('id')->first(['application_ulid']);
+            if ($application !== null) {
+                try {
+                    app(OpeningPhoneOtpService::class)->issueActivation($user, (string) $application->application_ulid);
+                } catch (\DomainException $e) {
+                    // Identical public response for existing/missing accounts.
+                }
+            }
+        }
+        return new JsonResponse([
+            'success' => true, 'code' => 'OTP_ACCEPTED',
+            'message' => 'إذا كان الحساب معتمداً فسيصلك رمز عبر الرسائل. إذا لم يعد رقمك متاحاً ولم تسجّل بريداً موثقاً، تواصل مع الدعم.',
+            'errors' => (object) [], 'meta' => (object) [],
+        ]);
+    }
+
     public function complete(Request $request): JsonResponse
     {
         $v = Validator::make($request->all(), [
-            'email' => 'required|email|max:255',
+            'email' => 'nullable|required_without:phone|email|max:255',
+            'phone' => 'nullable|required_without:email|string|max:20',
             'otp' => 'required|digits:6',
             'password' => 'required|string|min:8|max:64|confirmed',
             'pin' => 'required|digits_between:4,6|confirmed',
@@ -50,9 +80,18 @@ class AccountActivationController extends Controller
         }
 
         $email = $this->identities->normalize((string) $request->input('email'));
-        $owner = $this->identities->findMuwathaqProvisionedOwner($email);
+        if ($email !== '' && trim((string) $request->input('phone')) !== '') {
+            return $this->invalid();
+        }
+        $phoneOnly = $email === '';
+        $owner = $phoneOnly
+            ? $this->phoneOnlyOwner((string) $request->input('phone'))
+            : $this->identities->findMuwathaqProvisionedOwner($email);
+        $identifier = $phoneOnly && $owner
+            ? '+'.Phone::canonical((string) $owner->phone)
+            : $email;
         $challengeId = $owner ? (string) (DB::table('otp_challenges')
-            ->where('identifier', $email)->where('purpose', $purpose)->where('user_id', $owner->id)
+            ->where('identifier', $identifier)->where('purpose', $purpose)->where('user_id', $owner->id)
             ->whereNull('consumed_at')->where('expires_at', '>', now())
             ->orderByDesc('id')->value('challenge_id') ?? '') : '';
         if (! $owner || $challengeId === '') {
@@ -61,24 +100,35 @@ class AccountActivationController extends Controller
 
         $password = (string) $request->input('password');
         try {
-            $this->otp->verifyAndConsume($challengeId, $email, $purpose, (string) $request->input('otp'), function (object $row) use ($owner, $request, $password): void {
+            $this->otp->verifyAndConsume($challengeId, $identifier, $purpose, (string) $request->input('otp'), function (object $row) use ($owner, $request, $password, $phoneOnly): void {
                 $user = User::whereKey($row->user_id)->lockForUpdate()->first();
-                if (! $user || ! $user->is($owner) || $this->identities->findMuwathaqProvisionedOwner((string) $row->identifier)?->is($user) !== true) {
+                if (! $user || ! $user->is($owner)
+                    || ($phoneOnly
+                        ? ($this->phoneOnlyOwner((string) $user->phone)?->is($user) !== true || $row->channel !== 'sms')
+                        : $this->identities->findMuwathaqProvisionedOwner((string) $row->identifier)?->is($user) !== true)) {
                     throw new RuntimeException('EMAIL_IDENTITY_CHANGED');
                 }
                 $user->password = Hash::make($password);
                 $this->pins->setPin($user, (string) $request->input('pin'));
-                // نجاح الرمز = إثبات ملكية البريد لحسابٍ أنشأه موثّق؛ وحارس الهوية لا يسمح بالتوثيق إلا ضمن تفويضه.
-                $this->identities->authorizeMutation($user, function () use ($user): void {
-                    $user->is_email_verified = 1;
-                    if (Schema::hasColumn('users', 'email_verified_at')) {
-                        $user->email_verified_at = now();
-                    }
+                // SMS proves only the phone; it must never verify an optional email.
+                if ((string) $row->channel === 'sms') {
+                    $user->is_phone_verified = 1;
                     $user->save();
-                });
+                } elseif ((string) $row->channel === 'email') {
+                    $this->identities->authorizeMutation($user, function () use ($user): void {
+                        $user->is_email_verified = 1;
+                        if (Schema::hasColumn('users', 'email_verified_at')) {
+                            $user->email_verified_at = now();
+                        }
+                        $user->save();
+                    });
+                } else {
+                    throw new RuntimeException('INVALID_ACTIVATION_CHANNEL');
+                }
                 $this->audit->record([
                     'actor_type' => 'user', 'actor_user_id' => $user->id, 'subject_type' => 'user', 'subject_id' => (string) $user->id,
-                    'action' => 'ACCOUNT_ACTIVATED_BY_EMAIL_CODE', 'decision_code' => 'ACTIVATED', 'severity' => 'info',
+                    'action' => (string) $row->channel === 'sms' ? 'ACCOUNT_ACTIVATED_BY_SMS_CODE' : 'ACCOUNT_ACTIVATED_BY_EMAIL_CODE',
+                    'decision_code' => 'ACTIVATED', 'severity' => 'info',
                     'context' => ['challenge_id' => $row->challenge_id],
                 ]);
             });
@@ -104,6 +154,28 @@ class AccountActivationController extends Controller
         }
 
         return new JsonResponse(['success' => true, 'code' => 'ACCOUNT_ACTIVATED', 'message' => 'تم تفعيل حسابك. سجّل الدخول.', 'errors' => (object) [], 'meta' => ['signed_in' => false]]);
+    }
+
+    /** Only a single active, approved, email-less customer can receive this recovery path. */
+    private function phoneOnlyOwner(string $phone): ?User
+    {
+        $canonical = Phone::canonical($phone);
+        if (! preg_match('/^9677[0-9]{8}$/', $canonical)) {
+            return null;
+        }
+        $matches = User::query()
+            ->whereIn('phone', Phone::variants($canonical))
+            ->whereNull('email')
+            ->where('type', CUSTOMER_TYPE)
+            ->where('is_active', 1)
+            ->limit(2)->get();
+        if ($matches->count() !== 1) {
+            return null;
+        }
+        $user = $matches->first();
+        return DB::table('muwathaq_account_opening_applications')
+            ->where('user_id', $user->id)->where('origin', 'muwathaq')
+            ->where('status', 'approved')->exists() ? $user : null;
     }
 
     private function invalid(): JsonResponse
