@@ -40,6 +40,7 @@ class EmailOtpController extends Controller
         $v = Validator::make($request->all(), [
             'email' => 'required|email|max:255',
             'purpose' => 'required|in:registration,password_reset,pin_recovery,account_activation',
+            'channel' => 'nullable|in:email',
         ]);
         if ($v->fails()) {
             return $this->validationError($v);
@@ -80,6 +81,8 @@ class EmailOtpController extends Controller
                 requestedById: $user?->id,
                 meta: ['ip' => $request->ip()],
                 phone: $user ? (string) $user->phone : null,
+                emailOnlyForActivation: $purpose === EmailOtpService::PURPOSE_ACCOUNT_ACTIVATION
+                    && (string) $request->input('channel') === 'email',
             );
         } catch (RuntimeException $e) {
             if ($user) {
