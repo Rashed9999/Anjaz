@@ -196,18 +196,58 @@ class _ActivateAccountScreenState extends State<ActivateAccountScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          TextFormField(
-                            controller: _email,
-                            keyboardType: TextInputType.emailAddress,
-                            textDirection: TextDirection.ltr,
-                            autofillHints: const [AutofillHints.email],
-                            decoration: InputDecoration(
-                              labelText: 'email'.tr,
-                              hintText: 'name@example.com',
-                              prefixIcon: const Icon(Icons.email_outlined),
-                              border: const OutlineInputBorder(),
+                          Wrap(
+                            spacing: 8,
+                            children: [
+                              ChoiceChip(
+                                label: Text('auth_activate_phone_option'.tr),
+                                selected: !_useEmail,
+                                onSelected: (selected) {
+                                  if (selected) setState(() => _useEmail = false);
+                                },
+                              ),
+                              ChoiceChip(
+                                label: Text('auth_activate_email_option'.tr),
+                                selected: _useEmail,
+                                onSelected: (selected) {
+                                  if (selected) setState(() => _useEmail = true);
+                                },
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          if (_useEmail)
+                            TextFormField(
+                              controller: _email,
+                              keyboardType: TextInputType.emailAddress,
+                              textDirection: TextDirection.ltr,
+                              autofillHints: const [AutofillHints.email],
+                              decoration: InputDecoration(
+                                labelText: 'email'.tr,
+                                hintText: 'name@example.com',
+                                prefixIcon: const Icon(Icons.email_outlined),
+                                border: const OutlineInputBorder(),
+                              ),
+                              validator: _validateEmail,
+                            )
+                          else
+                            TextFormField(
+                              controller: _phone,
+                              keyboardType: TextInputType.phone,
+                              textDirection: TextDirection.ltr,
+                              autofillHints: const [AutofillHints.telephoneNumber],
+                              decoration: InputDecoration(
+                                labelText: 'auth_activate_phone_option'.tr,
+                                hintText: '7XXXXXXXX',
+                                prefixIcon: const Icon(Icons.phone_android_outlined),
+                                border: const OutlineInputBorder(),
+                              ),
+                              validator: _validatePhone,
                             ),
-                            validator: _validateEmail,
+                          const SizedBox(height: 8),
+                          Text(
+                            'auth_activate_support_hint'.tr,
+                            style: const TextStyle(color: AmialColors.textSecondary),
                           ),
                           const SizedBox(height: 12),
                           TextFormField(
