@@ -39,6 +39,7 @@ class OtpDeliveryChannelsTest extends TestCase
     private function registry(?string $smsResult, ?string $waResult = null): void
     {
         $this->mock(ProviderRegistry::class, function ($m) use ($smsResult, $waResult): void {
+            $m->shouldReceive('hasEnabled')->andReturnUsing(fn (string $channel) => ! in_array($channel === 'sms' ? $smsResult : $waResult, [null, 'not_found'], true));
             $m->shouldReceive('sendOtp')->andReturnUsing(fn (string $channel) => $channel === 'sms' ? ($smsResult ?? 'not_found') : ($waResult ?? 'not_found'));
         });
     }
@@ -53,7 +54,10 @@ class OtpDeliveryChannelsTest extends TestCase
         config(['amial_otp.account_activation_channel' => 'off']);
         $this->assertSame([], $svc->channelsFor('account_activation'), 'off يعطّل الغرض');
         config(['amial_otp.password_reset_channel' => 'sms']);
-        $this->assertSame(['sms'], $svc->channelsFor('password_reset'));
+        $this->assertSame([], $svc->channelsFor('password_reset'));
+        config(['amial_otp.password_reset_channel' => 'sms,email', 'amial_otp.pin_recovery_channel' => 'whatsapp,email']);
+        $this->assertSame(['email'], $svc->channelsFor('password_reset'));
+        $this->assertSame(['email'], $svc->channelsFor('pin_recovery'));
     }
 
     #[Test]

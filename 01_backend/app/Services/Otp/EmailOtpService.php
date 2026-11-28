@@ -45,8 +45,9 @@ class EmailOtpService
      */
     public function channelsFor(string $purpose): array
     {
-        if (in_array($purpose, [self::PURPOSE_REGISTRATION, self::PURPOSE_EMAIL_CHANGE], true)) {
-            $configured = (string) config('amial_otp.'.($purpose === self::PURPOSE_REGISTRATION ? 'registration_channel' : 'email_change_channel'), 'email');
+        // Recovery of a lost phone must never send its proof to that phone.
+        if (in_array($purpose, [self::PURPOSE_REGISTRATION, self::PURPOSE_EMAIL_CHANGE, self::PURPOSE_PASSWORD_RESET, self::PURPOSE_PIN_RECOVERY], true)) {
+            $configured = (string) config('amial_otp.'.$purpose.'_channel', 'email');
 
             return in_array('email', array_map('trim', explode(',', $configured)), true) ? ['email'] : [];
         }
