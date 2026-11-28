@@ -293,6 +293,8 @@ class CustomerLegalNameLifecycleTest extends TestCase
         $provisioning = (string) file_get_contents(
             app_path('Services/Muwathaq/MuwathaqProvisioningService.php')
         );
-        $this->assertStringContainsString("['f_name','l_name','phone','email']", $provisioning);
+        $this->assertStringContainsString("['f_name','l_name','phone']", $provisioning);
+        $this->assertStringContainsString("MUWATHAQ_APPLICANT_INVALID_EMAIL", $provisioning);
+        $this->assertStringContainsString("authorizeMutation", $provisioning);
     }
 }
