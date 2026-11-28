@@ -146,4 +146,82 @@ class AccountActivationTest extends TestCase
         $unknown->assertOk()->assertJsonPath('code', 'OTP_ACCEPTED');
         $this->assertSame(1, DB::table('otp_challenges')->where('purpose', 'account_activation')->count(), 'لا رمز يخرج لبريدٍ مجهول');
     }
+    /** @test */
+    public function an_approved_email_less_customer_activates_with_sms_without_a_fake_email(): void
+    {
+        config([
+            'muwathaq.phone_verification' => 'otp',
+            'services.smsgate' => [
+                'enabled' => true, 'base_url' => 'https://smsgate.amialpay.com',
+                'username' => 'test', 'password' => 'test',
+                'sim_number' => 1, 'ttl_seconds' => 300, 'poll_attempts' => 1,
+            ],
+        ]);
+        $code = null;
+        Http::fake(function (ClientRequest $request) use (&$code) {
+            preg_match('/(?<!\\d)\\d{6}(?!\\d)/', (string) ($request->data()['textMessage']['text'] ?? ''), $match);
+            $code = $match[0] ?? null;
+            return Http::response(['id' => 'sms-activation', 'state' => 'Sent'], 202);
+        });
+        Queue::fake();
+        $event = $this->event(['email' => null]);
+        $user = $this->provision($event);
+        $this->assertNull($user->email);
+        $this->assertSame(0, (int) $user->is_email_verified);
+
+        app(MuwathaqWelcomeEmailService::class)->send($user, 'customer', $event['application_ulid']);
+        $this->assertNotNull($code);
+        $input = [
+            'phone' => (string) $user->phone, 'otp' => $code,
+            'password' => 'Str0ng-Pass-9', 'password_confirmation' => 'Str0ng-Pass-9',
+            'pin' => '482913', 'pin_confirmation' => '482913',
+        ];
+        $this->postJson('/api/v1/auth/activate', $input)->assertOk();
+        $fresh = $user->fresh();
+        $this->assertNull($fresh->email);
+        $this->assertSame(0, (int) $fresh->is_email_verified);
+        $this->assertSame(1, (int) $fresh->is_phone_verified);
+        $this->assertTrue(Hash::check('Str0ng-Pass-9', $fresh->password));
+        $this->assertFalse((bool) $fresh->requires_pin_setup);
+        $this->assertSame(1, DB::table('audit_decisions')
+            ->where('subject_id', (string) $user->id)->where('action', 'ACCOUNT_ACTIVATED_BY_SMS_CODE')->count());
+
+        // Once PIN is established, the public resend path is inert.
+        $this->postJson('/api/v1/auth/activate/phone/request', ['phone' => (string) $user->phone])
+            ->assertOk()->assertJsonPath('code', 'OTP_ACCEPTED');
+        $this->assertSame(1, DB::table('otp_challenges')
+            ->where('purpose', 'account_activation')->where('user_id', $user->id)->count());
+    }
+
+    /** @test */
+    public function an_sms_activation_code_must_not_mark_an_optional_email_verified(): void
+    {
+        config(['services.smsgate' => [
+            'enabled' => true, 'base_url' => 'https://smsgate.amialpay.com',
+            'username' => 'test', 'password' => 'test', 'sim_number' => 1,
+            'ttl_seconds' => 300, 'poll_attempts' => 1,
+        ]]);
+        $code = null;
+        Http::fake(function (ClientRequest $request) use (&$code) {
+            preg_match('/(?<!\\d)\\d{6}(?!\\d)/', (string) ($request->data()['textMessage']['text'] ?? ''), $match);
+            $code = $match[0] ?? null;
+            return Http::response(['id' => 'sms-activation', 'state' => 'Sent'], 202);
+        });
+        Queue::fake();
+        $event = $this->event();
+        $user = $this->provision($event);
+        app(MuwathaqWelcomeEmailService::class)->send($user, 'customer', $event['application_ulid']);
+        $this->assertNotNull($code);
+        $this->activate($user->email, $code)->assertOk();
+        $this->assertSame(0, (int) $user->fresh()->is_email_verified);
+        $this->assertNull($user->fresh()->email_verified_at);
+
+        // Password recovery may use this mailbox only after a separate email OTP proof.
+        $this->postJson('/api/v1/auth/email-otp/request', [
+            'email' => $user->email, 'purpose' => 'password_reset',
+        ])->assertOk()->assertJsonPath('code', 'OTP_ACCEPTED');
+        $this->assertSame(0, DB::table('otp_challenges')
+            ->where('purpose', 'password_reset')->where('user_id', $user->id)->count());
+    }
+
 }
