@@ -26,7 +26,18 @@ class MuwathaqWelcomeEmailService
         // If the SMS provider is unavailable, EmailOtpService tries email next.
         $email = mb_strtolower(trim((string) $user->email));
         if ($email === '') {
-            throw new RuntimeException('WELCOME_EMAIL_NO_ADDRESS');
+            // No invented email: a customer without a mailbox gets a genuine
+            // private-SMSGate challenge addressed to the registered phone.
+            $meta = app(OpeningPhoneOtpService::class)->issueActivation($user, $applicationUlid);
+            app(AuditService::class)->record([
+                'actor_type' => 'system', 'actor_user_id' => null,
+                'subject_type' => 'user', 'subject_id' => (string) $user->id,
+                'action' => 'MUWATHAQ_WELCOME_SMS_REQUESTED',
+                'decision_code' => $meta['delivery_status'] === 'sent' ? 'SENT' : 'UNCONFIRMED',
+                'severity' => 'info',
+                'context' => ['application_ulid' => $applicationUlid, 'challenge_id' => $meta['challenge_id']],
+            ]);
+            return $meta['challenge_id'];
         }
         $otp = app(EmailOtpService::class);
         $channels = $otp->channelsFor(EmailOtpService::PURPOSE_ACCOUNT_ACTIVATION) ?: ['email'];
