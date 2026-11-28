@@ -30,10 +30,11 @@ class UnifiedAuthRepo {
 
   /// إعادة طلب رمز تفعيل الحساب لحسابٍ اعتمده موثّق ولم يُفعّل بعد.
   Future<Response> requestActivationOtp(String email) {
-    return apiClient.postData('/api/v1/auth/email-otp/request', {
-      'email': email,
-      'purpose': 'account_activation',
-    });
+    return apiClient.postData('/api/v1/auth/email-otp/request', {'email': email, 'purpose': 'account_activation', 'channel': 'email'});
+  }
+
+  Future<Response> requestPhoneActivationOtp(String phone) {
+    return apiClient.postData('/api/v1/auth/activate/phone/request', {'phone': phone});
   }
 
   Future<Response> verifyOtp(String otpToken, String otpCode) {
