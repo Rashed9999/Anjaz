@@ -1290,6 +1290,7 @@
   "auth_open_step_2": "Receive your code: you get a 6-digit activation code upon approval.",
   "auth_open_step_3": "Instant activation: enter the code here and choose your login password and financial PIN.",
   "auth_open_go_muwathaq": "Continue to Muwathaq",
+  "email_otp_no_verified_email_contact_support": "If you have no verified recovery email and no longer have your phone number, contact support to regain access.",
   "auth_activate_title": "Activate account",
   "auth_activate_phone_option": "Phone number",
   "auth_activate_email_option": "Email address",
