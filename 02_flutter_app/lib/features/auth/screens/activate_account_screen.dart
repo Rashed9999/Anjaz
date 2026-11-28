@@ -101,7 +101,13 @@ class _ActivateAccountScreenState extends State<ActivateAccountScreen> {
 
   String? _validatePhone(String? value) {
     final phone = (value ?? '').replaceAll(RegExp(r'[\s-]'), '').trim();
-    if (!RegExp(r'^(?:\+?967)?7[0-9]{8}
+    if (!RegExp(r'^(?:\+?967)?7[0-9]{8}$').hasMatch(phone)) {
+      return 'auth_activate_phone_invalid'.tr;
+    }
+    return null;
+  }
+
+  Future<void> _resendActivationCode() async {
     if (_resending || _resendCooldown > 0) return;
     final contactErr = _useEmail ? _validateEmail(_email.text) : _validatePhone(_phone.text);
     if (contactErr != null) {
