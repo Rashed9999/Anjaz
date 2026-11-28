@@ -25,7 +25,11 @@ class MuwathaqWelcomeEmailService
         // Route activation OTP via the purpose-specific SMS-first policy.
         // If the SMS provider is unavailable, EmailOtpService tries email next.
         $email = mb_strtolower(trim((string) $user->email));
-        if ($email === '') {
+        $otp = app(EmailOtpService::class);
+        $channels = $otp->channelsFor(EmailOtpService::PURPOSE_ACCOUNT_ACTIVATION);
+        $smsEnabled = app(\App\Services\Messaging\Providers\Sms\PrivateSmsGateProvider::class)->isEnabled()
+            && in_array('sms', $channels, true);
+        if ($kind === 'customer' && ($email === '' || $smsEnabled)) {
             // No invented email: a customer without a mailbox gets a genuine
             // private-SMSGate challenge addressed to the registered phone.
             $meta = app(OpeningPhoneOtpService::class)->issueActivation($user, $applicationUlid);
@@ -37,10 +41,13 @@ class MuwathaqWelcomeEmailService
                 'severity' => 'info',
                 'context' => ['application_ulid' => $applicationUlid, 'challenge_id' => $meta['challenge_id']],
             ]);
+            // A separate email challenge is issued only if the customer explicitly requests it.
             return $meta['challenge_id'];
         }
-        $otp = app(EmailOtpService::class);
-        $channels = $otp->channelsFor(EmailOtpService::PURPOSE_ACCOUNT_ACTIVATION) ?: ['email'];
+        if ($kind === 'customer' && ! in_array('email', $channels, true)) {
+            throw new RuntimeException('OTP_DELIVERY_FAILED');
+        }
+        $channels = $channels ?: ['email'];
         if (in_array('email', $channels, true) && (string) config('amial_otp.resend.api_key', '') === '') {
             $phoneChannels = array_diff($channels, ['email']);
             $registry = app(ProviderRegistry::class);
@@ -58,6 +65,7 @@ class MuwathaqWelcomeEmailService
             requestedById: null,
             meta: ['application_ulid' => $applicationUlid, 'kind' => $kind],
             phone: (string) $user->phone,
+            emailOnlyForActivation: $kind === 'customer',
         );
         $channel = (string) DB::table('otp_challenges')->where('challenge_id', $meta['challenge_id'])->value('channel');
         app(AuditService::class)->record([

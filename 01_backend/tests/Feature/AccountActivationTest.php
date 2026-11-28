@@ -212,9 +212,21 @@ class AccountActivationTest extends TestCase
         $user = $this->provision($event);
         app(MuwathaqWelcomeEmailService::class)->send($user, 'customer', $event['application_ulid']);
         $this->assertNotNull($code);
-        $this->activate($user->email, $code)->assertOk();
+        $this->activate($user->email, $code)->assertStatus(422);
+        $this->postJson('/api/v1/auth/activate', [
+            'phone' => (string) $user->phone, 'otp' => $code,
+            'password' => 'Str0ng-Pass-9', 'password_confirmation' => 'Str0ng-Pass-9',
+            'pin' => '482913', 'pin_confirmation' => '482913',
+        ])->assertOk();
         $this->assertSame(0, (int) $user->fresh()->is_email_verified);
         $this->assertNull($user->fresh()->email_verified_at);
+
+        // An activated customer cannot use the optional email to activate again.
+        $this->postJson('/api/v1/auth/email-otp/request', [
+            'email' => $user->email, 'purpose' => 'account_activation', 'channel' => 'email',
+        ])->assertOk()->assertJsonPath('code', 'OTP_ACCEPTED');
+        $this->assertSame(1, DB::table('otp_challenges')
+            ->where('purpose', 'account_activation')->where('user_id', $user->id)->count());
 
         // Password recovery may use this mailbox only after a separate email OTP proof.
         $this->postJson('/api/v1/auth/email-otp/request', [

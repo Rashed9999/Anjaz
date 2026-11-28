@@ -33,11 +33,13 @@ final class OpeningPhoneOtpService
     public function issueActivation(User $user, string $applicationUlid): array
     {
         if (! $user->is_active || (int) $user->type !== CUSTOMER_TYPE
-            || trim((string) $user->email) !== ''
             || ! (bool) ($user->requires_pin_setup ?? false)) {
             throw new DomainException('رمز تفعيل الهاتف غير متاح لهذا الحساب.');
         }
 
+        if (! in_array('sms', app(\App\Services\Otp\EmailOtpService::class)->channelsFor(self::PURPOSE_ACTIVATION), true)) {
+            throw new DomainException('تفعيل الحساب بالرسائل غير متاح حالياً.');
+        }
         return $this->issue($user, self::PURPOSE_ACTIVATION, $applicationUlid);
     }
 

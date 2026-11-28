@@ -42,7 +42,7 @@ class AccountActivationController extends Controller
         if ($v->fails()) {
             return $this->fail('VALIDATION_FAILED', 'أدخل رقم هاتف صحيحاً.', 422, $v->errors()->toArray());
         }
-        $user = $this->phoneOnlyOwner((string) $request->input('phone'));
+        $user = $this->pendingPhoneOwner((string) $request->input('phone'));
         if ($user !== null) {
             $application = DB::table('muwathaq_account_opening_applications')
                 ->where('user_id', $user->id)->where('origin', 'muwathaq')
@@ -76,7 +76,7 @@ class AccountActivationController extends Controller
         }
         $purpose = EmailOtpService::PURPOSE_ACCOUNT_ACTIVATION;
         if ($this->otp->channelsFor($purpose) === []) {
-            return $this->fail('ACTIVATION_DISABLED', 'تفعيل الحساب بالبريد غير مفعّل حالياً.', 409);
+            return $this->fail('ACTIVATION_DISABLED', 'تفعيل الحساب غير مفعّل حالياً.', 409);
         }
 
         $email = $this->identities->normalize((string) $request->input('email'));
@@ -85,7 +85,7 @@ class AccountActivationController extends Controller
         }
         $phoneOnly = $email === '';
         $owner = $phoneOnly
-            ? $this->phoneOnlyOwner((string) $request->input('phone'))
+            ? $this->pendingPhoneOwner((string) $request->input('phone'))
             : $this->identities->findMuwathaqProvisionedOwner($email);
         $identifier = $phoneOnly && $owner
             ? '+'.Phone::canonical((string) $owner->phone)
@@ -94,7 +94,7 @@ class AccountActivationController extends Controller
             ->where('identifier', $identifier)->where('purpose', $purpose)->where('user_id', $owner->id)
             ->whereNull('consumed_at')->where('expires_at', '>', now())
             ->orderByDesc('id')->value('challenge_id') ?? '') : '';
-        if (! $owner || $challengeId === '') {
+        if (! $owner || $challengeId === '' || ((int) $owner->type === CUSTOMER_TYPE && ! (bool) $owner->requires_pin_setup)) {
             return $this->invalid();
         }
 
@@ -103,8 +103,10 @@ class AccountActivationController extends Controller
             $this->otp->verifyAndConsume($challengeId, $identifier, $purpose, (string) $request->input('otp'), function (object $row) use ($owner, $request, $password, $phoneOnly): void {
                 $user = User::whereKey($row->user_id)->lockForUpdate()->first();
                 if (! $user || ! $user->is($owner)
+                    || ((int) $user->type === CUSTOMER_TYPE && ! (bool) $user->requires_pin_setup)
+                    || ((int) $user->type === CUSTOMER_TYPE && ! $phoneOnly && $row->channel !== 'email')
                     || ($phoneOnly
-                        ? ($this->phoneOnlyOwner((string) $user->phone)?->is($user) !== true || $row->channel !== 'sms')
+                        ? ($this->pendingPhoneOwner((string) $user->phone)?->is($user) !== true || $row->channel !== 'sms')
                         : $this->identities->findMuwathaqProvisionedOwner((string) $row->identifier)?->is($user) !== true)) {
                     throw new RuntimeException('EMAIL_IDENTITY_CHANGED');
                 }
@@ -163,8 +165,8 @@ class AccountActivationController extends Controller
         return new JsonResponse(['success' => true, 'code' => 'ACCOUNT_ACTIVATED', 'message' => 'تم تفعيل حسابك. سجّل الدخول.', 'errors' => (object) [], 'meta' => ['signed_in' => false]]);
     }
 
-    /** Only a single active, approved, email-less customer can receive this recovery path. */
-    private function phoneOnlyOwner(string $phone): ?User
+    /** Only a single active, approved, pending customer can receive this recovery path. */
+    private function pendingPhoneOwner(string $phone): ?User
     {
         $canonical = Phone::canonical($phone);
         if (! preg_match('/^9677[0-9]{8}$/', $canonical)) {
@@ -172,7 +174,6 @@ class AccountActivationController extends Controller
         }
         $matches = User::query()
             ->whereIn('phone', Phone::variants($canonical))
-            ->whereNull('email')
             ->where('type', CUSTOMER_TYPE)
             ->where('is_active', 1)
             ->where('requires_pin_setup', 1)

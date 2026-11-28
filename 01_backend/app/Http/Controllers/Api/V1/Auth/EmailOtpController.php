@@ -48,7 +48,9 @@ class EmailOtpController extends Controller
 
         $email = $this->identities->normalize((string) $request->input('email'));
         $purpose = (string) $request->input('purpose');
-        if (! $this->channelEnabled($purpose)) {
+        if (! $this->channelEnabled($purpose)
+            || ($purpose === EmailOtpService::PURPOSE_ACCOUNT_ACTIVATION
+                && ! in_array('email', $this->otp->channelsFor($purpose), true))) {
             return $this->error('EMAIL_OTP_DISABLED', 'التحقق بالبريد غير مفعّل لهذا الإجراء حالياً.', 409);
         }
         $user = null;
@@ -65,7 +67,8 @@ class EmailOtpController extends Controller
             $user = $purpose === EmailOtpService::PURPOSE_ACCOUNT_ACTIVATION
                 ? $this->identities->findMuwathaqProvisionedOwner($email)
                 : $this->identities->findVerifiedOwner($email);
-            if (! $user) {
+            if (! $user || ($purpose === EmailOtpService::PURPOSE_ACCOUNT_ACTIVATION
+                && (int) $user->type === CUSTOMER_TYPE && ! (bool) $user->requires_pin_setup)) {
                 return $this->acceptedRecoveryReply($email);
             }
 
@@ -81,8 +84,7 @@ class EmailOtpController extends Controller
                 requestedById: $user?->id,
                 meta: ['ip' => $request->ip()],
                 phone: $user ? (string) $user->phone : null,
-                emailOnlyForActivation: $purpose === EmailOtpService::PURPOSE_ACCOUNT_ACTIVATION
-                    && (string) $request->input('channel') === 'email',
+                emailOnlyForActivation: $purpose === EmailOtpService::PURPOSE_ACCOUNT_ACTIVATION,
             );
         } catch (RuntimeException $e) {
             if ($user) {
