@@ -48,7 +48,12 @@ class ArabicPdf
             @ini_set('memory_limit', '512M');
         }
 
-        @set_time_limit(120);
+        // حدُّ الزمن يخصّ تشغيل الويب وحده. وضعه داخل الاختبارات يورّث
+        // العمليّة كلَّها سقف ١٢٠ ثانية، فيسقط طابور الاختبارات عند أوّل
+        // توليد PDF برسالة «Maximum execution time exceeded» بلا اختبارٍ فاشل.
+        if (! app()->runningUnitTests()) {
+            @set_time_limit(120);
+        }
 
         $format = $opts['format'] ?? 'A4';
         $margin = (int) ($opts['margin'] ?? 10);
