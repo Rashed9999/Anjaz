@@ -24,7 +24,7 @@ class EmailOtpService
     public const PURPOSE_PASSWORD_RESET = 'password_reset';
     public const PURPOSE_PIN_RECOVERY = 'pin_recovery';
     public const PURPOSE_EMAIL_CHANGE = 'email_change';
-    /** رمز تفعيل حسابٍ اعتمده موثّق: يصل عند الاعتماد، وصلاحيته أيامٌ لا دقائق (قد يقرأ العميل بريده لاحقاً). */
+    /** رمز تفعيل قصير الصلاحية لحساب اعتمده موثق؛ يمكن طلب رمز جديد. */
     public const PURPOSE_ACCOUNT_ACTIVATION = 'account_activation';
 
     public const PURPOSES = [
@@ -65,11 +65,7 @@ class EmailOtpService
     /** صلاحيةُ الرمز بالدقائق حسب الغرض. */
     public function ttlMinutesFor(string $purpose): int
     {
-        if ($purpose === self::PURPOSE_ACCOUNT_ACTIVATION) {
-            return max(60, (int) config('amial_otp.activation_ttl_minutes', 4320));
-        }
-
-        return max(1, (int) config('amial_otp.ttl_minutes', 5));
+        return intdiv(OtpIssuanceBudget::TTL_SECONDS, 60);
     }
 
     /** «5 دقائق» · «3 أيام» · «6 ساعات» — للبريد. */
@@ -117,25 +113,7 @@ class EmailOtpService
             $email, $purpose, $userId, $requestedByType, $requestedById, $meta
         ): array {
             $now = now();
-            $lockKey = hash('sha256', $email . "\0" . $purpose);
-            DB::table('otp_issuance_locks')->insertOrIgnore([
-                'key' => $lockKey, 'created_at' => $now, 'updated_at' => $now,
-            ]);
-            DB::table('otp_issuance_locks')->where('key', $lockKey)->lockForUpdate()->first();
-            $recent = DB::table('otp_challenges')
-                ->where('identifier', $email)
-                ->where('purpose', $purpose)
-                ->orderByDesc('id')
-                ->lockForUpdate()
-                ->first();
-
-            // Failed deliveries and exhausted/consumed codes still obey cooldown.
-            if ($recent && $recent->resend_available_at) {
-                $available = Carbon::parse($recent->resend_available_at);
-                if ($available->isFuture()) {
-                    throw new RuntimeException('RESEND_TOO_SOON:' . max(1, (int) ceil(now()->diffInSeconds($available))));
-                }
-            }
+            app(OtpIssuanceBudget::class)->check($email, $purpose, $userId);
 
             // A new code invalidates all older active codes for the same purpose.
             DB::table('otp_challenges')
@@ -151,8 +129,8 @@ class EmailOtpService
             $otp = (string) random_int(100000, 999999);
             $challengeId = (string) Str::ulid();
             $ttl = $this->ttlMinutesFor($purpose);
-            $resend = max(30, (int) config('amial_otp.resend_seconds', 60));
-            $maxAttempts = max(3, min(10, (int) config('amial_otp.max_attempts', 5)));
+            $resend = OtpIssuanceBudget::RESEND_SECONDS;
+            $maxAttempts = OtpIssuanceBudget::MAX_ATTEMPTS;
 
             DB::table('otp_challenges')->insert([
                 'challenge_id' => $challengeId,
@@ -319,7 +297,7 @@ class EmailOtpService
         if (!$row) {
             return new RuntimeException('OTP_NOT_FOUND');
         }
-        if ((int) $row->attempts >= (int) $row->max_attempts) {
+        if ((int) $row->attempts >= min(OtpIssuanceBudget::MAX_ATTEMPTS, (int) $row->max_attempts)) {
             return new RuntimeException('OTP_LOCKED');
         }
         if ($row->consumed_at) {
@@ -328,7 +306,8 @@ class EmailOtpService
         if ($row->verified_at) {
             return new RuntimeException('OTP_ALREADY_USED');
         }
-        if (Carbon::parse($row->expires_at)->lessThanOrEqualTo(now())) {
+        if (Carbon::parse($row->expires_at)->lessThanOrEqualTo(now())
+            || Carbon::parse($row->created_at)->addSeconds(OtpIssuanceBudget::TTL_SECONDS)->lessThanOrEqualTo(now())) {
             DB::table('otp_challenges')->where('id', $row->id)->update([
                 'consumed_at' => now(),
                 'delivery_status' => 'expired',
@@ -339,7 +318,7 @@ class EmailOtpService
 
         if (!Hash::check($otp, $row->token_hash)) {
             $attempts = (int) $row->attempts + 1;
-            $locked = $attempts >= (int) $row->max_attempts;
+            $locked = $attempts >= min(OtpIssuanceBudget::MAX_ATTEMPTS, (int) $row->max_attempts);
             DB::table('otp_challenges')->where('id', $row->id)->update([
                 'attempts' => $attempts,
                 'consumed_at' => $locked ? now() : null,

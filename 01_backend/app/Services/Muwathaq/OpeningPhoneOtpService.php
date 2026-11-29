@@ -6,6 +6,7 @@ use App\Models\MuwathaqAccountOpeningApplication;
 use App\Models\User;
 use App\Services\Messaging\Providers\Sms\PrivateSmsGateProvider;
 use App\Support\Phone;
+use App\Services\Otp\OtpIssuanceBudget;
 use DomainException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -58,18 +59,10 @@ final class OpeningPhoneOtpService
 
         [$id, $code, $seconds] = DB::transaction(function () use ($user, $identifier, $purpose, $applicationUlid): array {
             $now = now();
-            $key = hash('sha256', $identifier."\0".$purpose."\0".$applicationUlid);
-            DB::table('otp_issuance_locks')->insertOrIgnore([
-                'key' => $key, 'created_at' => $now, 'updated_at' => $now,
-            ]);
-            DB::table('otp_issuance_locks')->where('key', $key)->lockForUpdate()->first();
-
-            $recent = DB::table('otp_challenges')
-                ->where('user_id', $user->id)->where('identifier', $identifier)
-                ->where('purpose', $purpose)->orderByDesc('id')->lockForUpdate()->first();
-
-            if ($recent && $recent->resend_available_at && Carbon::parse($recent->resend_available_at)->isFuture()) {
-                throw new DomainException('يمكن طلب رمز جديد بعد انتهاء مهلة إعادة الإرسال.');
+            try {
+                app(OtpIssuanceBudget::class)->check($identifier, $purpose, (int) $user->id);
+            } catch (\RuntimeException $e) {
+                throw new DomainException('تعذر طلب رمز جديد الآن. يرجى المحاولة لاحقاً.', 0, $e);
             }
 
             DB::table('otp_challenges')->where('user_id', $user->id)
@@ -80,14 +73,14 @@ final class OpeningPhoneOtpService
 
             $code = (string) random_int(100000, 999999);
             $id = (string) Str::ulid();
-            $seconds = $purpose === self::PURPOSE_OPENING ? 300 : 600;
+            $seconds = OtpIssuanceBudget::TTL_SECONDS;
             DB::table('otp_challenges')->insert([
                 'challenge_id' => $id, 'user_id' => $user->id,
                 'identifier' => $identifier, 'channel' => 'sms', 'purpose' => $purpose,
                 'token_hash' => Hash::make($code),
                 'expires_at' => $now->copy()->addSeconds($seconds),
-                'resend_available_at' => $now->copy()->addSeconds(60),
-                'attempts' => 0, 'max_attempts' => 5, 'delivery_status' => 'pending',
+                'resend_available_at' => $now->copy()->addSeconds(OtpIssuanceBudget::RESEND_SECONDS),
+                'attempts' => 0, 'max_attempts' => OtpIssuanceBudget::MAX_ATTEMPTS, 'delivery_status' => 'pending',
                 'requested_by_type' => 'opening', 'requested_by_id' => $user->id,
                 'meta' => json_encode(['application_ulid' => $applicationUlid], JSON_THROW_ON_ERROR),
                 'created_at' => $now, 'updated_at' => $now,
@@ -107,7 +100,7 @@ final class OpeningPhoneOtpService
         return [
             'challenge_id' => $id,
             'expires_in_seconds' => $seconds,
-            'resend_after_seconds' => 60,
+            'resend_after_seconds' => OtpIssuanceBudget::RESEND_SECONDS,
             'delivery_status' => $sent ? 'sent' : 'unconfirmed',
         ];
     }
@@ -132,10 +125,11 @@ final class OpeningPhoneOtpService
         if (($meta['application_ulid'] ?? null) !== (string) $application->application_ulid) {
             return new DomainException('هذا الرمز لا يخص طلب فتح الحساب.');
         }
-        if ((int) $row->attempts >= (int) $row->max_attempts) {
+        if ((int) $row->attempts >= min(OtpIssuanceBudget::MAX_ATTEMPTS, (int) $row->max_attempts)) {
             return new DomainException('تم تجاوز محاولات التحقق. اطلب رمزاً جديداً.');
         }
-        if (Carbon::parse($row->expires_at)->isPast()) {
+        if (Carbon::parse($row->expires_at)->lessThanOrEqualTo(now())
+            || Carbon::parse($row->created_at)->addSeconds(OtpIssuanceBudget::TTL_SECONDS)->lessThanOrEqualTo(now())) {
             DB::table('otp_challenges')->where('id', $row->id)->update([
                 'consumed_at' => now(), 'delivery_status' => 'expired', 'updated_at' => now(),
             ]);
@@ -145,11 +139,11 @@ final class OpeningPhoneOtpService
             $attempts = (int) $row->attempts + 1;
             DB::table('otp_challenges')->where('id', $row->id)->update([
                 'attempts' => $attempts,
-                'consumed_at' => $attempts >= 5 ? now() : null,
-                'delivery_status' => $attempts >= 5 ? 'locked' : $row->delivery_status,
+                'consumed_at' => $attempts >= min(OtpIssuanceBudget::MAX_ATTEMPTS, (int) $row->max_attempts) ? now() : null,
+                'delivery_status' => $attempts >= min(OtpIssuanceBudget::MAX_ATTEMPTS, (int) $row->max_attempts) ? 'locked' : $row->delivery_status,
                 'updated_at' => now(),
             ]);
-            return new DomainException($attempts >= 5 ? 'تجاوزت عدد المحاولات. اطلب رمزاً جديداً.' : 'رمز الهاتف غير صحيح.');
+            return new DomainException($attempts >= min(OtpIssuanceBudget::MAX_ATTEMPTS, (int) $row->max_attempts) ? 'تجاوزت عدد المحاولات. اطلب رمزاً جديداً.' : 'رمز الهاتف غير صحيح.');
         }
 
         DB::table('otp_challenges')->where('id', $row->id)->update([
