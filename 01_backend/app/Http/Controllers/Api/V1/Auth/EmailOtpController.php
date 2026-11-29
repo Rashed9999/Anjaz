@@ -73,6 +73,19 @@ class EmailOtpController extends Controller
             }
 
             $email = $this->identities->normalize((string) $user->email);
+
+            // **الدعوةُ ٧٢ ساعة والرمزُ ٥ دقائق.** انتهاءُ الدعوة لا يعني
+            // إعادةَ التسجيل أو إعادةَ اعتماد موثّق؛ يعني أن نافذة الإصدار
+            // الآمن أُغلقت، فيُقال ذلك صراحةً ويُحوَّل العميل إلى الدعم.
+            if ($purpose === EmailOtpService::PURPOSE_ACCOUNT_ACTIVATION && $this->invitationExpired($user)) {
+                $this->recordOtpEvent('OTP_REQUEST_REJECTED', $user, $purpose, 'INVITATION_EXPIRED', ['identifier_hash' => hash('sha256', $email)]);
+
+                return $this->error(
+                    'ACTIVATION_INVITATION_EXPIRED',
+                    'انتهت مهلة دعوة التفعيل. تواصل مع الدعم لإعادة إصدار الدعوة — حسابك المعتمد محفوظ ولا يلزم التسجيل من جديد.',
+                    410,
+                );
+            }
         }
 
         try {
@@ -93,7 +106,7 @@ class EmailOtpController extends Controller
                     ->orderByDesc('id')->value('challenge_id');
                 return $this->acceptedRecoveryReply($email, $latest);
             }
-            return $this->otpError($e);
+            return $this->otpError($e, $user, $purpose);
         }
 
         if ($user) {
@@ -148,7 +161,13 @@ class EmailOtpController extends Controller
                 (string) $request->input('otp'),
             );
         } catch (RuntimeException $e) {
-            return $this->otpError($e);
+            // فشلُ التحقق يُسجَّل خارج المعاملة التي تراجعت، فلا يضيع الحدث.
+            $this->recordOtpEvent('OTP_VERIFICATION_FAILED', null, $purpose, (string) $e->getMessage(), [
+                'challenge_id' => $challengeId,
+                'identifier_hash' => hash('sha256', $email),
+            ]);
+
+            return $this->otpError($e, null, $purpose);
         }
 
         return $this->ok([
@@ -481,12 +500,24 @@ class EmailOtpController extends Controller
         ], 'OTP_ACCEPTED', 'إذا كان البريد مسجلاً وموثقاً فسيصلك رمز التحقق. إذا لم تسجّل بريداً موثقاً وفقدت رقمك، تواصل مع الدعم.');
     }
 
-    private function otpError(RuntimeException $e): JsonResponse
+    private function otpError(RuntimeException $e, ?User $user = null, string $purpose = ''): JsonResponse
     {
         $message = $e->getMessage();
-        if (str_starts_with($message, 'RESEND_TOO_SOON:')) {
-            $seconds = (int) substr($message, strlen('RESEND_TOO_SOON:'));
-            return $this->error('RESEND_TOO_SOON', "يمكن إعادة الإرسال بعد {$seconds} ثانية", 429, ['retry_after' => $seconds]);
+
+        // كلُّ رفضٍ يُسجَّل باسمه في سجل التدقيق المركزي، ويُعاد للعميل برمزٍ
+        // يدلّ على سببه: انتظارٌ قصير، أو حظرٌ مؤقت، أو بلوغُ الحدّ اليومي.
+        $rejections = [
+            'RESEND_TOO_SOON:' => ['RESEND_TOO_SOON', 'OTP_RESEND_COOLDOWN', 'RESEND_COOLDOWN', 'يمكن إعادة الإرسال بعد %d ثانية', 429],
+            'OTP_TEMPORARY_BLOCK:' => ['OTP_TEMPORARY_BLOCK', 'OTP_TEMPORARY_BLOCK', 'TEMPORARY_BLOCK', 'أُوقف الإرسال مؤقتاً بعد طلبات متكررة. أعد المحاولة بعد %d ثانية', 429],
+            'OTP_DAILY_LIMIT_EXCEEDED:' => ['OTP_DAILY_LIMIT_EXCEEDED', 'OTP_DAILY_LIMIT_EXCEEDED', 'DAILY_LIMIT', 'بلغت الحدّ اليومي لطلبات الرمز. أعد المحاولة بعد %d ثانية', 429],
+        ];
+        foreach ($rejections as $prefix => [$code, $action, $reason, $text, $status]) {
+            if (str_starts_with($message, $prefix)) {
+                $seconds = (int) substr($message, strlen($prefix));
+                $this->recordOtpEvent($action, $user, $purpose, $reason, ['retry_after' => $seconds]);
+
+                return $this->error($code, sprintf($text, $seconds), $status, ['retry_after' => $seconds]);
+            }
         }
 
         return match ($message) {
@@ -503,6 +534,41 @@ class EmailOtpController extends Controller
             'VERIFICATION_INVALID' => $this->error('VERIFICATION_INVALID', 'جلسة التحقق غير صحيحة', 422),
             default => $this->error('OTP_ERROR', 'تعذر إكمال عملية التحقق', 422),
         };
+    }
+
+    /** نافذةُ الدعوة (٧٢ ساعة) لا صلاحيةُ الرمز (٥ دقائق). */
+    private function invitationExpired(?User $user): bool
+    {
+        if (! $user || ! Schema::hasColumn('users', 'activation_invitation_expires_at')) {
+            return false;
+        }
+
+        $expires = $user->activation_invitation_expires_at ?? null;
+
+        // حسابٌ قديمٌ بلا نافذةٍ مسجّلة لا يُقفل: تُمنح له النافذة عند أول إصدار.
+        return $expires !== null && \Illuminate\Support\Carbon::parse($expires)->isPast();
+    }
+
+    /**
+     * حدثُ تدقيقٍ للرفض أو الحظر — يُكتب **بعد** انتهاء معاملة الإصدار،
+     * فلا يمحوه الـRollback (وهو شرط المحور الثاني).
+     */
+    private function recordOtpEvent(string $action, ?User $user, string $purpose, string $reason, array $context = []): void
+    {
+        try {
+            $this->audit->record([
+                'actor_type' => $user ? 'user' : 'anonymous',
+                'actor_user_id' => $user?->id,
+                'subject_type' => $user ? 'user' : 'otp_identifier',
+                'subject_id' => $user ? (string) $user->id : (string) ($context['identifier_hash'] ?? ''),
+                'action' => $action,
+                'decision_code' => $reason,
+                'severity' => 'warning',
+                'context' => array_merge(['purpose' => $purpose], $context),
+            ]);
+        } catch (\Throwable) {
+            // لا يُحوَّل فشلُ التسجيل إلى فشلٍ آخر يُخفي سبب الرفض الأصلي.
+        }
     }
 
     private function ok(array $meta, string $code, string $message): JsonResponse

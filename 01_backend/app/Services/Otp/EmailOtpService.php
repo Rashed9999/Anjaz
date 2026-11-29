@@ -65,15 +65,14 @@ class EmailOtpService
     /** صلاحيةُ الرمز بالدقائق حسب الغرض. */
     public function ttlMinutesFor(string $purpose): int
     {
-        // رمزُ التفعيل ليس OTP تفاعلياً: يصل ببريدٍ أو SMS لعميلٍ قد يفتح
-        // رسالته بعد ساعات، وهو «رمز تهيئة» يُستهلك مرّةً واحدةً ومقيّدٌ
-        // بالمحاولات والحدود المشتركة. أمّا كلُّ غرضٍ تفاعليٍّ (دخول،
-        // استرداد، تغيير بريد) فمثبَّتٌ على سياسة الخمس دقائق ولا تُمدّه
-        // تهيئةٌ خاطئة.
-        if ($purpose === self::PURPOSE_ACCOUNT_ACTIVATION) {
-            return max(60, (int) config('amial_otp.activation_ttl_minutes', 4320));
-        }
-
+        // **صلاحيةُ الرمزِ لا صلاحيةُ الدعوة.**
+        //
+        // الرمزُ المكوّن من ستة أرقام يبقى ٣٠٠ ثانية لكل غرض — بما فيه
+        // التفعيل. أمّا «دعوة التفعيل» (الحساب المعتمد الذي لم يُفعَّل)
+        // فلها نافذتها المستقلّة ٧٢ ساعة في `users.activation_invitation_expires_at`،
+        // ويُطلب رمزٌ جديد داخل النافذة بلا إعادة تسجيلٍ ولا إعادة اعتماد.
+        // خلطُ الاثنين سابقاً جعل رمزاً واحداً يحمل صلاحية ٧٢ ساعة، وهو
+        // ما نُصححه هنا: الرمز قصير، والدعوة طويلة.
         return intdiv(OtpIssuanceBudget::TTL_SECONDS, 60);
     }
 
@@ -315,15 +314,9 @@ class EmailOtpService
         if ($row->verified_at) {
             return new RuntimeException('OTP_ALREADY_USED');
         }
-        // الرمز المُهيّأ للتفعيل يعيش صلاحيته المعلنة في صفّه (٣ أيام)، وما
-        // عداه لا يتجاوز سقف الخمس دقائق ولو حمل صفٌّ قديم `expires_at`
-        // أطول — فلا يمرّ رمزٌ صادر قبل تشديد السياسة بهامشها القديم.
-        $ttlCap = $row->purpose === self::PURPOSE_ACCOUNT_ACTIVATION
-            ? null
-            : OtpIssuanceBudget::TTL_SECONDS;
-
+        // الرمز قصير دائماً؛ النافذة الطويلة للدعوة لا للرمز.
         if (Carbon::parse($row->expires_at)->lessThanOrEqualTo(now())
-            || ($ttlCap !== null && Carbon::parse($row->created_at)->addSeconds($ttlCap)->lessThanOrEqualTo(now()))) {
+            || Carbon::parse($row->created_at)->addSeconds(OtpIssuanceBudget::TTL_SECONDS)->lessThanOrEqualTo(now())) {
             DB::table('otp_challenges')->where('id', $row->id)->update([
                 'consumed_at' => now(),
                 'delivery_status' => 'expired',
@@ -485,6 +478,7 @@ class EmailOtpService
             $websiteUrl . '/branding/logo.png'
         );
         $reference = 'AM-' . strtoupper(substr($challengeId, -8));
+        $invitationHours = max(1, (int) config('amial_otp.activation_invitation_hours', 72));
 
         $viewData = [
             'subject' => $copy['subject'],
@@ -494,6 +488,10 @@ class EmailOtpService
             'otp' => $otp,
             'minutes' => $minutes,
             'ttlLabel' => self::ttlLabel($minutes),
+            // الدعوةُ غيرُ الرمز: تُذكر نافذتها وحدها، والرمز يبقى ٥ دقائق.
+            'invitationLabel' => $purpose === self::PURPOSE_ACCOUNT_ACTIVATION
+                ? self::ttlLabel((int) round($invitationHours * 60))
+                : null,
             'reference' => $reference,
             'logoUrl' => $logoUrl,
             'websiteUrl' => $websiteUrl,

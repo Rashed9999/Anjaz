@@ -73,11 +73,8 @@ final class OpeningPhoneOtpService
 
             $code = (string) random_int(100000, 999999);
             $id = (string) Str::ulid();
-            // رمز التفعيل المُرسَل بعد الاعتماد رمزُ تهيئةٍ (٣ أيام)، ورمز
-            // فتح الحساب التفاعلي يبقى على الخمس دقائق.
-            $seconds = $purpose === self::PURPOSE_ACTIVATION
-                ? max(60, (int) config('amial_otp.activation_ttl_minutes', 4320)) * 60
-                : OtpIssuanceBudget::TTL_SECONDS;
+            // الرمز ٣٠٠ ثانية على كل القنوات؛ الدعوة وحدها ٧٢ ساعة.
+            $seconds = OtpIssuanceBudget::TTL_SECONDS;
             DB::table('otp_challenges')->insert([
                 'challenge_id' => $id, 'user_id' => $user->id,
                 'identifier' => $identifier, 'channel' => 'sms', 'purpose' => $purpose,

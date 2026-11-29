@@ -63,14 +63,14 @@ final class OtpIssuanceBudget
         }
         if ($recent->count() >= self::DAILY_LIMIT) {
             $available = Carbon::parse($recent[self::DAILY_LIMIT - 1]->created_at)->addDay();
-            throw new RuntimeException('RESEND_TOO_SOON:'.max(1, (int) ceil($now->diffInSeconds($available))));
+            throw new RuntimeException('OTP_DAILY_LIMIT_EXCEEDED:'.max(1, (int) ceil($now->diffInSeconds($available))));
         }
         if ($recent->count() >= self::BURST_LIMIT) {
             $newest = Carbon::parse($recent[0]->created_at);
             $oldest = Carbon::parse($recent[self::BURST_LIMIT - 1]->created_at);
             $available = $newest->copy()->addMinutes(self::BLOCK_MINUTES);
             if ($oldest->gte($newest->copy()->subMinutes(self::BURST_MINUTES)) && $available->gt($now)) {
-                throw new RuntimeException('RESEND_TOO_SOON:'.max(1, (int) ceil($now->diffInSeconds($available))));
+                throw new RuntimeException('OTP_TEMPORARY_BLOCK:'.max(1, (int) ceil($now->diffInSeconds($available))));
             }
         }
     }

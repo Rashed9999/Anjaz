@@ -23,29 +23,38 @@ PR #77 كان **أحمر في CI** لسبب واحد: تعارضٌ بين سيا
 
 ## 2. ما أُصلح في هذه الجولة
 
-### FIX-01 — رمز التفعيل كان ينتهي قبل أن يقرأه العميل (P1، يُسقِط CI)
+### FIX-01 — فصل «دعوة التفعيل» عن «رمز OTP» (تصحيح معماري)
 
-**الملف:** `01_backend/app/Services/Otp/EmailOtpService.php:66`
-**السبب الجذري:** الالتزام `5e9fb24b` ثبّت `ttlMinutesFor()` على
-`intdiv(OtpIssuanceBudget::TTL_SECONDS, 60)` لكل الأغراض، فأصبح رمز
-التفعيل المُرسَل بعد اعتماد موثّق صالحاً ٥ دقائق فقط — بينما نصّ البريد
-وواجهة التطبيق يَعِدان بثلاثة أيام، والاختبار
-`MuwathaqRegistrationHardeningTest` يثبت ذلك.
+**الملفات:** `EmailOtpService.php` · `OpeningPhoneOtpService.php` ·
+`AccountActivationController.php` · `EmailOtpController.php` ·
+`config/amial_otp.php` · هجرة `2026_11_29_120000` · قوالب البريد.
 
-**الإصلاح:**
-- التفعيل (`account_activation`) يأخذ `amial_otp.activation_ttl_minutes`
-  (٤٣٢٠ افتراضياً) عبر البريد وSMS.
-- كل غرض تفاعلي (تسجيل، استعادة كلمة المرور، استعادة PIN، تغيير البريد)
-  يبقى مثبَّتاً على ٣٠٠ ثانية، ولا تُمدّه تهيئةٌ ولا صفٌّ قديم.
-- `OpeningPhoneOtpService` يطبّق التقسيم نفسه على قناة SMS.
+**الخطأ الأول:** الالتزام `5e9fb24b` ثبّت كل الرموز على ٣٠٠ ثانية، فمات
+رمز التفعيل قبل أن يفتح العميل بريده، وسقط
+`MuwathaqRegistrationHardeningTest` في CI.
 
-**الدليل:** `MuwathaqRegistrationHardeningTest` ٩/٩ ·
-`OtpIssuanceBudgetTest` + `OpeningPhoneOtpTest` ١٦/١٦.
+**الخطأ الثاني (الأخطر):** الإصلاح الأول مدّ **الرمز نفسه** إلى ٧٢ ساعة —
+وهذا يخلط بين شيئين مختلفين في العمر والخطورة.
 
-**مبرّر هندسي:** رمز التفعيل ليس OTP تفاعلياً؛ يُستهلك مرّةً واحدةً،
-ومحدود المحاولات (٥)، ويُبطَل عند كل إعادة إرسال، ومرتبطٌ بحسابٍ اعتمده
-موثّق مسبقاً. منحه ٥ دقائق يجعل مسار فتح الحساب معطّلاً عملياً، ويخالف
-شرط القبول «ألّا يؤدي انتهاء رمز التفعيل إلى ضياع الحساب المعتمد».
+**الفصل الصحيح المطبَّق:**
+
+| المفهوم | العمر | التخزين | الغرض |
+| --- | --- | --- | --- |
+| دعوة التفعيل | ٧٢ ساعة | `users.activation_invitation_expires_at` | نافذة يمكن داخلها طلب رمز جديد |
+| رمز OTP | ٣٠٠ ثانية | `otp_challenges.token_hash` (مُجزَّأ) | إثبات لحظي، استخدام واحد، ٥ محاولات |
+
+- بعد انتهاء الرمز: **يُطلب رمز جديد داخل نافذة الدعوة** بلا إعادة تسجيل
+  ولا إعادة اعتماد من موثّق.
+- بعد انتهاء الدعوة: خطأ صريح `ACTIVATION_INVITATION_EXPIRED` (410) مع مسار
+  دعم، والحساب المعتمد يبقى محفوظاً.
+- الهجرة تمنح الحسابات المعلّقة نافذة ٧٢ ساعة من وقت النشر، فلا يُقفل
+  أحد بسبب الترقية.
+
+**الدليل:**
+`MuwathaqRegistrationHardeningTest` (٩ + ٢ جديد) · `OtpIssuanceBudgetTest`
+(٣/٣) · `AccountActivationTest` · `EmailOtpLifecycleTest` ·
+`OpeningPhoneOtpTest` · `OtpDeliveryChannelsTest` ·
+`MuwathaqAccountOpeningE2ETest` — **٦١ اختباراً ناجحاً في الجولة المجمّعة**.
 
 ---
 
@@ -73,17 +82,20 @@ PR #77 كان **أحمر في CI** لسبب واحد: تعارضٌ بين سيا
 أو حصر الكتابة في دالة واحدة تخزّن `Hash::make($otp)`، مع هجرةٍ تقرأ
 الرموز القديمة وتُبطلها. تحتاج اختبارات تكامل لكل مسار قبل الحذف.
 
-### P1-B — رفض الحدود لا يميّز سببه ولا يُسجَّل في التدقيق
+### FIX-02 — تمييز الرفض وربطه بسجل التدقيق (كان P1-B)
 
-**الملف:** `app/Services/Otp/OtpIssuanceBudget.php:61،66،73`
-كل الحالات تُرمى كـ`RESEND_TOO_SOON:<seconds>`، و`EmailOtpController.php:487`
-يحوّلها إلى خطأ واحد. النتيجة: لا يمكن التمييز بين
-«انتظر ٦٠ ثانية» و«تجاوزت الحد اليومي» و«أنت محظور ٣٠ دقيقة»، ولا يُكتب
-حدث `OTP_RATE_LIMIT_EXCEEDED` أو `OTP_DAILY_LIMIT_EXCEEDED` في
-`audit_decisions`. هذا يخالف قاموس الأحداث المطلوب في المحور الثاني.
+**الملفات:** `OtpIssuanceBudget.php` · `EmailOtpController.php`
 
-**خطة الإصلاح:** رموز خطأ منفصلة + حدث تدقيق لكل رفض، مع الاحتفاظ بالرد
-العام للعميل لمنع كشف وجود الحساب.
+| الحالة | رمز الخدمة | رمز الرد | حدث التدقيق |
+| --- | --- | --- | --- |
+| انتظار ٦٠ ثانية | `RESEND_TOO_SOON` | `RESEND_TOO_SOON` | `OTP_RESEND_COOLDOWN` |
+| حظر ٣٠ دقيقة | `OTP_TEMPORARY_BLOCK` | `OTP_TEMPORARY_BLOCK` | `OTP_TEMPORARY_BLOCK` |
+| الحد اليومي | `OTP_DAILY_LIMIT_EXCEEDED` | `OTP_DAILY_LIMIT_EXCEEDED` | `OTP_DAILY_LIMIT_EXCEEDED` |
+| دعوة منتهية | — | `ACTIVATION_INVITATION_EXPIRED` | `OTP_REQUEST_REJECTED` / `INVITATION_EXPIRED` |
+| فشل تحقق | `OTP_INVALID`/`OTP_LOCKED`/`OTP_EXPIRED` | كما هو | `OTP_VERIFICATION_FAILED` |
+
+**نقطة جوهرية:** التسجيل يقع **بعد** انتهاء معاملة الإصدار، لا داخلها،
+فلا يمحو الـRollback حدثَ الرفض — وهو شرط «لا فقدان صامت لأحداث التدقيق».
 
 ### P1-C — الحظر يُخفى عن المستخدم الشرعي
 

@@ -37,7 +37,11 @@ class OtpIssuanceBudgetTest extends TestCase
             $this->fail('Expected shared OTP budget rejection');
         } catch (RuntimeException|\DomainException $e) {
             $message = $e->getPrevious()?->getMessage() ?? $e->getMessage();
-            $this->assertStringStartsWith('RESEND_TOO_SOON:', $message);
+            // كلُّ رفضٍ يحمل سببه: انتظارٌ قصير، أو حظرٌ مؤقت، أو حدٌّ يومي.
+            $this->assertMatchesRegularExpression(
+                '/^(RESEND_TOO_SOON|OTP_TEMPORARY_BLOCK|OTP_DAILY_LIMIT_EXCEEDED):\d+$/',
+                $message,
+            );
         }
     }
 
@@ -47,8 +51,8 @@ class OtpIssuanceBudgetTest extends TestCase
             'requires_pin_setup' => true, 'phone' => '967771234569']);
         $sms = fn () => app(OpeningPhoneOtpService::class)->issueActivation($user, (string) Str::ulid());
         $mail = fn () => app(EmailOtpService::class)->issue($user->email, 'account_activation', $user->id, emailOnlyForActivation: true);
-        // رمز التفعيل رمزُ تهيئةٍ لا OTP تفاعلي: صلاحيته ٣ أيام على القناتين.
-        $activationTtl = max(60, (int) config('amial_otp.activation_ttl_minutes', 4320)) * 60;
+        // **الرمز ٣٠٠ ثانية على القناتين؛ الطول للدعوة لا للرمز.**
+        $activationTtl = 300;
         $this->assertSame($activationTtl, $sms()['expires_in_seconds']);
         $this->rejected($mail);
         $this->travel(61)->seconds();
@@ -78,19 +82,17 @@ class OtpIssuanceBudgetTest extends TestCase
         $this->assertDatabaseCount('otp_challenges', 11);
     }
 
-    public function test_legacy_long_expiry_cannot_extend_an_interactive_code(): void
+    public function test_legacy_long_expiry_cannot_override_five_minute_policy(): void
     {
-        // الغرض التفاعلي (تسجيل/دخول) مثبَّتٌ على خمس دقائق: صفٌّ قديمٌ
-        // يحمل `expires_at` أطول لا يمرّ. أما رمز التفعيل فله صلاحيته
-        // المعلنة (٣ أيام) ويُغطّيها اختبار التفعيل المستقل.
-        config(['amial_otp.ttl_minutes' => 4320]);
+        // الدعوةُ ٧٢ ساعة، والرمزُ ٥ دقائق: صفٌّ يحمل `expires_at` بعد
+        // ثلاثة أيام لا يُقبل بعد مرور خمس دقائق.
         $service = app(EmailOtpService::class);
-        $challenge = $service->issue('legacy@example.test', 'registration');
+        $challenge = $service->issue('legacy@example.test', 'account_activation', emailOnlyForActivation: true);
         DB::table('otp_challenges')->where('challenge_id', $challenge['challenge_id'])->update([
             'expires_at' => now()->addDays(3),
         ]);
         $this->travel(5)->minutes();
         $this->expectExceptionMessage('OTP_EXPIRED');
-        $service->verify($challenge['challenge_id'], 'legacy@example.test', 'registration', '000000');
+        $service->verify($challenge['challenge_id'], 'legacy@example.test', 'account_activation', '000000');
     }
 }

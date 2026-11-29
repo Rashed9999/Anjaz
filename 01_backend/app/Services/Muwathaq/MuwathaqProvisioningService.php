@@ -26,7 +26,7 @@ final class MuwathaqProvisioningService {
     $u->legal_name_status='declared'; $u->legal_name_verified_at=null;
    }
    $u->phone=$phone; $u->dial_country_code=(string)($a['dial_country_code']??''); $u->email=$email!==''?$email:null; $u->gender=$kind==='customer'?(string)($a['gender']??''):null;
-   $u->type=match($kind){'agent'=>AGENT_TYPE,'merchant'=>MERCHANT_TYPE,default=>CUSTOMER_TYPE}; $u->password=Hash::make(Str::random(64)); $u->is_active=0; $u->is_phone_verified=0; $u->is_email_verified=0; $u->is_kyc_verified=0; $u->kyc_tier=0; $u->zone_code=ZoneAssignmentService::ZONE_UNKNOWN; if(Schema::hasColumn('users','requires_pin_setup'))$u->requires_pin_setup=true; $this->applyDeclaredIdentity($u,(array)($e['identity']??[])); $this->applyDeclaredProfile($u,(array)($e['profile']??[]));
+   $u->type=match($kind){'agent'=>AGENT_TYPE,'merchant'=>MERCHANT_TYPE,default=>CUSTOMER_TYPE}; $u->password=Hash::make(Str::random(64)); $u->is_active=0; $u->is_phone_verified=0; $u->is_email_verified=0; $u->is_kyc_verified=0; $u->kyc_tier=0; $u->zone_code=ZoneAssignmentService::ZONE_UNKNOWN; if(Schema::hasColumn('users','requires_pin_setup'))$u->requires_pin_setup=true; if(Schema::hasColumn('users','activation_invitation_expires_at'))$u->activation_invitation_expires_at=now()->addHours(max(1,(int)config('amial_otp.activation_invitation_hours',72))); $this->applyDeclaredIdentity($u,(array)($e['identity']??[])); $this->applyDeclaredProfile($u,(array)($e['profile']??[]));
    // Only this signed approval consumer may create a pending customer with no mailbox.
    if ($kind === 'customer' && $email === '') {
     app(\App\Services\EmailIdentityService::class)->authorizeMutation($u, fn () => $u->save());

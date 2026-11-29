@@ -98,6 +98,18 @@ class AccountActivationController extends Controller
             return $this->invalid();
         }
 
+        // **الدعوةُ ٧٢ ساعة، والرمزُ ٥ دقائق.** انتهاءُ الدعوة لا يُلغي
+        // الحساب المعتمد ولا يُلزم التسجيل من جديد؛ يُقال السبب صراحةً.
+        if (Schema::hasColumn('users', 'activation_invitation_expires_at')
+            && $owner->activation_invitation_expires_at !== null
+            && \Illuminate\Support\Carbon::parse($owner->activation_invitation_expires_at)->isPast()) {
+            return $this->fail(
+                'ACTIVATION_INVITATION_EXPIRED',
+                'انتهت مهلة دعوة التفعيل. تواصل مع الدعم لإعادة إصدار الدعوة — حسابك المعتمد محفوظ.',
+                410,
+            );
+        }
+
         $password = (string) $request->input('password');
         try {
             $this->otp->verifyAndConsume($challengeId, $identifier, $purpose, (string) $request->input('otp'), function (object $row) use ($owner, $request, $password, $phoneOnly): void {

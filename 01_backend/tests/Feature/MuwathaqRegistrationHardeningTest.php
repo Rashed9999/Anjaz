@@ -90,7 +90,7 @@ class MuwathaqRegistrationHardeningTest extends TestCase
     }
 
     /** @test */
-    public function the_approval_email_carries_a_three_day_activation_code_sent_through_resend(): void
+    public function the_approval_email_separates_the_five_minute_code_from_the_three_day_invitation(): void
     {
         config(['amial_otp.resend.api_key' => 'rk_test']);
         Http::fake(['api.resend.com/*' => Http::response(['id' => 'msg_1'], 200)]);
@@ -104,7 +104,8 @@ class MuwathaqRegistrationHardeningTest extends TestCase
             $this->assertSame('email-otp/'.$challengeId, $r->header('Idempotency-Key')[0]);
             $this->assertStringContainsString('تفعيل الحساب', $d['text']);
             $this->assertMatchesRegularExpression('/(?<!\d)\d{6}(?!\d)/u', $d['text'], 'الرمز في نص البريد');
-            $this->assertStringContainsString('3 أيام', $d['text'], 'الصلاحية أيام لا دقائق');
+            $this->assertStringContainsString('5 دقائق', $d['text'], 'الرمز خمس دقائق لا أياماً');
+            $this->assertStringContainsString('3 أيام', $d['text'], 'دعوة التفعيل ثلاثة أيام');
             $this->assertStringNotContainsString('نسيت كلمة المرور', $d['text'], 'لا طريق التفافيّ: الرمز هو باب الدخول الأول');
 
             return true;
@@ -112,7 +113,55 @@ class MuwathaqRegistrationHardeningTest extends TestCase
         $row = DB::table('otp_challenges')->where('challenge_id', $challengeId)->first();
         $this->assertSame('account_activation', $row->purpose);
         $this->assertSame($u->id, (int) $row->user_id);
-        $this->assertEqualsWithDelta(4320 * 60, strtotime((string) $row->expires_at) - strtotime((string) $row->created_at), 5);
+        $this->assertEqualsWithDelta(300, strtotime((string) $row->expires_at) - strtotime((string) $row->created_at), 5);
+        $this->assertNotNull($u->fresh()->activation_invitation_expires_at, 'الدعوة لها نافذة مستقلة');
+    }
+
+    /** @test */
+    public function an_expired_activation_invitation_is_refused_but_the_account_survives(): void
+    {
+        Queue::fake();
+        $u = $this->provision($this->event());
+        $u->forceFill(['activation_invitation_expires_at' => now()->subMinute()])->save();
+
+        $this->postJson('/api/v1/auth/email-otp/request', [
+            'email' => $u->email,
+            'purpose' => 'account_activation',
+        ])->assertStatus(410)->assertJsonPath('code', 'ACTIVATION_INVITATION_EXPIRED');
+
+        // الحسابُ المعتمد لا يُحذف ولا يُطلب تسجيلٌ جديد.
+        $this->assertDatabaseHas('users', ['id' => $u->id, 'requires_pin_setup' => 1]);
+        $this->assertSame(0, DB::table('otp_challenges')->where('user_id', $u->id)->count());
+    }
+
+    /** @test */
+    public function a_new_code_is_issued_inside_the_invitation_window_without_reapproval(): void
+    {
+        Queue::fake();
+        config(['amial_otp.resend.api_key' => 'rk_test']);
+        Http::fake(['api.resend.com/*' => Http::response(['id' => 'msg_1'], 200)]);
+        $u = $this->provision($this->event());
+
+        $this->postJson('/api/v1/auth/email-otp/request', [
+            'email' => $u->email,
+            'purpose' => 'account_activation',
+        ])->assertOk();
+
+        $this->assertSame(1, DB::table('otp_challenges')
+            ->where('user_id', $u->id)->where('purpose', 'account_activation')->count());
+
+        // بعد انتهاء الرمز (٥ دقائق) وانقضاء مهلة إعادة الإرسال: رمزٌ جديد
+        // داخل نافذة الدعوة نفسها، بلا إعادة اعتماد من موثّق.
+        $this->travel(6)->minutes();
+        $this->postJson('/api/v1/auth/email-otp/request', [
+            'email' => $u->email,
+            'purpose' => 'account_activation',
+        ])->assertOk();
+
+        $this->assertSame(2, DB::table('otp_challenges')
+            ->where('user_id', $u->id)->where('purpose', 'account_activation')->count());
+        $this->assertSame(1, DB::table('muwathaq_account_opening_applications')
+            ->where('user_id', $u->id)->count(), 'لا إعادة اعتماد ولا طلب فتح جديد');
     }
 
     /** @test */

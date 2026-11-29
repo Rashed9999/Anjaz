@@ -48,6 +48,9 @@
                                     <div style="font-size:12px;line-height:18px;color:#5F6B7C;margin-bottom:8px;font-weight:700;">رمز التحقق</div>
                                     <div class="otp" dir="ltr" style="font-family:'Courier New',monospace;font-size:40px;line-height:48px;letter-spacing:10px;color:#053391;font-weight:800;white-space:nowrap;">{{ $otp }}</div>
                                     <div style="font-size:13px;line-height:20px;color:#5F6B7C;margin-top:10px;">صالح لمدة <strong style="color:#1A2433;">{{ $ttlLabel ?? ($minutes.' دقائق') }}</strong> ويعمل مرة واحدة فقط</div>
+                                    @if (! empty($invitationLabel))
+                                    <div style="font-size:12px;line-height:20px;color:#5F6B7C;margin-top:8px;">دعوة تفعيل حسابك صالحة لمدة <strong style="color:#1A2433;">{{ $invitationLabel }}</strong> — إن انتهى الرمز فاطلب رمزاً جديداً من التطبيق.</div>
+                                    @endif
                                 </td>
                             </tr>
                         </table>
