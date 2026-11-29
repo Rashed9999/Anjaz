@@ -65,6 +65,15 @@ class EmailOtpService
     /** صلاحيةُ الرمز بالدقائق حسب الغرض. */
     public function ttlMinutesFor(string $purpose): int
     {
+        // رمزُ التفعيل ليس OTP تفاعلياً: يصل ببريدٍ أو SMS لعميلٍ قد يفتح
+        // رسالته بعد ساعات، وهو «رمز تهيئة» يُستهلك مرّةً واحدةً ومقيّدٌ
+        // بالمحاولات والحدود المشتركة. أمّا كلُّ غرضٍ تفاعليٍّ (دخول،
+        // استرداد، تغيير بريد) فمثبَّتٌ على سياسة الخمس دقائق ولا تُمدّه
+        // تهيئةٌ خاطئة.
+        if ($purpose === self::PURPOSE_ACCOUNT_ACTIVATION) {
+            return max(60, (int) config('amial_otp.activation_ttl_minutes', 4320));
+        }
+
         return intdiv(OtpIssuanceBudget::TTL_SECONDS, 60);
     }
 
@@ -306,8 +315,15 @@ class EmailOtpService
         if ($row->verified_at) {
             return new RuntimeException('OTP_ALREADY_USED');
         }
+        // الرمز المُهيّأ للتفعيل يعيش صلاحيته المعلنة في صفّه (٣ أيام)، وما
+        // عداه لا يتجاوز سقف الخمس دقائق ولو حمل صفٌّ قديم `expires_at`
+        // أطول — فلا يمرّ رمزٌ صادر قبل تشديد السياسة بهامشها القديم.
+        $ttlCap = $row->purpose === self::PURPOSE_ACCOUNT_ACTIVATION
+            ? null
+            : OtpIssuanceBudget::TTL_SECONDS;
+
         if (Carbon::parse($row->expires_at)->lessThanOrEqualTo(now())
-            || Carbon::parse($row->created_at)->addSeconds(OtpIssuanceBudget::TTL_SECONDS)->lessThanOrEqualTo(now())) {
+            || ($ttlCap !== null && Carbon::parse($row->created_at)->addSeconds($ttlCap)->lessThanOrEqualTo(now()))) {
             DB::table('otp_challenges')->where('id', $row->id)->update([
                 'consumed_at' => now(),
                 'delivery_status' => 'expired',
