@@ -582,6 +582,11 @@ Route::prefix('invoices')->name('invoices.')->group(function () {
             ->middleware('platform:platform.money.move')->name('cancel');
     });
 
+Route::prefix('messaging')->name('messaging.')->middleware('platform:platform.settings.update')
+    ->group(function () {
+        Route::get('/stats', [App\Http\Controllers\Admin\MessagingCenterController::class, 'stats'])->name('stats');
+    });
+
 Route::prefix('otp')->name('otp.')->middleware('platform:platform.settings.update')
     ->group(function () {
         $oc = App\Http\Controllers\Admin\OtpCenterController::class;
