@@ -14,6 +14,11 @@ class MessagingCenterController extends Controller
 {
     public function __construct(private readonly MessagingHealthService $health) {}
 
+    public function page()
+    {
+        return view('admin-views.amial.messaging.index', ['snapshot' => $this->health->snapshot()]);
+    }
+
     public function stats(): JsonResponse
     {
         return response()->json(['success' => true, 'data' => $this->health->snapshot()]);

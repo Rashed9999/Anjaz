@@ -584,6 +584,7 @@ Route::prefix('invoices')->name('invoices.')->group(function () {
 
 Route::prefix('messaging')->name('messaging.')->middleware('platform:platform.settings.update')
     ->group(function () {
+        Route::get('/', [App\Http\Controllers\Admin\MessagingCenterController::class, 'page'])->name('page');
         Route::get('/stats', [App\Http\Controllers\Admin\MessagingCenterController::class, 'stats'])->name('stats');
     });
 
