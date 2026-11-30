@@ -215,4 +215,41 @@ class MuwathaqRegistrationHardeningTest extends TestCase
         app(MuwathaqProvisioningService::class)->provisionApproved($event);
     }
 
+    /** @test */
+    public function standard_customer_reaches_tier_one_after_approval(): void
+    {
+        Queue::fake();
+        $user = $this->provision($this->event());
+
+        $this->assertGreaterThanOrEqual(1, (int) $user->fresh()->kyc_tier, 'المسار القياسي لم يبلغ Tier 1');
+    }
+
+    /** @test */
+    public function women_progressive_holds_tier_three_only_with_identity_and_ownership(): void
+    {
+        Queue::fake();
+        $event = $this->event();
+        $event['verification_path'] = 'women_progressive';
+        $event['requested_tier'] = 3;
+        $event['decision_context']['verified_identity'] = true;
+        $event['decision_context']['verified_ownership_assurance'] = true;
+        $user = $this->provision($event);
+
+        $this->assertSame(3, (int) $user->fresh()->kyc_tier, 'المسار التدريجي لم يبلغ Tier 3 مع إثباتي الهوية والملكية');
+
+        Queue::fake();
+        $without = $this->event();
+        $without['verification_path'] = 'women_progressive';
+        $without['requested_tier'] = 3;
+        $without['decision_context']['verified_identity'] = false;
+        $without['decision_context']['verified_ownership_assurance'] = false;
+
+        try {
+            $unproven = $this->provision($without);
+            $this->assertLessThan(3, (int) $unproven->fresh()->kyc_tier,
+                'Tier 3 مُنح بلا إثبات هوية أو ملكية');
+        } catch (\DomainException $e) {
+            $this->assertTrue(true, 'رُفض الطلب كما يجب');
+        }
+    }
 }
