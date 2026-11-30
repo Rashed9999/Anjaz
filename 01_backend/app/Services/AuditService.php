@@ -71,7 +71,7 @@ class AuditService
         return self::SEVERITY_MAP[mb_strtolower(trim((string) $value))] ?? 'info';
     }
 
-    public function record(array $payload): ?string
+    public function record(array $payload, bool $critical = false): ?string
     {
         try {
             // فلترة context. كثير من مسارات الوكلاء التاريخية ترسل الاسم
@@ -136,13 +136,23 @@ class AuditService
             return $decisionId;
 
         } catch (\Throwable $e) {
-            // لا نسمح لـ audit بإفشال الـ flow الرئيسي.
-            // نلوغ إلى Laravel log كـ fallback.
+            // لا نسمح لـ audit بإفشال الـ flow الرئيسي — **إلا الحدث الحرج**.
+            //
+            // فصلُ المحور الثاني: حدثٌ أمنيّ حرج (إصدار رمز، استهلاكه، قرار
+            // مالي) لا يجوز أن يمرّ بلا أثر. فإن تعذّر تسجيله فشلُ العملية
+            // نفسها أهون من نجاحها بلا دليل. أمّا الأحداث التشغيلية فتُسجَّل
+            // في السجلّ وتُترك للسلسلة.
             Log::channel('stack')->error('AuditService failed to persist decision', [
                 'error' => $e->getMessage(),
                 'payload_action' => $payload['action'] ?? null,
                 'payload_code' => $payload['decision_code'] ?? null,
+                'critical' => $critical,
             ]);
+
+            if ($critical) {
+                throw new \RuntimeException('AUDIT_PERSISTENCE_FAILED', 0, $e);
+            }
+
             return null;
         }
     }
