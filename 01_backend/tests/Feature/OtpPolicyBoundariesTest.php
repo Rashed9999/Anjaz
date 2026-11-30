@@ -74,6 +74,9 @@ class OtpPolicyBoundariesTest extends TestCase
 
     public function test_code_is_alive_at_299_seconds_and_dead_at_301(): void
     {
+        // الزمن مُجمَّد عند الإصدار: `created_at` بدقّة الثانية في MySQL،
+        // فبدون التجميد يقف الاختبار على ٢٩٩.٤ ثانية فيقرأها ٣٠٠.
+        $this->freezeTime();
         $email = 'boundary-expiry@example.test';
         $service = app(EmailOtpService::class);
 

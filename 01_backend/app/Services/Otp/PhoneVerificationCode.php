@@ -40,12 +40,14 @@ final class PhoneVerificationCode
         string $channel = 'sms',
     ): string {
         $identifier = '+' . Phone::canonical($phone);
+        $release = null;
 
-        return DB::transaction(function () use ($phone, $code, $purpose, $userId, $channel, $identifier): string {
-            $now = now();
+        try {
+            return DB::transaction(function () use ($phone, $code, $purpose, $userId, $channel, $identifier, &$release): string {
+                $now = now();
 
-            // قفلُ الهوية والمستخدم والعدّ داخل الميزانية نفسها.
-            app(OtpIssuanceBudget::class)->check($identifier, $purpose, $userId);
+                // قفلُ الهوية والمستخدم والعدّ داخل الميزانية نفسها.
+                $release = app(OtpIssuanceBudget::class)->check($identifier, $purpose, $userId);
 
             DB::table('otp_challenges')
                 ->where('identifier', $identifier)
@@ -86,7 +88,12 @@ final class PhoneVerificationCode
             );
 
             return $challengeId;
-        });
+            });
+        } finally {
+            if ($release !== null) {
+                $release();
+            }
+        }
     }
 
     /** يُغلق آخر تحقّقٍ ناجح في السجلّ المركزي **وفي المرآة** (منع إعادة الاستخدام). */

@@ -57,13 +57,16 @@ final class OpeningPhoneOtpService
         }
         $identifier = '+'.$canonical;
 
-        [$id, $code, $seconds] = DB::transaction(function () use ($user, $identifier, $purpose, $applicationUlid): array {
-            $now = now();
-            try {
-                app(OtpIssuanceBudget::class)->check($identifier, $purpose, (int) $user->id);
-            } catch (\RuntimeException $e) {
-                throw new DomainException('تعذر طلب رمز جديد الآن. يرجى المحاولة لاحقاً.', 0, $e);
-            }
+        $release = null;
+
+        try {
+            [$id, $code, $seconds] = DB::transaction(function () use ($user, $identifier, $purpose, $applicationUlid, &$release): array {
+                $now = now();
+                try {
+                    $release = app(OtpIssuanceBudget::class)->check($identifier, $purpose, (int) $user->id);
+                } catch (\RuntimeException $e) {
+                    throw new DomainException('تعذر طلب رمز جديد الآن. يرجى المحاولة لاحقاً.', 0, $e);
+                }
 
             DB::table('otp_challenges')->where('user_id', $user->id)
                 ->where('identifier', $identifier)->where('purpose', $purpose)
@@ -88,7 +91,12 @@ final class OpeningPhoneOtpService
             ]);
 
             return [$id, $code, $seconds];
-        });
+            });
+        } finally {
+            if ($release !== null) {
+                $release();
+            }
+        }
 
         // Transport outside the transaction; no OTP, phone, or credential is logged.
         // False can mean an unconfirmed asynchronous send, not a definitive failure.

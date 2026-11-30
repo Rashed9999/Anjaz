@@ -117,11 +117,14 @@ class EmailOtpService
             throw new RuntimeException('INVALID_EMAIL');
         }
 
-        [$challengeId, $otp, $ttl, $resend] = DB::transaction(function () use (
-            $email, $purpose, $userId, $requestedByType, $requestedById, $meta
-        ): array {
-            $now = now();
-            app(OtpIssuanceBudget::class)->check($email, $purpose, $userId);
+        $release = null;
+
+        try {
+            [$challengeId, $otp, $ttl, $resend] = DB::transaction(function () use (
+                $email, $purpose, $userId, $requestedByType, $requestedById, $meta, &$release
+            ): array {
+                $now = now();
+                $release = app(OtpIssuanceBudget::class)->check($email, $purpose, $userId);
 
             // A new code invalidates all older active codes for the same purpose.
             DB::table('otp_challenges')
@@ -160,7 +163,13 @@ class EmailOtpService
             ]);
 
             return [$challengeId, $otp, $ttl, $resend];
-        });
+            });
+        } finally {
+            // يُحرَّر بعد الالتزام أو التراجع — لا قبله ولا أبداً.
+            if ($release !== null) {
+                $release();
+            }
+        }
 
         $deferred = $afterCommit && DB::transactionLevel() > 0;
         if ($deferred) {
