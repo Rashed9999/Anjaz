@@ -44,10 +44,9 @@ final class MessageOutbox
         $encoded = json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
         $recipientCiphertext = $recipient === null ? null : Crypt::encryptString($recipient);
         $payloadCiphertext = Crypt::encryptString($encoded);
-        $key = (string) config('app.key');
-        $dedupe = $idempotencyKey === null ? null : hash_hmac('sha256', 'outbox-key:' . $idempotencyKey, $key);
-        $fingerprint = $dedupe === null ? null : hash_hmac('sha256',
-            json_encode([$channel, $template, $recipient, $priority, $encoded], JSON_THROW_ON_ERROR), $key);
+        // Use an opaque event key (never a phone, email, or other PII).
+        // Identity must not change when encryption keys rotate.
+        $dedupe = $idempotencyKey === null ? null : hash('sha256', 'outbox-key:' . $idempotencyKey);
         $messageId = (string) Str::ulid();
         $now = now();
 
@@ -60,7 +59,6 @@ final class MessageOutbox
                 'recipient_ciphertext' => $recipientCiphertext,
                 'payload_ciphertext' => $payloadCiphertext,
                 'dedupe_key' => $dedupe,
-                'dedupe_fingerprint' => $fingerprint,
                 'status' => 'pending',
                 'attempts' => 0,
                 'available_at' => $now,
@@ -75,7 +73,11 @@ final class MessageOutbox
             if ($existing === null) {
                 throw $e;
             }
-            if (! hash_equals((string) $existing->dedupe_fingerprint, (string) $fingerprint)) {
+            // Compare the original intent; an unavailable old key fails closed.
+            $existingRecipient = $existing->recipient_ciphertext === null ? null : Crypt::decryptString($existing->recipient_ciphertext);
+            if ($existing->channel !== $channel || $existing->template !== $template
+                || (int) $existing->priority !== $priority || $existingRecipient !== $recipient
+                || Crypt::decryptString((string) $existing->payload_ciphertext) !== $encoded) {
                 throw new RuntimeException('OUTBOX_IDEMPOTENCY_CONFLICT');
             }
             return (string) $existing->message_id;

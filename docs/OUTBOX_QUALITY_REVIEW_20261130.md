@@ -9,11 +9,11 @@ approval policy and production settings are unchanged.
 - Authenticated encryption of recipient and payload using the Laravel application
   encryption key; new writes never populate legacy plaintext fields. Migration
   encrypts existing plaintext and quarantines non-final legacy rows. Retain
-  encryption keys for restoration and plan coordinated rotation; the dedupe
-  HMAC currently depends on the application key, so changing it is a release
-  blocker until stable dedupe key management is implemented.
-- Stable caller event key is mandatory for financial priority. A unique HMAC
-  enforces deduplication under the current key; different contents under the
+  encryption keys for restoration and plan coordinated rotation. Dedupe identity
+  is a stable hash of an opaque non-PII event key, independent of encryption keys;
+  comparison decrypts the original intent and fails closed if the key is missing.
+- Stable caller event key is mandatory for financial priority. A unique digest
+  enforces deduplication across key rotation; different contents under the
   same key fail explicitly.
 - Claim token fencing and separate pre-send/sending states. A stale pre-send
   claim may be reclaimed, but an in-flight/ambiguous delivery is quarantined
@@ -24,7 +24,9 @@ approval policy and production settings are unchanged.
   sent via OTP templates. Only a free-text-capable provider may send.
   Positive legacy sent status means provider acknowledgment, not delivery.
 - Monitoring includes sending/uncertain; command reports uncertainty.
-- Existing provider count guard retains all checks and includes Resend.
+- Existing provider count guards retain all checks and include Resend. The two
+  failing checks in run 46456299120 expected 12 providers; both now expect 13,
+  with the registry guard explicitly requiring email:resend.
 - Eight new regression cases cover encryption, stable financial event keys,
   conflicting reuse, stale ownership, ambiguous delivery, registry email
   path (HTTP fake), and legacy plaintext refusal. CI must prove them.
@@ -33,7 +35,7 @@ approval policy and production settings are unchanged.
 
 1. Provider-specific idempotency/reconciliation and audited operator resolution
    of uncertain deliveries; classify definite rejection versus ambiguity.
-2. Stable dedupe identity across encryption-key rotation. Define key lifecycle,
+2. Test encryption-key rotation and restoration. Define key lifecycle,
    retention, purge, backup/restore, PII access controls, secret redaction and
    security audit coverage for all outbox states.
 3. Wire actual event producers inside business transactions; verify workers,

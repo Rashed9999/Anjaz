@@ -13,7 +13,6 @@ return new class extends Migration {
             $table->text('recipient_ciphertext')->nullable();
             $table->longText('payload_ciphertext')->nullable();
             $table->char('dedupe_key', 64)->nullable()->unique();
-            $table->char('dedupe_fingerprint', 64)->nullable();
             $table->char('claim_token', 36)->nullable();
         });
 
@@ -44,7 +43,7 @@ return new class extends Migration {
         }
         Schema::table('messaging_outbox', function (Blueprint $table): void {
             $table->dropUnique(['dedupe_key']);
-            $table->dropColumn(['recipient_ciphertext', 'payload_ciphertext', 'dedupe_key', 'dedupe_fingerprint', 'claim_token']);
+            $table->dropColumn(['recipient_ciphertext', 'payload_ciphertext', 'dedupe_key', 'claim_token']);
         });
     }
 };
