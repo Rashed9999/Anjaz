@@ -252,4 +252,17 @@ class MuwathaqRegistrationHardeningTest extends TestCase
             $this->assertTrue(true, 'رُفض الطلب كما يجب');
         }
     }
+
+    /** @test */
+    public function women_progressive_starts_at_tier_one_without_identity_proofs(): void
+    {
+        Queue::fake();
+        $event = $this->event();
+        $event['verification_path'] = 'women_progressive';
+        $event['requested_tier'] = 1;
+
+        $user = $this->provision($event);
+
+        $this->assertSame(1, (int) $user->fresh()->kyc_tier, 'المسار التدريجي لم يبدأ من Tier 1');
+    }
 }
