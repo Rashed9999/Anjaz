@@ -107,11 +107,11 @@ class MessagingContractTest extends TestCase
                   'whatsapp:wati', 'whatsapp:ultramsg',
                   // AMIAL-MESSAGING-002 — غيرُ مقيَّدٍ بنافذة ٢٤ ساعة،
                   // فهو المزوّدُ الذي تصل به إنذاراتُ ٠٢:٠٠.
-                  'whatsapp:green_api'] as $expected) {
+                  'whatsapp:green_api', 'email:resend'] as $expected) {
             $this->assertContains($expected, $keys, "مزوّدٌ لم يُكتشف: {$expected}");
         }
 
-        $this->assertCount(12, $keys, 'عددُ المزوّدين تغيّر — راجع الاكتشاف');
+        $this->assertCount(13, $keys, 'عددُ المزوّدين تغيّر — راجع الاكتشاف');
     }
 
     /**
