@@ -66,12 +66,12 @@ class PilotCustomerPhoneOtpTest extends TestCase
         $this->assertTrue((bool) $response->getData(true)['pilot_mode']);
         $this->assertSame('123456', $response->getData(true)['demo_otp']);
 
-        $this->assertSame(
-            '123456',
-            (string) DB::table('phone_verifications')
-                ->where('phone', $user->phone)
-                ->value('otp'),
-        );
+        // **الرمزُ يُخزَّن مُجزّأً لا صريحاً.** الإفصاح عنه في الاستجابة
+        // مقصورٌ على رقم العرض، أمّا قاعدةُ البيانات فلا تحمل سرّاً قابلاً
+        // للاستخدام إن سُرِّبت.
+        $row = DB::table('phone_verifications')->where('phone', $user->phone)->first();
+        $this->assertNull($row->otp, 'لا رمز صريح في القاعدة');
+        $this->assertTrue(\Illuminate\Support\Facades\Hash::check('123456', (string) $row->code_hash));
     }
 
     /** @test */

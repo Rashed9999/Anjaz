@@ -35,14 +35,10 @@ class OTPController extends Controller
         try {
             $otp = (string) $policy->customerPhoneOwnershipCode($phone);
 
-            DB::table('phone_verifications')->updateOrInsert(['phone' => $phone], [
-                'otp' => $otp,
-                'otp_hit_count' => 0,
-                'is_temp_blocked' => 0,
-                'temp_block_time' => null,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
+            DB::table('phone_verifications')->updateOrInsert(
+                ['phone' => $phone],
+                app(\App\Services\Otp\PhoneVerificationCode::class)->columns($otp),
+            );
 
             if ($policy->customerPhoneOwnershipNeedsDelivery($phone)) {
                 $result = addon_published_status('Gateways')
@@ -130,7 +126,7 @@ class OTPController extends Controller
             ]]], 410);
         }
 
-        if (hash_equals((string) $row->otp, (string) $request['otp'])) {
+        if (app(\App\Services\Otp\PhoneVerificationCode::class)->matches($row, (string) $request['otp'])) {
             $user = $request->user();
 
             DB::transaction(function () use ($row, $user) {

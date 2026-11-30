@@ -100,11 +100,10 @@ class RegistrationController extends Controller
                 // فكان الرمزُ 1234 ثابتاً في الإنتاج. البابُ الواحد: OtpPolicy.
                 $otp = (string) app(\App\Services\Otp\OtpPolicy::class)->codeFor((string) $phone);
 
-                DB::table('phone_verifications')->updateOrInsert(['phone' => $phone], [
-                    'otp' => $otp,
-                    'created_at' => now(),
-                    'updated_at' => now(),
-                ]);
+                DB::table('phone_verifications')->updateOrInsert(
+                    ['phone' => $phone],
+                    app(\App\Services\Otp\PhoneVerificationCode::class)->columns($otp),
+                );
 
                 if (addon_published_status('Gateways')) {
                     $response = SmsGateway::send($phone, $otp);
@@ -162,7 +161,7 @@ class RegistrationController extends Controller
         $data = json_decode($jsonData, true);
 
         $phone = $data['country_code'] . $data['phone'];
-        $verify = $this->phoneVerification->where(['phone' => $phone, 'otp' => $request->otp])->first();
+        $verify = app(\App\Services\Otp\PhoneVerificationCode::class)->find((string) $phone, (string) $request->otp);
 
         if (isset($verify)) {
             $verify->delete();
@@ -208,11 +207,10 @@ class RegistrationController extends Controller
         try {
             // AMIAL-OTP-ENV-001 — انظر أعلاه.
             $otp = (string) app(\App\Services\Otp\OtpPolicy::class)->codeFor((string) $request->phone);
-            DB::table('phone_verifications')->updateOrInsert(['phone' => $request->phone], [
-                'otp' => $otp,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
+            DB::table('phone_verifications')->updateOrInsert(
+                ['phone' => $request->phone],
+                app(\App\Services\Otp\PhoneVerificationCode::class)->columns($otp),
+            );
 
             if (addon_published_status('Gateways')) {
                 $response = SmsGateway::send($request->phone_number, $otp);

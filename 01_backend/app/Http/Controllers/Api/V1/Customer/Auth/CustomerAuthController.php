@@ -124,14 +124,10 @@ class CustomerAuthController extends Controller
 
             $otp = $policy->customerPhoneOwnershipCode((string) $request['phone']);
 
-            DB::table('phone_verifications')->updateOrInsert(['phone' => $request['phone']], [
-                'otp' => $otp,
-                'otp_hit_count' => 0,
-                'is_temp_blocked' => 0,
-                'temp_block_time' => null,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
+            DB::table('phone_verifications')->updateOrInsert(
+                ['phone' => $request['phone']],
+                app(\App\Services\Otp\PhoneVerificationCode::class)->columns($otp),
+            );
 
             if ($policy->customerPhoneOwnershipNeedsDelivery((string) $request['phone'])) {
                 if(addon_published_status('Gateways')){
@@ -202,11 +198,10 @@ class CustomerAuthController extends Controller
             }
             $otp = $policy->customerPhoneOwnershipCode((string) $phone);
 
-            DB::table('phone_verifications')->updateOrInsert(['phone' => $phone], [
-                'otp' => $otp,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
+            DB::table('phone_verifications')->updateOrInsert(
+                ['phone' => $phone],
+                app(\App\Services\Otp\PhoneVerificationCode::class)->columns($otp),
+            );
 
             if ($policy->customerPhoneOwnershipNeedsDelivery((string) $phone)) {
                 if(addon_published_status('Gateways')){
@@ -252,7 +247,7 @@ class CustomerAuthController extends Controller
         $maxOTPHitTime = Helpers::get_business_settings('otp_resend_time') ?? 60;// seconds
         $tempBlockTime = Helpers::get_business_settings('temporary_block_time') ?? 600; // seconds
 
-        $verify = $this->phoneVerification->where(['phone' => $request['phone'], 'otp' => $request['otp']])->first();
+        $verify = app(\App\Services\Otp\PhoneVerificationCode::class)->find((string) $request['phone'], (string) $request['otp']);
 
         if (isset($verify)) {
 
