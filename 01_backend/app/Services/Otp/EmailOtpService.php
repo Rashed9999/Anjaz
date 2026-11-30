@@ -162,6 +162,17 @@ class EmailOtpService
                 'updated_at' => $now,
             ]);
 
+            app(\App\Services\AuditService::class)->recordCritical([
+                'actor_type' => $requestedByType === 'system' ? 'system' : 'user',
+                'actor_user_id' => $requestedById,
+                'subject_type' => $userId === null ? 'otp_identifier' : 'user',
+                'subject_id' => $userId === null ? hash('sha256', $email) : (string) $userId,
+                'action' => 'OTP_ISSUED',
+                'decision_code' => strtoupper($purpose),
+                'severity' => 'info',
+                'context' => ['challenge_id' => $challengeId, 'purpose' => $purpose, 'ttl_minutes' => $ttl],
+            ]);
+
             return [$challengeId, $otp, $ttl, $resend];
             });
         } finally {
@@ -249,6 +260,16 @@ class EmailOtpService
                 'provider_message_id' => $providerId,
                 'last_error' => null,
                 'updated_at' => now(),
+            ]);
+
+            app(\App\Services\AuditService::class)->record([
+                'actor_type' => 'system',
+                'subject_type' => 'otp_identifier',
+                'subject_id' => hash('sha256', $email),
+                'action' => 'OTP_DISPATCHED',
+                'decision_code' => strtoupper($channel),
+                'severity' => 'info',
+                'context' => ['challenge_id' => $challengeId, 'purpose' => $purpose, 'channel' => $channel],
             ]);
 
             return;
@@ -343,6 +364,18 @@ class EmailOtpService
                 'delivery_status' => $locked ? 'locked' : $row->delivery_status,
                 'updated_at' => now(),
             ]);
+            if ($locked) {
+                app(\App\Services\AuditService::class)->recordCritical([
+                    'actor_type' => 'anonymous',
+                    'subject_type' => 'otp_identifier',
+                    'subject_id' => hash('sha256', $email),
+                    'action' => 'OTP_ATTEMPTS_EXHAUSTED',
+                    'decision_code' => strtoupper($purpose),
+                    'severity' => 'warning',
+                    'context' => ['challenge_id' => $challengeId, 'attempts' => $attempts],
+                ]);
+            }
+
             return new RuntimeException($locked ? 'OTP_LOCKED' : 'OTP_INVALID');
         }
 
