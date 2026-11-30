@@ -52,7 +52,7 @@ class ProviderRegistry
 
         $found = [];
 
-        foreach (['Sms', 'Whatsapp'] as $dir) {
+        foreach (['Sms', 'Whatsapp', 'Email'] as $dir) {
             $path = __DIR__ . '/Providers/' . $dir;
 
             if (!is_dir($path)) {
