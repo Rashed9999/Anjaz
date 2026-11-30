@@ -24,7 +24,7 @@ final class MessagingHealthService
 
         $outbox = [];
         if (Schema::hasTable('messaging_outbox')) {
-            foreach (['pending', 'dispatched', 'sent', 'failed', 'dead'] as $status) {
+            foreach (['pending', 'dispatched', 'sending', 'sent', 'failed', 'dead', 'uncertain'] as $status) {
                 $outbox[$status] = (int) DB::table('messaging_outbox')->where('status', $status)->count();
             }
             $outbox['oldest_pending_at'] = DB::table('messaging_outbox')

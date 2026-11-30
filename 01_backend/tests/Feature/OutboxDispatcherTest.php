@@ -16,7 +16,7 @@ class OutboxDispatcherTest extends TestCase
     {
         $id = 0;
         DB::transaction(function () use ($priority, $template, &$id): void {
-            app(MessageOutbox::class)->enqueue('sms', $template, [], '+967700000000', $priority);
+            app(MessageOutbox::class)->enqueue('sms', $template, [], '+967700000000', $priority, 'test-' . $template);
             $id = (int) DB::table('messaging_outbox')->where('template', $template)->value('id');
         });
 
@@ -49,17 +49,20 @@ class OutboxDispatcherTest extends TestCase
     {
         $id = $this->seedMessage(0, 'otp');
         $dispatcher = app(OutboxDispatcher::class);
-        $dispatcher->claim(10);
+        $claimed = $dispatcher->claim(10)->first();
+        $this->assertTrue($dispatcher->beginSend($id, $claimed->claim_token));
 
-        $this->assertSame('retry', $dispatcher->markFailed($id, 'provider timeout'));
+        $this->assertSame('retry', $dispatcher->markFailed($id, $claimed->claim_token, 'TRANSPORT_FAILED'));
         $row = DB::table('messaging_outbox')->where('id', $id)->first();
         $this->assertSame('pending', $row->status);
         $this->assertSame(1, (int) $row->attempts);
         $this->assertNotNull($row->available_at, 'لا إعادة فورية بلا تباعد');
 
         for ($i = 2; $i <= OutboxDispatcher::MAX_ATTEMPTS; $i++) {
-            $dispatcher->claim(10);
-            $verdict = $dispatcher->markFailed($id, 'still failing');
+            DB::table('messaging_outbox')->where('id', $id)->update(['available_at' => now()]);
+            $claimed = $dispatcher->claim(10)->first();
+            $this->assertTrue($dispatcher->beginSend($id, $claimed->claim_token));
+            $verdict = $dispatcher->markFailed($id, $claimed->claim_token, 'TRANSPORT_FAILED');
         }
 
         $this->assertSame('dead', $verdict);

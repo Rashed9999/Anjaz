@@ -2,16 +2,11 @@
 
 namespace App\Services\Messaging\Outbox;
 
+use App\Services\Messaging\Contracts\SupportsFreeText;
 use App\Services\Messaging\ProviderRegistry;
-use Throwable;
+use Illuminate\Support\Facades\Crypt;
+use RuntimeException;
 
-/**
- * AMIAL-MSG-OUTBOX-003 — الناقلُ الافتراضي فوق سجلّ المزوّدين.
- *
- * لا ينشئ منظومةً موازية: يستعمل `ProviderRegistry` نفسه. والبريد ما زال
- * خارج السجلّ (فجوة موثّقة في المحور الثالث)، فتُعلَن رسائلُه فشلاً ظاهراً
- * بدل ادّعاء النجاح.
- */
 final class RegistryOutboxTransport implements OutboxTransport
 {
     public function __construct(private readonly ProviderRegistry $registry) {}
@@ -19,29 +14,38 @@ final class RegistryOutboxTransport implements OutboxTransport
     public function send(object $row): bool
     {
         $channel = (string) ($row->channel ?? '');
-        $recipient = (string) ($row->recipient ?? '');
-        $payload = json_decode((string) ($row->payload ?? '{}'), true) ?: [];
-        $text = (string) ($payload['text'] ?? '');
-
+        // Never use an OTP template for financial free text, or queue a live OTP
+        // beyond its challenge lifetime.
+        if (! in_array($channel, ['email', 'whatsapp', 'sms'], true)
+            || str_contains(strtolower((string) ($row->template ?? '')), 'otp')) {
+            return false;
+        }
+        if (empty($row->recipient_ciphertext) || empty($row->payload_ciphertext)) {
+            return false;
+        }
+        $recipient = Crypt::decryptString((string) $row->recipient_ciphertext);
+        $payload = json_decode(Crypt::decryptString((string) $row->payload_ciphertext), true, 512, JSON_THROW_ON_ERROR);
+        $text = is_array($payload) && is_string($payload['text'] ?? null) ? trim($payload['text']) : '';
         if ($recipient === '' || $text === '') {
             return false;
         }
-
-        if (! in_array($channel, ['sms', 'whatsapp'], true)) {
-            return false; // بريد/دفع/داخلي: لم تُوحَّد بعد — فشلٌ صريح لا صامت.
+        foreach ($this->registry->enabledFor($channel) as $provider) {
+            if (! $provider instanceof SupportsFreeText) {
+                continue;
+            }
+            // A legacy false may be a timeout after acceptance. Do not fall
+            // back or retry a possibly sent message.
+            if (! $provider->sendText($recipient, $text)) {
+                throw new RuntimeException('OUTBOX_DELIVERY_UNKNOWN');
+            }
+            return true;
         }
-
-        try {
-            return $this->registry->sendOtp($channel, $recipient, $text) === 'success';
-        } catch (Throwable) {
-            return false;
-        }
+        return false; // No network attempt was made.
     }
 
     public function queueFor(int $priority): string
     {
         $priority = max(0, min(3, $priority));
-
         return (string) (config('messaging.queues')[$priority] ?? 'p' . $priority);
     }
 }

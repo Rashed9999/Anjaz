@@ -4,12 +4,6 @@ namespace App\Services\Messaging\Outbox;
 
 use Throwable;
 
-/**
- * AMIAL-MSG-OUTBOX-003 — مستهلكُ الـOutbox.
- *
- * يسحب بالأولوية، يرسل عبر الناقل، ثم يُثبت النتيجة: نجاحٌ مسجَّل، أو فشلٌ
- * مُعاد جدولته بتباعد. ولا يُعلن نجاحاً لم يثبته الناقل.
- */
 final class OutboxConsumer
 {
     public function __construct(
@@ -17,33 +11,39 @@ final class OutboxConsumer
         private readonly OutboxTransport $transport,
     ) {}
 
-    /** @return array{sent:int,failed:int,queues:array<string,int>} */
+    /** sent means a positive transport acknowledgment, not verified delivery. */
     public function drain(int $limit = 50): array
     {
-        $rows = $this->dispatcher->claim($limit);
-        $sent = 0;
-        $failed = 0;
+        $this->dispatcher->reclaimStale();
+        $sent = $failed = $uncertain = 0;
         $queues = [];
-
-        foreach ($rows as $row) {
+        foreach ($this->dispatcher->claim($limit) as $row) {
+            $id = (int) $row->id;
+            $token = (string) $row->claim_token;
+            if (! $this->dispatcher->beginSend($id, $token)) {
+                continue;
+            }
             $queue = $this->transport->queueFor((int) $row->priority);
             $queues[$queue] = ($queues[$queue] ?? 0) + 1;
-
             try {
-                $ok = $this->transport->send($row) === true;
+                $ok = $this->transport->send($row);
             } catch (Throwable) {
-                $ok = false;
+                $this->dispatcher->markUncertain($id, $token);
+                $uncertain++;
+                continue;
             }
-
             if ($ok) {
-                $this->dispatcher->markSent((int) $row->id);
-                $sent++;
+                if ($this->dispatcher->markSent($id, $token)) {
+                    $sent++;
+                } else {
+                    $uncertain++;
+                }
+            } elseif ($this->dispatcher->markFailed($id, $token, 'TRANSPORT_FAILED') === 'stale') {
+                $uncertain++;
             } else {
-                $this->dispatcher->markFailed((int) $row->id, 'TRANSPORT_FAILED');
                 $failed++;
             }
         }
-
-        return ['sent' => $sent, 'failed' => $failed, 'queues' => $queues];
+        return ['sent' => $sent, 'failed' => $failed, 'uncertain' => $uncertain, 'queues' => $queues];
     }
 }

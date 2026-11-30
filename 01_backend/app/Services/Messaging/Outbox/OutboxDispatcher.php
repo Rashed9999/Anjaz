@@ -4,85 +4,92 @@ namespace App\Services\Messaging\Outbox;
 
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
-/**
- * AMIAL-MSG-OUTBOX-002 — **السحبُ بالأولوية، والفشلُ بتباعدٍ أسّي.**
- *
- * لا يُرسل المستهلك رسالةً لم تُسحب له (claim) داخل معاملة، فلا يعمل
- * عاملان على الرسالة نفسها. والفشل يعيد الجدولة بتباعدٍ متضاعف حتى حدٍّ
- * ثم يُعلن `dead` بدل أن يدور إلى الأبد.
- */
+/** Fenced claim, explicit send boundary, conservative ambiguous-delivery recovery. */
 final class OutboxDispatcher
 {
     public const MAX_ATTEMPTS = 5;
     public const MAX_BACKOFF_MINUTES = 60;
 
-    /** @return Collection<int,object> */
     public function claim(int $limit = 50): Collection
     {
         return DB::transaction(function () use ($limit): Collection {
-            $rows = DB::table('messaging_outbox')
-                ->where('status', 'pending')
+            $rows = DB::table('messaging_outbox')->where('status', 'pending')
                 ->where(function ($q): void {
                     $q->whereNull('available_at')->orWhere('available_at', '<=', now());
-                })
-                ->orderBy('priority')->orderBy('id')
-                ->limit($limit)
-                ->lockForUpdate()
-                ->get();
+                })->orderBy('priority')->orderBy('id')->limit(max(1, min(500, $limit)))
+                ->lockForUpdate()->get();
 
-            if ($rows->isNotEmpty()) {
-                DB::table('messaging_outbox')->whereIn('id', $rows->pluck('id'))->update([
-                    'status' => 'dispatched',
-                    'updated_at' => now(),
+            foreach ($rows as $row) {
+                $row->claim_token = (string) Str::uuid();
+                DB::table('messaging_outbox')->where('id', $row->id)->update([
+                    'status' => 'dispatched', 'claim_token' => $row->claim_token, 'updated_at' => now(),
                 ]);
             }
-
             return $rows;
         });
     }
 
-    public function markSent(int $id): void
+    public function beginSend(int $id, string $token): bool
     {
-        DB::table('messaging_outbox')->where('id', $id)->update([
-            'status' => 'sent',
-            'sent_at' => now(),
-            'last_error' => null,
-            'updated_at' => now(),
-        ]);
+        return DB::table('messaging_outbox')->where('id', $id)->where('claim_token', $token)
+            ->where('status', 'dispatched')->update(['status' => 'sending', 'updated_at' => now()]) === 1;
     }
 
-    /** يعيد الجدولة بتباعدٍ أسّي، أو يُعلنها ميتة بعد الحدّ. */
-    public function markFailed(int $id, string $error): string
+    /** Legacy "sent" status means positive transport acknowledgment, not handset delivery. */
+    public function markSent(int $id, string $token): bool
     {
-        $row = DB::table('messaging_outbox')->where('id', $id)->first(['attempts']);
-        $attempts = (int) ($row->attempts ?? 0) + 1;
-        $dead = $attempts >= self::MAX_ATTEMPTS;
-
-        $backoff = min(self::MAX_BACKOFF_MINUTES, 2 ** ($attempts - 1));
-
-        DB::table('messaging_outbox')->where('id', $id)->update([
-            'status' => $dead ? 'dead' : 'pending',
-            'attempts' => $attempts,
-            'last_error' => mb_substr($error, 0, 255),
-            'available_at' => $dead ? null : now()->addMinutes($backoff),
-            'updated_at' => now(),
-        ]);
-
-        return $dead ? 'dead' : 'retry';
+        return DB::table('messaging_outbox')->where('id', $id)->where('claim_token', $token)
+            ->whereIn('status', ['sending', 'uncertain'])->update([
+                'status' => 'sent', 'sent_at' => now(), 'last_error' => null,
+                'claim_token' => null, 'updated_at' => now(),
+            ]) === 1;
     }
 
-    /**
-     * AMIAL-MSG-OUTBOX-005 — **لا رسالةَ تعلق أبداً في `dispatched`.**
-     *
-     * لو مات العامل بعد السحب وقبل الإثبات، بقيت الرسالة `dispatched` إلى
-     * الأبد ولا يعيد أحد محاولتها. تُعاد إلى `pending` بعد مهلة.
-     */
+    /** Only for a known pre-send rejection; ambiguity must never enter retry. */
+    public function markFailed(int $id, string $token, string $error): string
+    {
+        return DB::transaction(function () use ($id, $token, $error): string {
+            $row = DB::table('messaging_outbox')->where('id', $id)->where('claim_token', $token)
+                ->where('status', 'sending')->lockForUpdate()->first(['attempts']);
+            if ($row === null) {
+                return 'stale';
+            }
+            $attempts = (int) $row->attempts + 1;
+            $dead = $attempts >= self::MAX_ATTEMPTS;
+            $backoff = min(self::MAX_BACKOFF_MINUTES, 2 ** ($attempts - 1));
+            DB::table('messaging_outbox')->where('id', $id)->where('claim_token', $token)->update([
+                'status' => $dead ? 'dead' : 'pending', 'attempts' => $attempts,
+                'last_error' => $error === 'TRANSPORT_FAILED' ? $error : 'PRE_SEND_REJECTED',
+                'available_at' => $dead ? null : now()->addMinutes($backoff),
+                'claim_token' => null, 'updated_at' => now(),
+            ]);
+            return $dead ? 'dead' : 'retry';
+        });
+    }
+
+    public function markUncertain(int $id, string $token): void
+    {
+        DB::table('messaging_outbox')->where('id', $id)->where('claim_token', $token)
+            ->where('status', 'sending')->update([
+                'status' => 'uncertain', 'last_error' => 'DELIVERY_UNKNOWN', 'updated_at' => now(),
+            ]);
+    }
+
     public function reclaimStale(int $minutes = 10): int
     {
-        return DB::table('messaging_outbox')
-            ->where('status', 'dispatched')
-            ->where('updated_at', '<=', now()->subMinutes(max(1, $minutes)))
-            ->update(['status' => 'pending', 'updated_at' => now()]);
+        $cutoff = now()->subMinutes(max(1, $minutes));
+        return DB::transaction(function () use ($cutoff): int {
+            $pending = DB::table('messaging_outbox')->where('status', 'dispatched')
+                ->where('updated_at', '<=', $cutoff)->update([
+                    'status' => 'pending', 'claim_token' => null, 'updated_at' => now(),
+                ]);
+            $uncertain = DB::table('messaging_outbox')->where('status', 'sending')
+                ->where('updated_at', '<=', $cutoff)->update([
+                    'status' => 'uncertain', 'last_error' => 'DELIVERY_UNKNOWN', 'updated_at' => now(),
+                ]);
+            return $pending + $uncertain;
+        });
     }
 }

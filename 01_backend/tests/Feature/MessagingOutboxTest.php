@@ -18,7 +18,7 @@ class MessagingOutboxTest extends TestCase
     public function test_an_outbox_message_rolls_back_with_its_transaction(): void
     {
         DB::beginTransaction();
-        app(MessageOutbox::class)->enqueue('sms', 'transfer_sent', ['amount' => 100], '+967700000000', 1);
+        app(MessageOutbox::class)->enqueue('sms', 'transfer_sent', ['amount' => 100], '+967700000000', 1, 'test-transfer-event');
         DB::rollBack();
 
         $this->assertSame(0, DB::table('messaging_outbox')->count(), 'رسالةُ عمليةٍ تراجعت بقيت في الطابور');

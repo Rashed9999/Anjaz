@@ -33,7 +33,7 @@ class OutboxConsumerTest extends TestCase
     private function enqueue(int $priority, string $template): void
     {
         DB::transaction(fn () => app(MessageOutbox::class)
-            ->enqueue('sms', $template, ['text' => 'x'], '+967700000000', $priority));
+            ->enqueue('sms', $template, ['text' => 'x'], '+967700000000', $priority, 'test-' . $template));
     }
 
     public function test_successful_send_marks_the_row_sent(): void

@@ -24,7 +24,7 @@ class MessagingHealthCommand extends Command
         foreach ($snapshot['providers'] as $channel => $state) {
             $this->line(sprintf('%s: %s', $channel, $state['enabled'] ? implode(',', $state['providers']) : 'معطّل'));
         }
-        $this->line('outbox pending=' . ($snapshot['outbox']['pending'] ?? 0) . ' dead=' . ($snapshot['outbox']['dead'] ?? 0));
+        $this->line('outbox pending=' . ($snapshot['outbox']['pending'] ?? 0) . ' dead=' . ($snapshot['outbox']['dead'] ?? 0) . ' uncertain=' . ($snapshot['outbox']['uncertain'] ?? 0));
 
         return self::SUCCESS;
     }

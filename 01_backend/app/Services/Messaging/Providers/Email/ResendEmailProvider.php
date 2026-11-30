@@ -3,6 +3,7 @@
 namespace App\Services\Messaging\Providers\Email;
 
 use App\Services\Messaging\AbstractProvider;
+use App\Services\Messaging\Contracts\SupportsFreeText;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
@@ -13,7 +14,7 @@ use Illuminate\Support\Facades\Log;
  * بريدٍ جديد بلسانٍ رابع. الآن هو مزوّدٌ في `Providers/Email` يُكتشف بالمسح
  * كغيره، ويستفيد من الترتيب والفشل المتسلسل نفسه.
  */
-final class ResendEmailProvider extends AbstractProvider
+final class ResendEmailProvider extends AbstractProvider implements SupportsFreeText
 {
     public function key(): string { return 'resend'; }
 
@@ -28,6 +29,16 @@ final class ResendEmailProvider extends AbstractProvider
 
     public function sendOtp(string $to, string $otp): bool
     {
+        return $this->deliver($to, 'رمز التحقق — أميال باي', 'رمز التحقق: ' . $otp);
+    }
+
+    public function sendText(string $to, string $message): bool
+    {
+        return $this->deliver($to, 'إشعار — أميال باي', $message);
+    }
+
+    private function deliver(string $to, string $subject, string $message): bool
+    {
         $key = trim((string) config('amial_otp.resend.api_key', ''));
         if ($key === '' || ! filter_var($to, FILTER_VALIDATE_EMAIL)) {
             return false;
@@ -39,8 +50,8 @@ final class ResendEmailProvider extends AbstractProvider
                     'from' => (string) config('amial_otp.resend.from_name', 'Amial Pay')
                         . ' <' . (string) config('amial_otp.resend.from_address', 'verify@amialpay.com') . '>',
                     'to' => [$to],
-                    'subject' => 'رمز التحقق — أميال باي',
-                    'text' => 'رمز التحقق: ' . $otp,
+                    'subject' => $subject,
+                    'text' => $message,
                 ]);
 
             if (! $response->successful()) {

@@ -17,7 +17,7 @@ class OutboxDrainCommand extends Command
         $limit = max(1, min(500, (int) $this->option('limit')));
         $result = $consumer->drain($limit);
 
-        $this->info(sprintf('sent=%d failed=%d', $result['sent'], $result['failed']));
+        $this->info(sprintf('sent=%d failed=%d uncertain=%d', $result['sent'], $result['failed'], $result['uncertain']));
         foreach ($result['queues'] as $queue => $count) {
             $this->line("{$queue}={$count}");
         }
