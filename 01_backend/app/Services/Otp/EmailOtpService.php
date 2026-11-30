@@ -127,7 +127,7 @@ class EmailOtpService
                 $release = app(OtpIssuanceBudget::class)->check($email, $purpose, $userId);
 
             // A new code invalidates all older active codes for the same purpose.
-            DB::table('otp_challenges')
+            $superseded = DB::table('otp_challenges')
                 ->where('identifier', $email)
                 ->where('purpose', $purpose)
                 ->whereNull('consumed_at')
@@ -136,6 +136,18 @@ class EmailOtpService
                     'delivery_status' => DB::raw("CASE WHEN delivery_status = 'failed' THEN delivery_status ELSE 'superseded' END"),
                     'updated_at' => $now,
                 ]);
+
+            if ($superseded > 0) {
+                app(\App\Services\AuditService::class)->record([
+                    'actor_type' => 'system',
+                    'subject_type' => 'otp_identifier',
+                    'subject_id' => hash('sha256', $email),
+                    'action' => 'OTP_SUPERSEDED',
+                    'decision_code' => strtoupper($purpose),
+                    'severity' => 'info',
+                    'context' => ['superseded' => $superseded, 'purpose' => $purpose],
+                ]);
+            }
 
             $otp = (string) random_int(100000, 999999);
             $challengeId = (string) Str::ulid();
@@ -160,6 +172,17 @@ class EmailOtpService
                 'meta' => empty($meta) ? null : json_encode($meta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 'created_at' => $now,
                 'updated_at' => $now,
+            ]);
+
+            app(\App\Services\AuditService::class)->recordCritical([
+                'actor_type' => $requestedByType === 'system' ? 'system' : 'user',
+                'actor_user_id' => $requestedById,
+                'subject_type' => $userId === null ? 'otp_identifier' : 'user',
+                'subject_id' => $userId === null ? hash('sha256', $email) : (string) $userId,
+                'action' => 'OTP_ISSUED',
+                'decision_code' => strtoupper($purpose),
+                'severity' => 'info',
+                'context' => ['challenge_id' => $challengeId, 'purpose' => $purpose, 'ttl_minutes' => $ttl],
             ]);
 
             return [$challengeId, $otp, $ttl, $resend];
@@ -249,6 +272,16 @@ class EmailOtpService
                 'provider_message_id' => $providerId,
                 'last_error' => null,
                 'updated_at' => now(),
+            ]);
+
+            app(\App\Services\AuditService::class)->record([
+                'actor_type' => 'system',
+                'subject_type' => 'otp_identifier',
+                'subject_id' => hash('sha256', $email),
+                'action' => 'OTP_DISPATCHED',
+                'decision_code' => strtoupper($channel),
+                'severity' => 'info',
+                'context' => ['challenge_id' => $challengeId, 'purpose' => $purpose, 'channel' => $channel],
             ]);
 
             return;
@@ -343,6 +376,18 @@ class EmailOtpService
                 'delivery_status' => $locked ? 'locked' : $row->delivery_status,
                 'updated_at' => now(),
             ]);
+            if ($locked) {
+                app(\App\Services\AuditService::class)->recordCritical([
+                    'actor_type' => 'anonymous',
+                    'subject_type' => 'otp_identifier',
+                    'subject_id' => hash('sha256', $email),
+                    'action' => 'OTP_ATTEMPTS_EXHAUSTED',
+                    'decision_code' => strtoupper($purpose),
+                    'severity' => 'warning',
+                    'context' => ['challenge_id' => $challengeId, 'attempts' => $attempts],
+                ]);
+            }
+
             return new RuntimeException($locked ? 'OTP_LOCKED' : 'OTP_INVALID');
         }
 
