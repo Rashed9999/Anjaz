@@ -99,6 +99,24 @@ def main():
     for path, n in inbound.most_common(12):
         out.append(f"| `{path}` | {n} |")
 
+    # §19 — ملفاتٌ تمسّ OTP ولم تُذكر في قائمة التدقيق: قد تكون فجوة.
+    missed = []
+    for path, deps in edges.items():
+        name = os.path.basename(path)
+        if name in WANTED:
+            continue
+        src = open(path, encoding="utf-8", errors="ignore").read()
+        hits = len(re.findall(r"otp_challenges|otp_issuance|phone_verifications|EmailOtpService|OtpPolicy|OtpIssuanceBudget", src))
+        if hits:
+            missed.append((hits, os.path.relpath(path, ROOT)))
+
+    missed.sort(reverse=True)
+    out += ["", "## ملفات تمسّ OTP وغير مذكورة في القائمة (مرشحة للفحص)", "",
+            "| الملف | إشارات |", "| --- | ---: |"]
+    for hits, path in missed[:15]:
+        out.append(f"| `{path}` | {hits} |")
+
+    print(f"missed_candidates={len(missed)}")
     md = "\n".join(out) + "\n"
     open(os.path.join(ROOT, "..", "docs", "OTP_FILE_INVENTORY.md"), "w", encoding="utf-8").write(md)
 

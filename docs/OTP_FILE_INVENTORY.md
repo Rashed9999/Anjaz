@@ -1,7 +1,7 @@
 # حصر ملفات OTP والاعتماديات (المحور الرابع)
 
 - ملفات مطلوبة: **67** · موجودة: **67** · مفقودة: **0**
-- ملفات PHP في `app/`: **1034**
+- ملفات PHP في `app/`: **1037**
 
 ## الملفات
 
@@ -10,7 +10,7 @@
 | UnifiedAuthService.php | `app/Services/UnifiedAuthService.php` | 839 | 3 |
 | CustomerAuthController.php | `app/Http/Controllers/Api/V1/Customer/Auth/CustomerAuthController.php` | 828 | 18 |
 | AuditDecisionsController.php | `app/Http/Controllers/Admin/AuditDecisionsController.php` | 659 | 4 |
-| EmailOtpService.php | `app/Services/Otp/EmailOtpService.php` | 610 | 2 |
+| EmailOtpService.php | `app/Services/Otp/EmailOtpService.php` | 655 | 2 |
 | EmailOtpController.php | `app/Http/Controllers/Api/V1/Auth/EmailOtpController.php` | 607 | 6 |
 | SmsGateway.php | `app/Traits/SmsGateway.php` | 603 | 2 |
 | AuditVocabulary.php | `app/Support/AuditVocabulary.php` | 498 | 0 |
@@ -80,7 +80,7 @@
 | الملف | عدد المستوردين |
 | --- | ---: |
 | `app/Models/User.php` | 340 |
-| `app/Http/Controllers/Controller.php` | 228 |
+| `app/Http/Controllers/Controller.php` | 229 |
 | `app/Models/MerchantProfile.php` | 75 |
 | `app/Services/AuditService.php` | 67 |
 | `app/Models/EMoney.php` | 46 |
@@ -91,3 +91,19 @@
 | `app/Models/Transaction.php` | 28 |
 | `app/Models/MerchantSale.php` | 25 |
 | `app/Support/Phone.php` | 24 |
+
+## ملفات تمسّ OTP وغير مذكورة في القائمة (مرشحة للفحص)
+
+| الملف | إشارات |
+| --- | ---: |
+| `app/Services/Otp/PhoneVerificationCode.php` | 16 |
+| `app/Services/Reporting/P2IdentityCommunicationReportService.php` | 4 |
+| `app/Services/Messaging/MessagingHealthService.php` | 4 |
+| `app/Http/Controllers/Api/V1/RegisterController.php` | 4 |
+| `app/Http/Controllers/Api/V1/Auth/MerchantAccountOpeningController.php` | 4 |
+| `app/Http/Controllers/Admin/EmailVerificationCenterController.php` | 4 |
+| `app/Services/ApprovalService.php` | 3 |
+| `app/Http/Controllers/Web/RegistrationController.php` | 3 |
+| `app/Services/Reporting/ReportCatalogService.php` | 1 |
+| `app/Services/PaymentRequestService.php` | 1 |
+| `app/Services/Messaging/Providers/Email/ResendEmailProvider.php` | 1 |
