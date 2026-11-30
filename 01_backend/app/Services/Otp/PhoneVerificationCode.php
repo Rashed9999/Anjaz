@@ -89,7 +89,7 @@ final class PhoneVerificationCode
 
             // **حدث الإصدار داخل المعاملة نفسها**: إن تعذّر تسجيله تراجع
             // الإصدار كلّه، فلا رمزَ يصل بلا أثر أمني.
-            app(\App\Services\AuditService::class)->record([
+            app(\App\Services\AuditService::class)->recordCritical([
                 'actor_type' => $userId === null ? 'anonymous' : 'user',
                 'actor_user_id' => $userId,
                 'subject_type' => $userId === null ? 'otp_identifier' : 'user',
@@ -131,7 +131,7 @@ final class PhoneVerificationCode
             ->whereIn('phone', Phone::variants($phone))
             ->update(['otp' => null, 'code_hash' => null, 'updated_at' => now()]);
 
-        app(\App\Services\AuditService::class)->record([
+        app(\App\Services\AuditService::class)->recordCritical([
             'actor_type' => 'user',
             'subject_type' => 'otp_identifier',
             'subject_id' => hash('sha256', $identifier),
