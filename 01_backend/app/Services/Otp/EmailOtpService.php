@@ -398,7 +398,7 @@ class EmailOtpService
             ]);
 
             // حدثٌ حرج: فشلُ تسجيله يُرجع الاستهلاك كلَّه، فلا رمز يُستهلك بلا أثر.
-            app(\App\Services\AuditService::class)->record([
+            app(\App\Services\AuditService::class)->recordCritical([
                 'actor_type' => 'user',
                 'subject_type' => 'otp_identifier',
                 'subject_id' => hash('sha256', $email),
@@ -406,7 +406,7 @@ class EmailOtpService
                 'decision_code' => strtoupper($purpose),
                 'severity' => 'info',
                 'context' => ['challenge_id' => $challengeId, 'purpose' => $purpose],
-            ], true);
+            ]);
 
             return $row;
         });

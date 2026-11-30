@@ -34,7 +34,7 @@ class AuditCriticalFailureTest extends TestCase
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('AUDIT_PERSISTENCE_FAILED');
 
-        app(AuditService::class)->record($this->brokenPayload(), true);
+        app(AuditService::class)->recordCritical($this->brokenPayload());
     }
 
     public function test_an_operational_event_degrades_without_breaking_the_flow(): void
