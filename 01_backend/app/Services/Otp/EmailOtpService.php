@@ -127,7 +127,7 @@ class EmailOtpService
                 $release = app(OtpIssuanceBudget::class)->check($email, $purpose, $userId);
 
             // A new code invalidates all older active codes for the same purpose.
-            DB::table('otp_challenges')
+            $superseded = DB::table('otp_challenges')
                 ->where('identifier', $email)
                 ->where('purpose', $purpose)
                 ->whereNull('consumed_at')
@@ -136,6 +136,18 @@ class EmailOtpService
                     'delivery_status' => DB::raw("CASE WHEN delivery_status = 'failed' THEN delivery_status ELSE 'superseded' END"),
                     'updated_at' => $now,
                 ]);
+
+            if ($superseded > 0) {
+                app(\App\Services\AuditService::class)->record([
+                    'actor_type' => 'system',
+                    'subject_type' => 'otp_identifier',
+                    'subject_id' => hash('sha256', $email),
+                    'action' => 'OTP_SUPERSEDED',
+                    'decision_code' => strtoupper($purpose),
+                    'severity' => 'info',
+                    'context' => ['superseded' => $superseded, 'purpose' => $purpose],
+                ]);
+            }
 
             $otp = (string) random_int(100000, 999999);
             $challengeId = (string) Str::ulid();
