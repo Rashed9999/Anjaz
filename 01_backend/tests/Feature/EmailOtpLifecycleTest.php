@@ -147,7 +147,14 @@ class EmailOtpLifecycleTest extends TestCase
         $this->travel(61)->seconds();
         $this->issue();
         $this->assertSame('superseded', $this->row($id)->delivery_status);
-        $this->assertSame(1, DB::table('otp_issuance_locks')->count());
+        // القفلُ صار استشاريّاً (`GET_LOCK`) لا صفّاً في `otp_issuance_locks`؛
+        // والدليلُ السلوكيّ على أنه فعّال: طلبٌ فوريّ بعد الإصدار يُرفض.
+        try {
+            $this->issue();
+            $this->fail('الميزانية لم تمنع طلباً فورياً بعد الإصدار');
+        } catch (RuntimeException $e) {
+            $this->assertStringStartsWith('RESEND_TOO_SOON:', $e->getMessage());
+        }
         $this->rejected('OTP_ALREADY_USED', fn () => app(EmailOtpService::class)->verify($id, 'recipient@example.com', 'registration', $oldCode));
     }
 
