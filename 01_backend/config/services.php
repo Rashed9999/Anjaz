@@ -48,6 +48,6 @@ return [
         'password' => env('AMIAL_SMSGATE_PASSWORD', ''),
         'sim_number' => (int) env('AMIAL_SMSGATE_SIM_NUMBER', 1),
         'ttl_seconds' => (int) env('AMIAL_SMSGATE_TTL_SECONDS', 300),
-        'poll_attempts' => (int) env('AMIAL_SMSGATE_POLL_ATTEMPTS', 5),
+        'poll_attempts' => (int) env('AMIAL_SMSGATE_POLL_ATTEMPTS', 12),
     ],
 ];

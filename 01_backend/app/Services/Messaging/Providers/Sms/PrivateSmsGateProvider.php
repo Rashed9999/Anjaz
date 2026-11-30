@@ -89,11 +89,18 @@ final class PrivateSmsGateProvider extends AbstractProvider
                 return false;
             }
 
-            $polls = max(1, min(8, (int) ($c['poll_attempts'] ?? 5)));
+            // **الاعترافُ ليس تسليماً، والنافذةُ القصيرةُ تُعلن فشلاً كاذباً.**
+            //
+            // القياسُ الحقيقي (2026-11-30): الرسالة وصلت `Sent` بعد ١٠.٣
+            // ثانية، بينما المزوّد عاد `false` بعد ١.١ ثانية — فالمسار
+            // القائم كان يحذف التحدّي ويعلن فشل إرسالٍ نجح. النافذة الآن
+            // تغطّي زمن الجهاز الفعلي، وما زال النجاح لا يُعلَن إلا بدليل.
+            $polls = max(1, min(24, (int) ($c['poll_attempts'] ?? 12)));
             for ($attempt = 0; $attempt < $polls; $attempt++) {
-                // Keep tests fast and do not block for a full OTP lifetime.
+                // الفحصُ الأول فوريّ (كي لا تتباطأ الاختبارات)، ثم مهلةٌ
+                // تكفي الجهازَ ليعالج الطابور.
                 if ($attempt > 0) {
-                    usleep(400000);
+                    usleep(1_500_000);
                 }
                 $status = $this->client($c)->get($url . '/' . rawurlencode($id));
                 if (! $status->successful()) {
