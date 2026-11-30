@@ -5,6 +5,7 @@ namespace App\Services\Otp;
 use App\Support\Phone;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 
 /**
  * AMIAL-OTP-HASH-001 — الكتابة والقراءة الوحيدة لرموز `phone_verifications`.
@@ -21,6 +22,91 @@ use Illuminate\Support\Facades\Hash;
  */
 final class PhoneVerificationCode
 {
+    /** غرضُ المسارات القديمة في السجلّ المركزي. */
+    public const PURPOSE_PHONE_OWNERSHIP = 'phone_ownership';
+
+    /**
+     * يُصدر رمزاً: يمرّ أولاً على **الميزانية المشتركة** (٣/١٥د · ١٠/٢٤س ·
+     * حظر ٣٠د)، ثم يكتب صفّاً في `otp_challenges` (السجلّ المركزي) وصفّاً
+     * مرآةً في `phone_verifications` (للتوافق مع الشاشات القائمة).
+     *
+     * @throws \RuntimeException برمز الرفض من `OtpIssuanceBudget`
+     */
+    public function issue(
+        string $phone,
+        string $code,
+        string $purpose = self::PURPOSE_PHONE_OWNERSHIP,
+        ?int $userId = null,
+        string $channel = 'sms',
+    ): string {
+        $identifier = '+' . Phone::canonical($phone);
+
+        return DB::transaction(function () use ($phone, $code, $purpose, $userId, $channel, $identifier): string {
+            $now = now();
+
+            // قفلُ الهوية والمستخدم والعدّ داخل الميزانية نفسها.
+            app(OtpIssuanceBudget::class)->check($identifier, $purpose, $userId);
+
+            DB::table('otp_challenges')
+                ->where('identifier', $identifier)
+                ->where('purpose', $purpose)
+                ->whereNull('consumed_at')
+                ->update([
+                    'consumed_at' => $now,
+                    'delivery_status' => 'superseded',
+                    'updated_at' => $now,
+                ]);
+
+            $challengeId = (string) Str::ulid();
+            $hash = Hash::make($code);
+
+            DB::table('otp_challenges')->insert([
+                'challenge_id' => $challengeId,
+                'user_id' => $userId,
+                'identifier' => $identifier,
+                'channel' => $channel,
+                'purpose' => $purpose,
+                'token_hash' => $hash,
+                'expires_at' => $now->copy()->addSeconds(OtpIssuanceBudget::TTL_SECONDS),
+                'resend_available_at' => $now->copy()->addSeconds(OtpIssuanceBudget::RESEND_SECONDS),
+                'attempts' => 0,
+                'max_attempts' => OtpIssuanceBudget::MAX_ATTEMPTS,
+                'delivery_status' => 'pending',
+                'requested_by_type' => $userId === null ? 'anonymous' : 'user',
+                'requested_by_id' => $userId,
+                'meta' => json_encode(['legacy' => 'phone_verifications'], JSON_THROW_ON_ERROR),
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+
+            // المرآةُ القديمة تحمل البصمة نفسها، ولا تحمل الرمز أبداً.
+            DB::table('phone_verifications')->updateOrInsert(
+                ['phone' => $phone],
+                $this->columnsFor($hash),
+            );
+
+            return $challengeId;
+        });
+    }
+
+    /** يُغلق آخر تحقّقٍ ناجح في السجلّ المركزي **وفي المرآة** (منع إعادة الاستخدام). */
+    public function consume(string $phone, string $purpose = self::PURPOSE_PHONE_OWNERSHIP): void
+    {
+        $identifier = '+' . Phone::canonical($phone);
+
+        DB::table('otp_challenges')
+            ->where('identifier', $identifier)
+            ->where('purpose', $purpose)
+            ->whereNull('consumed_at')
+            ->update(['consumed_at' => now(), 'delivery_status' => 'consumed', 'updated_at' => now()]);
+
+        // المرآةُ القديمة تحمل بصمةً صالحة؛ إغلاقُ السجلّ وحده لا يمنع
+        // إعادةَ استخدامها من مسارٍ يقرأ الجدول مباشرة.
+        DB::table('phone_verifications')
+            ->whereIn('phone', Phone::variants($phone))
+            ->update(['otp' => null, 'code_hash' => null, 'updated_at' => now()]);
+    }
+
     /**
      * الأعمدة التي تُكتب مع رمز جديد (تُصفّر عدّادات الحظر السابقة).
      *
@@ -28,9 +114,17 @@ final class PhoneVerificationCode
      */
     public function columns(string $code): array
     {
+        return $this->columnsFor(Hash::make($code));
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function columnsFor(string $hash): array
+    {
         return [
             'otp' => null,
-            'code_hash' => Hash::make($code),
+            'code_hash' => $hash,
             'otp_hit_count' => 0,
             'is_temp_blocked' => 0,
             'temp_block_time' => null,
@@ -75,7 +169,7 @@ final class PhoneVerificationCode
     /** الصفُّ الذي يطابق الرقم والرمز، أو `null`. */
     public function find(string $phone, string $code): ?object
     {
-        $rows = DB::table('phone_verifications')
+        $rows = \App\Models\PhoneVerification::query()
             ->whereIn('phone', Phone::variants($phone))
             ->get();
 
