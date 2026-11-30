@@ -40,11 +40,8 @@ final class RegistryOutboxTransport implements OutboxTransport
 
     public function queueFor(int $priority): string
     {
-        return match (true) {
-            $priority <= 0 => 'p0',
-            $priority === 1 => 'p1',
-            $priority === 2 => 'p2',
-            default => 'p3',
-        };
+        $priority = max(0, min(3, $priority));
+
+        return (string) (config('messaging.queues')[$priority] ?? 'p' . $priority);
     }
 }

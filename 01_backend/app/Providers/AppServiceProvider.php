@@ -17,6 +17,12 @@ class AppServiceProvider extends ServiceProvider
         // and OTP controller share the same short-lived authorization context.
         $this->app->singleton(\App\Services\EmailIdentityService::class);
 
+        // AMIAL-MSG-OUTBOX-004 — ناقلٌ افتراضي واحد فوق سجلّ المزوّدين.
+        $this->app->bind(
+            \App\Services\Messaging\Outbox\OutboxTransport::class,
+            \App\Services\Messaging\Outbox\RegistryOutboxTransport::class,
+        );
+
         // AMIAL-PROGRESSIVE-KYC-DOCS-001 — كل مستهلك قديم يطلب
         // KycDocumentService يمر من السياسة التدريجية نفسها. بهذه الطريقة
         // لا يبقى مسار إداري قديم يعتبر selfie شرطاً لـ Tier 2 بينما
