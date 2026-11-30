@@ -30,10 +30,11 @@ class UnifiedAuthRepo {
 
   /// إعادة طلب رمز تفعيل الحساب لحسابٍ اعتمده موثّق ولم يُفعّل بعد.
   Future<Response> requestActivationOtp(String email) {
-    return apiClient.postData('/api/v1/auth/email-otp/request', {
-      'email': email,
-      'purpose': 'account_activation',
-    });
+    return apiClient.postData('/api/v1/auth/email-otp/request', {'email': email, 'purpose': 'account_activation', 'channel': 'email'});
+  }
+
+  Future<Response> requestPhoneActivationOtp(String phone) {
+    return apiClient.postData('/api/v1/auth/activate/phone/request', {'phone': phone});
   }
 
   Future<Response> verifyOtp(String otpToken, String otpCode) {
@@ -242,7 +243,8 @@ class UnifiedAuthController extends GetxController implements GetxService {
   final RxBool activatedOnly = false.obs;
 
   Future<bool> activateAccount({
-    required String email,
+    String? email,
+    String? phone,
     required String otp,
     required String password,
     required String pin,
@@ -252,7 +254,8 @@ class UnifiedAuthController extends GetxController implements GetxService {
       lastError.value = '';
       activatedOnly.value = false;
       final r = await repo.activate({
-        'email': email,
+        if (email != null && email.trim().isNotEmpty) 'email': email.trim(),
+        if (phone != null && phone.trim().isNotEmpty) 'phone': phone.trim(),
         'otp': otp,
         'password': password,
         'password_confirmation': password,
@@ -282,9 +285,11 @@ class UnifiedAuthController extends GetxController implements GetxService {
 
   /// يطلب إرسال رمز تفعيل جديد لحسابٍ اعتمده موثّق (عند انتهاء صلاحية الرمز الأول).
   Future<({bool ok, int resendAfterSeconds, String message})>
-      requestActivationCode(String email) async {
+      requestActivationCode(String identifier, {bool byPhone = false}) async {
     try {
-      final r = await repo.requestActivationOtp(email.trim());
+      final r = byPhone
+          ? await repo.requestPhoneActivationOtp(identifier.trim())
+          : await repo.requestActivationOtp(identifier.trim());
       if (r.statusCode == 200 && r.body is Map && r.body['success'] == true) {
         final meta = r.body['meta'] is Map ? r.body['meta'] as Map : const {};
         final resend = int.tryParse('${meta['resend_after_seconds']}') ?? 60;

@@ -22,6 +22,24 @@ use Illuminate\Support\Str;
  */
 class AuditService
 {
+    /** هل النداء الحالي حدثٌ أمنيّ حرج؟ يُضبط عبر recordCritical فقط. */
+    private bool $critical = false;
+
+    /**
+     * حدثٌ حرج: فشلُ حفظه يُفشل العملية (fail-closed). واجهةٌ منفصلة كي
+     * يبقى توقيع `record()` كما يعرفه حارس مفاتيح الحمولة.
+     */
+    public function recordCritical(array $payload): ?string
+    {
+        $this->critical = true;
+
+        try {
+            return $this->record($payload);
+        } finally {
+            $this->critical = false;
+        }
+    }
+
     /**
      * AMIAL-AUDIT-KEYS-001 — عقد الحمولة العام لخدمة التدقيق.
      *
@@ -136,13 +154,23 @@ class AuditService
             return $decisionId;
 
         } catch (\Throwable $e) {
-            // لا نسمح لـ audit بإفشال الـ flow الرئيسي.
-            // نلوغ إلى Laravel log كـ fallback.
+            // لا نسمح لـ audit بإفشال الـ flow الرئيسي — **إلا الحدث الحرج**.
+            //
+            // فصلُ المحور الثاني: حدثٌ أمنيّ حرج (إصدار رمز، استهلاكه، قرار
+            // مالي) لا يجوز أن يمرّ بلا أثر. فإن تعذّر تسجيله فشلُ العملية
+            // نفسها أهون من نجاحها بلا دليل. أمّا الأحداث التشغيلية فتُسجَّل
+            // في السجلّ وتُترك للسلسلة.
             Log::channel('stack')->error('AuditService failed to persist decision', [
                 'error' => $e->getMessage(),
                 'payload_action' => $payload['action'] ?? null,
                 'payload_code' => $payload['decision_code'] ?? null,
+                'critical' => $this->critical,
             ]);
+
+            if ($this->critical) {
+                throw new \RuntimeException('AUDIT_PERSISTENCE_FAILED', 0, $e);
+            }
+
             return null;
         }
     }

@@ -15,7 +15,9 @@ use Illuminate\Validation\ValidationException;
  * recovery credential. Every real phone-backed account must have exactly one
  * unique email; changing an existing address requires the OTP-authorized flow.
  *
- * Merchant POS/staff subaccounts are the one explicit exception at creation:
+ * Signed Muwathaq customer provisioning may create an inactive, pending account
+ * with no email under a short-lived, object-scoped identity authorization.
+ * Merchant POS/staff subaccounts are another explicit exception at creation:
  * their `9009...` value is an internal synthetic identifier, not a customer's
  * phone number and is never exposed as a recovery identity. They can later bind
  * a real verified email only through the authenticated OTP email-change flow.
@@ -31,7 +33,14 @@ class UserEmailIdentityObserver
         $phone = trim((string) ($attributes['phone'] ?? ''));
 
         if ($email === '') {
-            if ($phone !== '' && ! $this->isSyntheticMerchantStaff($user, $phone)) {
+            $pendingMuwathaqCustomer = $this->identities->isMutationAuthorized($user)
+                && (int) ($attributes['type'] ?? -1) === CUSTOMER_TYPE
+                && preg_match('/^9677[0-9]{8}$/D', \App\Support\Phone::canonical($phone)) === 1
+                && array_key_exists('is_active', $attributes) && ! (bool) $attributes['is_active']
+                && (bool) ($attributes['requires_pin_setup'] ?? false)
+                && ! (bool) ($attributes['is_email_verified'] ?? false)
+                && empty($attributes['email_verified_at']);
+            if ($phone !== '' && ! $this->isSyntheticMerchantStaff($user, $phone) && ! $pendingMuwathaqCustomer) {
                 throw ValidationException::withMessages([
                     'email' => ['البريد الإلكتروني مطلوب لكل حساب مرتبط برقم هاتف حقيقي.'],
                 ]);

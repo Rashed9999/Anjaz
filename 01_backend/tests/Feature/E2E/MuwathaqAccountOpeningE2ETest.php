@@ -8,6 +8,8 @@ use App\Models\User;
 use App\Services\Muwathaq\MuwathaqAccountOpeningService;
 use App\Services\Muwathaq\MuwathaqOpeningProgressService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request as ClientRequest;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 /**
@@ -25,8 +27,12 @@ class MuwathaqAccountOpeningE2ETest extends TestCase
     public function female_tier_one_account_is_activated_by_the_signed_muwathaq_decision(): void
     {
         config([
-            'amial.otp.pilot_customer_phone_enabled' => true,
-            'amial.otp.pilot_customer_phone_code' => '123456',
+            'amial.otp.pilot_customer_phone_enabled' => false,
+            'services.smsgate' => [
+                'enabled' => true, 'base_url' => 'https://smsgate.example.test',
+                'username' => 'test-only', 'password' => 'test-only',
+                'sim_number' => 1, 'ttl_seconds' => 300, 'poll_attempts' => 1,
+            ],
             'muwathaq.decision_secret' => 'e2e-muwathaq-to-amial-secret',
         ]);
 
@@ -35,6 +41,7 @@ class MuwathaqAccountOpeningE2ETest extends TestCase
             'gender' => 'female',
             'is_phone_verified' => 0,
             'kyc_tier' => 0,
+            'phone' => '9677'.random_int(10000000, 99999999),
         ]);
         $openingService = app(MuwathaqAccountOpeningService::class);
         $progressService = app(MuwathaqOpeningProgressService::class);
@@ -50,8 +57,17 @@ class MuwathaqAccountOpeningE2ETest extends TestCase
             ->assertJsonPath('data.wallet_created', false)
             ->assertJsonPath('data.next_steps.0', 'confirm_phone');
 
-        // 2) رمز الاختبار التجريبي يثبت الهاتف للقضية فقط، لا لحساب المال.
-        $this->postJson($url.'/phone/confirm', ['code' => '123456'], [
+        // 2) التحدي العشوائي المرسل عبر مزود SMS المحاكى يثبت الهاتف للقضية فقط.
+        $code = null;
+        Http::fake(['https://smsgate.example.test/*' => function (ClientRequest $request) use (&$code) {
+            preg_match('/(?<!\d)\d{6}(?!\d)/', (string) ($request->data()['textMessage']['text'] ?? ''), $m);
+            $code = $m[0] ?? null;
+            return Http::response(['id' => 'e2e-message', 'state' => 'Sent'], 202);
+        }]);
+        $this->postJson($url.'/phone/request', [], ['Authorization' => 'Bearer '.$token])
+            ->assertOk()->assertJsonPath('data.delivery_status', 'sent');
+        $this->assertNotNull($code);
+        $this->postJson($url.'/phone/confirm', ['code' => $code], [
             'Authorization' => 'Bearer '.$token,
         ])->assertOk()
             ->assertJsonPath('data.next_steps.0', 'submit_residence');

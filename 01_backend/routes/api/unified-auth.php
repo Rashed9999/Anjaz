@@ -44,6 +44,9 @@ Route::prefix('auth')->name('amial.auth.')->middleware(['amial.rate-limit:auth_l
         ->middleware('amial.rate-limit:opening_progress,30,1,true')
         ->whereUlid('applicationUlid')
         ->name('account-opening.status');
+    Route::post('/account-opening/{applicationUlid}/phone/request', [AccountOpeningProgressController::class, 'requestPhone'])
+        ->middleware('amial.rate-limit:opening_progress,5,5,true')
+        ->name('account-opening.phone.request');
     Route::post('/account-opening/{applicationUlid}/phone/confirm', [AccountOpeningProgressController::class, 'confirmPhone'])
         ->middleware('amial.rate-limit:opening_progress,8,5,true')
         ->whereUlid('applicationUlid')
@@ -69,6 +72,9 @@ Route::prefix('auth')->name('amial.auth.')->middleware(['amial.rate-limit:auth_l
     Route::post('/register/email', [AccountOpeningBoundaryController::class, 'customer'])
         ->name('register.email');
     // تفعيل حسابٍ اعتمده موثّق من داخل التطبيق: بريد + رمز الاعتماد + كلمة مرور + PIN ← حمولة الدخول.
+    Route::post('/activate/phone/request', [\App\Http\Controllers\Api\V1\Auth\AccountActivationController::class, 'requestPhoneCode'])
+        ->middleware('amial.rate-limit:account_activation,5,10,true')
+        ->name('activate.phone.request');
     Route::post('/activate', [\App\Http\Controllers\Api\V1\Auth\AccountActivationController::class, 'complete'])
         ->middleware('amial.rate-limit:account_activation,8,10,true')
         ->name('activate');

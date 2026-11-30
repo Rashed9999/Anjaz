@@ -110,6 +110,17 @@ class EmailIdentityGuardTest extends TestCase
     }
 
     /** @test */
+    public function scoped_authorization_does_not_allow_an_active_customer_without_email(): void
+    {
+        $user = new User();
+        $user->forceFill(['f_name' => 'Real', 'l_name' => 'User', 'phone' => '967771234568',
+            'password' => bcrypt('password'), 'type' => CUSTOMER_TYPE, 'is_active' => 1,
+            'requires_pin_setup' => true, 'is_email_verified' => 0]);
+        $this->expectException(ValidationException::class);
+        app(\App\Services\EmailIdentityService::class)->authorizeMutation($user, fn () => $user->save());
+    }
+
+    /** @test */
     public function synthetic_pos_subaccount_can_exist_without_recovery_email(): void
     {
         $staff = new User();

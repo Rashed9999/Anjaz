@@ -23,13 +23,23 @@ class AccountOpeningProgressController extends Controller
         ]);
     }
 
+    public function requestPhone(Request $request, string $applicationUlid): JsonResponse
+    {
+        return $this->respond($request, $applicationUlid, function ($application) {
+            return [
+                'success' => true,
+                'data' => $this->progress->requestPhoneCode($application),
+            ];
+        });
+    }
+
     public function confirmPhone(Request $request, string $applicationUlid): JsonResponse
     {
         $validator = Validator::make($request->all(), ['code' => ['required', 'string', 'min:4', 'max:12']]);
         if ($validator->fails()) return response()->json(['success' => false, 'errors' => $validator->errors()], 422);
 
         return $this->respond($request, $applicationUlid, function ($application) use ($request) {
-            $evidence = $this->progress->confirmPilotPhone($application, (string) $request->input('code'));
+            $evidence = $this->progress->confirmPhone($application, (string) $request->input('code'));
             $this->bridge->tryDeliver($evidence);
             return ['success' => true, 'data' => $this->progress->status($application->fresh())];
         });

@@ -35,14 +35,17 @@ class OTPController extends Controller
         try {
             $otp = (string) $policy->customerPhoneOwnershipCode($phone);
 
-            DB::table('phone_verifications')->updateOrInsert(['phone' => $phone], [
-                'otp' => $otp,
-                'otp_hit_count' => 0,
-                'is_temp_blocked' => 0,
-                'temp_block_time' => null,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
+            try {
+                app(\App\Services\Otp\PhoneVerificationCode::class)->issue(
+                    (string) $phone,
+                    $otp,
+                    \App\Services\Otp\PhoneVerificationCode::PURPOSE_PHONE_OWNERSHIP,
+                    (int) $request->user()->id,
+                    'sms',
+                );
+            } catch (\RuntimeException $limit) {
+                return $this->rateLimited($limit);
+            }
 
             if ($policy->customerPhoneOwnershipNeedsDelivery($phone)) {
                 $result = addon_published_status('Gateways')
@@ -75,12 +78,37 @@ class OTPController extends Controller
                 'digits' => 6,
             ], 200);
         } catch (\Throwable $e) {
+            // رفضُ الميزانية ليس عطلاً في الإرسال: يُقال سببه ولا يُخفى في 503.
+            if ($e instanceof \RuntimeException && preg_match('/^(RESEND_TOO_SOON|OTP_TEMPORARY_BLOCK|OTP_DAILY_LIMIT_EXCEEDED):/', $e->getMessage())) {
+                return $this->rateLimited($e);
+            }
+
             return response()->json([
                 'success' => false,
                 'code' => 'OTP_DELIVERY_FAILED',
                 'message' => 'تعذر إرسال رمز التحقق حالياً. حاول مرة أخرى لاحقاً.',
             ], 503);
         }
+    }
+
+    /** ردٌّ موحّدٌ لرفض الميزانية بالشكل الذي يفهمه التطبيق. */
+    private function rateLimited(\RuntimeException $e): JsonResponse
+    {
+        $message = $e->getMessage();
+        $seconds = (int) substr($message, (int) strpos($message, ':') + 1);
+        $code = str_starts_with($message, 'OTP_DAILY_LIMIT_EXCEEDED')
+            ? 'OTP_DAILY_LIMIT_EXCEEDED'
+            : (str_starts_with($message, 'OTP_TEMPORARY_BLOCK') ? 'OTP_TEMPORARY_BLOCK' : 'otp_block_time');
+
+        return response()->json([
+            'success' => false,
+            'code' => $code,
+            'retry_after' => max(1, $seconds),
+            'errors' => [[
+                'code' => 'otp_block_time',
+                'message' => 'تجاوزت عدد المحاولات. حاول بعد ' . Helpers::timeHumanReadableFormat(max(1, $seconds)),
+            ]],
+        ], 429);
     }
 
     /**
@@ -130,7 +158,7 @@ class OTPController extends Controller
             ]]], 410);
         }
 
-        if (hash_equals((string) $row->otp, (string) $request['otp'])) {
+        if (app(\App\Services\Otp\PhoneVerificationCode::class)->matches($row, (string) $request['otp'])) {
             $user = $request->user();
 
             DB::transaction(function () use ($row, $user) {
@@ -140,6 +168,10 @@ class OTPController extends Controller
                 // حتى يعتمد المراجع إثبات السكن التشغيلي.
                 $account->save();
                 $row->delete();
+
+                // إغلاقُ الصفّ المركزي أيضاً: رمزٌ واحدٌ لا يُستهلك مرّتين
+                // ولو وصل الطلب مرّتين متزامنتين.
+                app(\App\Services\Otp\PhoneVerificationCode::class)->consume((string) $account->phone);
 
                 app(\App\Services\AuditService::class)->record([
                     'actor_type' => 'customer',

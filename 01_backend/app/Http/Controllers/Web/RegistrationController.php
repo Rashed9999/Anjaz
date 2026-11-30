@@ -100,11 +100,20 @@ class RegistrationController extends Controller
                 // فكان الرمزُ 1234 ثابتاً في الإنتاج. البابُ الواحد: OtpPolicy.
                 $otp = (string) app(\App\Services\Otp\OtpPolicy::class)->codeFor((string) $phone);
 
-                DB::table('phone_verifications')->updateOrInsert(['phone' => $phone], [
-                    'otp' => $otp,
-                    'created_at' => now(),
-                    'updated_at' => now(),
-                ]);
+                try {
+                    app(\App\Services\Otp\PhoneVerificationCode::class)->issue(
+                        (string) $phone,
+                        $otp,
+                        \App\Services\Otp\PhoneVerificationCode::PURPOSE_PHONE_OWNERSHIP,
+                        null,
+                        'sms',
+                    );
+                } catch (\RuntimeException $limit) {
+                    return response()->json([
+                        'flag' => 'otp_blocked',
+                        'retry_after' => max(1, (int) substr($limit->getMessage(), (int) strpos($limit->getMessage(), ':') + 1)),
+                    ]);
+                }
 
                 if (addon_published_status('Gateways')) {
                     $response = SmsGateway::send($phone, $otp);
@@ -162,10 +171,11 @@ class RegistrationController extends Controller
         $data = json_decode($jsonData, true);
 
         $phone = $data['country_code'] . $data['phone'];
-        $verify = $this->phoneVerification->where(['phone' => $phone, 'otp' => $request->otp])->first();
+        $verify = app(\App\Services\Otp\PhoneVerificationCode::class)->find((string) $phone, (string) $request->otp);
 
         if (isset($verify)) {
             $verify->delete();
+            app(\App\Services\Otp\PhoneVerificationCode::class)->consume((string) $phone);
 
             $user = $this->user;
             $user->f_name = $data['f_name'];
@@ -208,11 +218,22 @@ class RegistrationController extends Controller
         try {
             // AMIAL-OTP-ENV-001 — انظر أعلاه.
             $otp = (string) app(\App\Services\Otp\OtpPolicy::class)->codeFor((string) $request->phone);
-            DB::table('phone_verifications')->updateOrInsert(['phone' => $request->phone], [
-                'otp' => $otp,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
+
+            try {
+                app(\App\Services\Otp\PhoneVerificationCode::class)->issue(
+                    (string) $request->phone,
+                    $otp,
+                    \App\Services\Otp\PhoneVerificationCode::PURPOSE_PHONE_OWNERSHIP,
+                    null,
+                    'sms',
+                );
+            } catch (\RuntimeException $limit) {
+                return response()->json([
+                    'status' => 'error',
+                    'flag' => 'otp_blocked',
+                    'retry_after' => max(1, (int) substr($limit->getMessage(), (int) strpos($limit->getMessage(), ':') + 1)),
+                ], 429);
+            }
 
             if (addon_published_status('Gateways')) {
                 $response = SmsGateway::send($request->phone_number, $otp);

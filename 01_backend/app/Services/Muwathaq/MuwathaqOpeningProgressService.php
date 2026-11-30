@@ -6,7 +6,6 @@ use App\Models\EMoney;
 use App\Models\MuwathaqAccountOpeningApplication;
 use App\Models\MuwathaqOpeningEvidence;
 use App\Services\EncryptedFileStorage;
-use App\Services\Otp\OtpPolicy;
 use App\Support\YemenGovernorates;
 use App\Services\Muwathaq\AccountOpeningEvidencePolicy;
 use DomainException;
@@ -80,35 +79,42 @@ class MuwathaqOpeningProgressService
         ];
     }
 
-    public function confirmPilotPhone(MuwathaqAccountOpeningApplication $application, string $code): MuwathaqOpeningEvidence
+    /** Request a unique SMS code; no fallback can be used as proof of phone ownership. */
+    public function requestPhoneCode(MuwathaqAccountOpeningApplication $application): array
     {
         $this->assertEvidenceCollectionOpen($application);
-        $pilotCode = app(OtpPolicy::class)->pilotCustomerPhoneCode();
-        if ($pilotCode === null) {
-            throw new DomainException('إثبات الهاتف متوقف حتى يُضبط مزود رسائل حقيقي.');
-        }
-        if (!hash_equals($pilotCode, trim($code))) {
-            throw new DomainException('رمز الهاتف غير صحيح.');
-        }
+        return app(OpeningPhoneOtpService::class)->issueOpening($application);
+    }
 
-        return DB::transaction(function () use ($application) {
+    public function confirmPhone(MuwathaqAccountOpeningApplication $application, string $code): MuwathaqOpeningEvidence
+    {
+        $this->assertEvidenceCollectionOpen($application);
+        $result = DB::transaction(function () use ($application, $code): MuwathaqOpeningEvidence|DomainException {
+            $error = app(OpeningPhoneOtpService::class)->consumeOpening($application, trim($code));
+            if ($error !== null) {
+                return $error; // Persist failed-attempt counter despite validation error.
+            }
+
             $evidence = MuwathaqOpeningEvidence::query()->updateOrCreate(
                 ['application_id' => $application->id, 'kind' => MuwathaqOpeningEvidence::PHONE],
                 [
                     'state' => MuwathaqOpeningEvidence::STATE_SUBMITTED,
                     'payload_encrypted' => Crypt::encryptString(json_encode([
-                        'mode' => 'pilot',
+                        'mode' => 'sms_otp',
                         'confirmed_at' => now()->toIso8601String(),
                     ], JSON_THROW_ON_ERROR)),
                     'submitted_at' => now(),
                     'verified_at' => null,
-                ],
+                ]
             );
-
             $this->markReadyForReview($application);
-
             return $evidence;
         });
+
+        if ($result instanceof DomainException) {
+            throw $result;
+        }
+        return $result;
     }
 
     public function submitEvidence(MuwathaqAccountOpeningApplication $application, string $kind, array $metadata, ?UploadedFile $document): MuwathaqOpeningEvidence

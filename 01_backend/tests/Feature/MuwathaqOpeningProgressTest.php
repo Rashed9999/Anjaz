@@ -21,12 +21,17 @@ class MuwathaqOpeningProgressTest extends TestCase
     /** @test */
     public function opening_access_token_is_scoped_and_cannot_be_guessed_or_used_as_a_login_token(): void
     {
-        // The test environment intentionally has no shared demo OTP configured.
-        // Explicitly enable the pilot code only for this isolated test.
-        config([
-            'amial.otp.pilot_customer_phone_enabled' => true,
-            'amial.otp.pilot_customer_phone_code' => '123456',
-        ]);
+        config(['services.smsgate' => [
+            'enabled' => true, 'base_url' => 'https://smsgate.amialpay.com',
+            'username' => 'test', 'password' => 'test', 'sim_number' => 1,
+            'ttl_seconds' => 300, 'poll_attempts' => 1,
+        ]]);
+        $code = null;
+        \Illuminate\Support\Facades\Http::fake(function (\Illuminate\Http\Client\Request $request) use (&$code) {
+            preg_match('/(?<!\\d)\\d{6}(?!\\d)/', (string) ($request->data()['textMessage']['text'] ?? ''), $match);
+            $code = $match[0] ?? null;
+            return \Illuminate\Support\Facades\Http::response(['id' => 'test-message', 'state' => 'Sent'], 202);
+        });
 
         $user = User::factory()->create(['type' => CUSTOMER_TYPE, 'gender' => 'female', 'is_phone_verified' => 0]);
         $application = app(MuwathaqAccountOpeningService::class)->submitFor($user);
@@ -37,8 +42,13 @@ class MuwathaqOpeningProgressTest extends TestCase
             ->assertJsonPath('code', 'OPENING_ACCESS_DENIED');
 
         $this->postJson(
+            '/api/v1/auth/account-opening/'.$application->application_ulid.'/phone/request',
+            [], ['Authorization' => 'Bearer '.$token],
+        )->assertOk();
+        $this->assertNotNull($code);
+        $this->postJson(
             '/api/v1/auth/account-opening/'.$application->application_ulid.'/phone/confirm',
-            ['code' => '123456'],
+            ['code' => $code],
             ['Authorization' => 'Bearer '.$token],
         )->assertOk()
             ->assertJsonPath('data.next_steps.0', 'submit_residence');
@@ -74,7 +84,7 @@ class MuwathaqOpeningProgressTest extends TestCase
         );
 
         $this->expectException(\DomainException::class);
-        $progress->confirmPilotPhone($application->fresh(), '123456');
+        $progress->confirmPhone($application->fresh(), '123456');
     }
 
     /** @test */

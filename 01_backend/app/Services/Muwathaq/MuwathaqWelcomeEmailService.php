@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\DB;
 /**
  * رسالة ما بعد اعتماد موثّق = **رمز التفعيل عبر SMS أولاً أو البريد عند فشل SMS**: الحساب أُنشئ بكلمة مرور عشوائية، فيفتح صاحبه التطبيق ← «تفعيل الحساب»
  * ويُدخل بريدَه المقيّد حاليًا بالحساب والرمزَ الواصلَ هنا ثم يختار كلمة مرور وPIN (`POST /auth/activate`)، فلا «نسيت كلمة المرور» ولا صفحةَ ويب.
- * الرمز يُصدَر عبر `EmailOtpService` (غرض `account_activation`، صلاحيته ثلاثة أيام) فيرث عدّاد المحاولات والتجزئة والقفل.
+ * الرمز يُصدَر عبر `EmailOtpService` (غرض `account_activation`، صلاحيته خمس دقائق) فيرث عدّاد المحاولات والتجزئة والقفل.
  * ملاحظة: السماح بحساب دون بريد يحتاج عقد تسجيل/تفعيل خاص في موثّق وأميال باي؛ لا يستبدله تغيير قناة الرسالة.
  */
 class MuwathaqWelcomeEmailService
@@ -25,11 +25,29 @@ class MuwathaqWelcomeEmailService
         // Route activation OTP via the purpose-specific SMS-first policy.
         // If the SMS provider is unavailable, EmailOtpService tries email next.
         $email = mb_strtolower(trim((string) $user->email));
-        if ($email === '') {
-            throw new RuntimeException('WELCOME_EMAIL_NO_ADDRESS');
-        }
         $otp = app(EmailOtpService::class);
-        $channels = $otp->channelsFor(EmailOtpService::PURPOSE_ACCOUNT_ACTIVATION) ?: ['email'];
+        $channels = $otp->channelsFor(EmailOtpService::PURPOSE_ACCOUNT_ACTIVATION);
+        $smsEnabled = app(\App\Services\Messaging\Providers\Sms\PrivateSmsGateProvider::class)->isEnabled()
+            && in_array('sms', $channels, true);
+        if ($kind === 'customer' && ($email === '' || $smsEnabled)) {
+            // No invented email: a customer without a mailbox gets a genuine
+            // private-SMSGate challenge addressed to the registered phone.
+            $meta = app(OpeningPhoneOtpService::class)->issueActivation($user, $applicationUlid);
+            app(AuditService::class)->record([
+                'actor_type' => 'system', 'actor_user_id' => null,
+                'subject_type' => 'user', 'subject_id' => (string) $user->id,
+                'action' => 'MUWATHAQ_WELCOME_SMS_REQUESTED',
+                'decision_code' => $meta['delivery_status'] === 'sent' ? 'SENT' : 'UNCONFIRMED',
+                'severity' => 'info',
+                'context' => ['application_ulid' => $applicationUlid, 'challenge_id' => $meta['challenge_id']],
+            ]);
+            // A separate email challenge is issued only if the customer explicitly requests it.
+            return $meta['challenge_id'];
+        }
+        if ($kind === 'customer' && ! in_array('email', $channels, true)) {
+            throw new RuntimeException('OTP_DELIVERY_FAILED');
+        }
+        $channels = $channels ?: ['email'];
         if (in_array('email', $channels, true) && (string) config('amial_otp.resend.api_key', '') === '') {
             $phoneChannels = array_diff($channels, ['email']);
             $registry = app(ProviderRegistry::class);
@@ -47,6 +65,7 @@ class MuwathaqWelcomeEmailService
             requestedById: null,
             meta: ['application_ulid' => $applicationUlid, 'kind' => $kind],
             phone: (string) $user->phone,
+            emailOnlyForActivation: $kind === 'customer',
         );
         $channel = (string) DB::table('otp_challenges')->where('challenge_id', $meta['challenge_id'])->value('channel');
         app(AuditService::class)->record([

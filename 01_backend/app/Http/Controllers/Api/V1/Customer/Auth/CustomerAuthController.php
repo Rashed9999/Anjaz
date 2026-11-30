@@ -124,14 +124,17 @@ class CustomerAuthController extends Controller
 
             $otp = $policy->customerPhoneOwnershipCode((string) $request['phone']);
 
-            DB::table('phone_verifications')->updateOrInsert(['phone' => $request['phone']], [
-                'otp' => $otp,
-                'otp_hit_count' => 0,
-                'is_temp_blocked' => 0,
-                'temp_block_time' => null,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
+            try {
+                app(\App\Services\Otp\PhoneVerificationCode::class)->issue(
+                    (string) $request['phone'],
+                    $otp,
+                    \App\Services\Otp\PhoneVerificationCode::PURPOSE_PHONE_OWNERSHIP,
+                    null,
+                    'sms',
+                );
+            } catch (\RuntimeException $limit) {
+                return $this->otpRateLimited($limit);
+            }
 
             if ($policy->customerPhoneOwnershipNeedsDelivery((string) $request['phone'])) {
                 if(addon_published_status('Gateways')){
@@ -202,11 +205,17 @@ class CustomerAuthController extends Controller
             }
             $otp = $policy->customerPhoneOwnershipCode((string) $phone);
 
-            DB::table('phone_verifications')->updateOrInsert(['phone' => $phone], [
-                'otp' => $otp,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
+            try {
+                app(\App\Services\Otp\PhoneVerificationCode::class)->issue(
+                    (string) $phone,
+                    $otp,
+                    \App\Services\Otp\PhoneVerificationCode::PURPOSE_PHONE_OWNERSHIP,
+                    null,
+                    'sms',
+                );
+            } catch (\RuntimeException $limit) {
+                return $this->otpRateLimited($limit);
+            }
 
             if ($policy->customerPhoneOwnershipNeedsDelivery((string) $phone)) {
                 if(addon_published_status('Gateways')){
@@ -252,7 +261,7 @@ class CustomerAuthController extends Controller
         $maxOTPHitTime = Helpers::get_business_settings('otp_resend_time') ?? 60;// seconds
         $tempBlockTime = Helpers::get_business_settings('temporary_block_time') ?? 600; // seconds
 
-        $verify = $this->phoneVerification->where(['phone' => $request['phone'], 'otp' => $request['otp']])->first();
+        $verify = app(\App\Services\Otp\PhoneVerificationCode::class)->find((string) $request['phone'], (string) $request['otp']);
 
         if (isset($verify)) {
 
@@ -263,6 +272,11 @@ class CustomerAuthController extends Controller
                     ['code' => 'otp', 'message' => translate('please_try_again_after_') . Helpers::timeHumanReadableFormat($time)]
                 ]], 404);
             }
+
+            // **رمزٌ واحدٌ يُستهلك مرّةً واحدة.** كان الصفّ يبقى بعد النجاح،
+            // فيُقبل الرمز نفسه مرّتين — وهذا إعادةُ استخدامٍ صريحة.
+            DB::table('phone_verifications')->where('id', $verify->id)->delete();
+            app(\App\Services\Otp\PhoneVerificationCode::class)->consume((string) $request['phone']);
 
             return response()->json([
                 'message' => 'OTP verified!',
@@ -792,5 +806,22 @@ class CustomerAuthController extends Controller
         $user->save();
 
         return response()->json(Helpers::response_formatter(DEFAULT_UPDATE_200), 200);
+    }
+
+    /** رفضُ الميزانية المشتركة: يُقال سببه ولا يُحوَّل إلى «تعذّر الإرسال». */
+    private function otpRateLimited(\RuntimeException $e): \Illuminate\Http\JsonResponse
+    {
+        $message = $e->getMessage();
+        $seconds = max(1, (int) substr($message, (int) strpos($message, ':') + 1));
+
+        return response()->json([
+            'success' => false,
+            'code' => 'otp',
+            'retry_after' => $seconds,
+            'errors' => [[
+                'code' => 'otp_block_time',
+                'message' => translate('please_try_again_after_') . Helpers::timeHumanReadableFormat($seconds),
+            ]],
+        ], 429);
     }
 }

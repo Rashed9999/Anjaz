@@ -24,7 +24,7 @@ class EmailOtpService
     public const PURPOSE_PASSWORD_RESET = 'password_reset';
     public const PURPOSE_PIN_RECOVERY = 'pin_recovery';
     public const PURPOSE_EMAIL_CHANGE = 'email_change';
-    /** رمز تفعيل حسابٍ اعتمده موثّق: يصل عند الاعتماد، وصلاحيته أيامٌ لا دقائق (قد يقرأ العميل بريده لاحقاً). */
+    /** رمز تفعيل قصير الصلاحية لحساب اعتمده موثق؛ يمكن طلب رمز جديد. */
     public const PURPOSE_ACCOUNT_ACTIVATION = 'account_activation';
 
     public const PURPOSES = [
@@ -45,8 +45,9 @@ class EmailOtpService
      */
     public function channelsFor(string $purpose): array
     {
-        if (in_array($purpose, [self::PURPOSE_REGISTRATION, self::PURPOSE_EMAIL_CHANGE], true)) {
-            $configured = (string) config('amial_otp.'.($purpose === self::PURPOSE_REGISTRATION ? 'registration_channel' : 'email_change_channel'), 'email');
+        // Recovery of a lost phone must never send its proof to that phone.
+        if (in_array($purpose, [self::PURPOSE_REGISTRATION, self::PURPOSE_EMAIL_CHANGE, self::PURPOSE_PASSWORD_RESET, self::PURPOSE_PIN_RECOVERY], true)) {
+            $configured = (string) config('amial_otp.'.$purpose.'_channel', 'email');
 
             return in_array('email', array_map('trim', explode(',', $configured)), true) ? ['email'] : [];
         }
@@ -64,11 +65,15 @@ class EmailOtpService
     /** صلاحيةُ الرمز بالدقائق حسب الغرض. */
     public function ttlMinutesFor(string $purpose): int
     {
-        if ($purpose === self::PURPOSE_ACCOUNT_ACTIVATION) {
-            return max(60, (int) config('amial_otp.activation_ttl_minutes', 4320));
-        }
-
-        return max(1, (int) config('amial_otp.ttl_minutes', 5));
+        // **صلاحيةُ الرمزِ لا صلاحيةُ الدعوة.**
+        //
+        // الرمزُ المكوّن من ستة أرقام يبقى ٣٠٠ ثانية لكل غرض — بما فيه
+        // التفعيل. أمّا «دعوة التفعيل» (الحساب المعتمد الذي لم يُفعَّل)
+        // فلها نافذتها المستقلّة ٧٢ ساعة في `users.activation_invitation_expires_at`،
+        // ويُطلب رمزٌ جديد داخل النافذة بلا إعادة تسجيلٍ ولا إعادة اعتماد.
+        // خلطُ الاثنين سابقاً جعل رمزاً واحداً يحمل صلاحية ٧٢ ساعة، وهو
+        // ما نُصححه هنا: الرمز قصير، والدعوة طويلة.
+        return intdiv(OtpIssuanceBudget::TTL_SECONDS, 60);
     }
 
     /** «5 دقائق» · «3 أيام» · «6 ساعات» — للبريد. */
@@ -103,6 +108,7 @@ class EmailOtpService
         array $meta = [],
         bool $afterCommit = false,
         ?string $phone = null,
+        bool $emailOnlyForActivation = false,
     ): array {
         $email = $this->normalizeEmail($email);
         $this->assertPurpose($purpose);
@@ -111,29 +117,14 @@ class EmailOtpService
             throw new RuntimeException('INVALID_EMAIL');
         }
 
-        [$challengeId, $otp, $ttl, $resend] = DB::transaction(function () use (
-            $email, $purpose, $userId, $requestedByType, $requestedById, $meta
-        ): array {
-            $now = now();
-            $lockKey = hash('sha256', $email . "\0" . $purpose);
-            DB::table('otp_issuance_locks')->insertOrIgnore([
-                'key' => $lockKey, 'created_at' => $now, 'updated_at' => $now,
-            ]);
-            DB::table('otp_issuance_locks')->where('key', $lockKey)->lockForUpdate()->first();
-            $recent = DB::table('otp_challenges')
-                ->where('identifier', $email)
-                ->where('purpose', $purpose)
-                ->orderByDesc('id')
-                ->lockForUpdate()
-                ->first();
+        $release = null;
 
-            // Failed deliveries and exhausted/consumed codes still obey cooldown.
-            if ($recent && $recent->resend_available_at) {
-                $available = Carbon::parse($recent->resend_available_at);
-                if ($available->isFuture()) {
-                    throw new RuntimeException('RESEND_TOO_SOON:' . max(1, (int) ceil(now()->diffInSeconds($available))));
-                }
-            }
+        try {
+            [$challengeId, $otp, $ttl, $resend] = DB::transaction(function () use (
+                $email, $purpose, $userId, $requestedByType, $requestedById, $meta, &$release
+            ): array {
+                $now = now();
+                $release = app(OtpIssuanceBudget::class)->check($email, $purpose, $userId);
 
             // A new code invalidates all older active codes for the same purpose.
             DB::table('otp_challenges')
@@ -149,8 +140,8 @@ class EmailOtpService
             $otp = (string) random_int(100000, 999999);
             $challengeId = (string) Str::ulid();
             $ttl = $this->ttlMinutesFor($purpose);
-            $resend = max(30, (int) config('amial_otp.resend_seconds', 60));
-            $maxAttempts = max(3, min(10, (int) config('amial_otp.max_attempts', 5)));
+            $resend = OtpIssuanceBudget::RESEND_SECONDS;
+            $maxAttempts = OtpIssuanceBudget::MAX_ATTEMPTS;
 
             DB::table('otp_challenges')->insert([
                 'challenge_id' => $challengeId,
@@ -172,22 +163,28 @@ class EmailOtpService
             ]);
 
             return [$challengeId, $otp, $ttl, $resend];
-        });
+            });
+        } finally {
+            // يُحرَّر بعد الالتزام أو التراجع — لا قبله ولا أبداً.
+            if ($release !== null) {
+                $release();
+            }
+        }
 
         $deferred = $afterCommit && DB::transactionLevel() > 0;
         if ($deferred) {
             // Support approval must commit before an external email can escape.
             // Rollback discards this callback. Delivery failures remain visible
             // on the challenge; they must not undo an already committed approval.
-            DB::afterCommit(function () use ($email, $otp, $purpose, $challengeId, $phone): void {
+            DB::afterCommit(function () use ($email, $otp, $purpose, $challengeId, $phone, $emailOnlyForActivation): void {
                 try {
-                    $this->deliver($email, $otp, $purpose, $challengeId, $phone);
+                    $this->deliver($email, $otp, $purpose, $challengeId, $phone, $emailOnlyForActivation);
                 } catch (RuntimeException) {
                     // deliver() persisted a sanitized failure on this challenge.
                 }
             });
         } else {
-            $this->deliver($email, $otp, $purpose, $challengeId, $phone);
+            $this->deliver($email, $otp, $purpose, $challengeId, $phone, $emailOnlyForActivation);
         }
 
         return [
@@ -203,11 +200,16 @@ class EmailOtpService
      * يوصل الرمز عبر قنوات الغرض بالترتيب (`channelsFor`) حتى تنجح إحداها: الهاتف (SMS/واتساب عبر `ProviderRegistry`) ثم البريد احتياطاً.
      * قناةٌ بلا مزوّدٍ مفعَّل أو بلا رقمٍ تُتخطّى لا تُفشل الإرسال. تُسجَّل القناة التي نجحت في `otp_challenges.channel`.
      */
-    private function deliver(string $email, string $otp, string $purpose, string $challengeId, ?string $phone = null): void
+    private function deliver(string $email, string $otp, string $purpose, string $challengeId, ?string $phone = null, bool $emailOnlyForActivation = false): void
     {
         $lastError = null;
         $lastThrowable = null;
-        foreach ($this->channelsFor($purpose) ?: ['email'] as $channel) {
+        // A user explicitly choosing email recovery/activation must not receive
+        // another SMS that could be delivered late to a lost/old phone.
+        $channels = $emailOnlyForActivation && $purpose === self::PURPOSE_ACCOUNT_ACTIVATION
+            ? ['email']
+            : ($this->channelsFor($purpose) ?: ['email']);
+        foreach ($channels as $channel) {
             try {
                 if ($channel === 'email') {
                     $providerId = $this->sendViaResend($email, $otp, $purpose, $challengeId);
@@ -215,6 +217,17 @@ class EmailOtpService
                     if (trim((string) $phone) === '') {
                         $lastError = 'NO_PHONE';
                         continue;
+                    }
+                    // A gateway may return "unknown" even after queueing an SMS.
+                    // Record the attempt BEFORE sending. If the same code later
+                    // goes to email, it cannot establish email ownership by itself.
+                    if ($purpose === self::PURPOSE_ACCOUNT_ACTIVATION
+                        && app(ProviderRegistry::class)->hasEnabled($channel)) {
+                        $row = DB::table('otp_challenges')->where('challenge_id', $challengeId)->first(['meta']);
+                        $meta = json_decode((string) ($row->meta ?? '{}'), true) ?: [];
+                        $meta['activation_phone_attempted'] = true;
+                        DB::table('otp_challenges')->where('challenge_id', $challengeId)
+                            ->update(['meta' => json_encode($meta, JSON_THROW_ON_ERROR), 'updated_at' => now()]);
                     }
                     $result = app(ProviderRegistry::class)->sendOtp($channel, trim((string) $phone), $otp);
                     if ($result !== 'success') {
@@ -301,7 +314,7 @@ class EmailOtpService
         if (!$row) {
             return new RuntimeException('OTP_NOT_FOUND');
         }
-        if ((int) $row->attempts >= (int) $row->max_attempts) {
+        if ((int) $row->attempts >= min(OtpIssuanceBudget::MAX_ATTEMPTS, (int) $row->max_attempts)) {
             return new RuntimeException('OTP_LOCKED');
         }
         if ($row->consumed_at) {
@@ -310,7 +323,9 @@ class EmailOtpService
         if ($row->verified_at) {
             return new RuntimeException('OTP_ALREADY_USED');
         }
-        if (Carbon::parse($row->expires_at)->lessThanOrEqualTo(now())) {
+        // الرمز قصير دائماً؛ النافذة الطويلة للدعوة لا للرمز.
+        if (Carbon::parse($row->expires_at)->lessThanOrEqualTo(now())
+            || Carbon::parse($row->created_at)->addSeconds(OtpIssuanceBudget::TTL_SECONDS)->lessThanOrEqualTo(now())) {
             DB::table('otp_challenges')->where('id', $row->id)->update([
                 'consumed_at' => now(),
                 'delivery_status' => 'expired',
@@ -321,7 +336,7 @@ class EmailOtpService
 
         if (!Hash::check($otp, $row->token_hash)) {
             $attempts = (int) $row->attempts + 1;
-            $locked = $attempts >= (int) $row->max_attempts;
+            $locked = $attempts >= min(OtpIssuanceBudget::MAX_ATTEMPTS, (int) $row->max_attempts);
             DB::table('otp_challenges')->where('id', $row->id)->update([
                 'attempts' => $attempts,
                 'consumed_at' => $locked ? now() : null,
@@ -380,6 +395,17 @@ class EmailOtpService
             DB::table('otp_challenges')->where('id', $row->id)->update([
                 'consumed_at' => now(),
                 'updated_at' => now(),
+            ]);
+
+            // حدثٌ حرج: فشلُ تسجيله يُرجع الاستهلاك كلَّه، فلا رمز يُستهلك بلا أثر.
+            app(\App\Services\AuditService::class)->recordCritical([
+                'actor_type' => 'user',
+                'subject_type' => 'otp_identifier',
+                'subject_id' => hash('sha256', $email),
+                'action' => 'OTP_CONSUMED',
+                'decision_code' => strtoupper($purpose),
+                'severity' => 'info',
+                'context' => ['challenge_id' => $challengeId, 'purpose' => $purpose],
             ]);
 
             return $row;
@@ -472,6 +498,7 @@ class EmailOtpService
             $websiteUrl . '/branding/logo.png'
         );
         $reference = 'AM-' . strtoupper(substr($challengeId, -8));
+        $invitationHours = max(1, (int) config('amial_otp.activation_invitation_hours', 72));
 
         $viewData = [
             'subject' => $copy['subject'],
@@ -481,6 +508,10 @@ class EmailOtpService
             'otp' => $otp,
             'minutes' => $minutes,
             'ttlLabel' => self::ttlLabel($minutes),
+            // الدعوةُ غيرُ الرمز: تُذكر نافذتها وحدها، والرمز يبقى ٥ دقائق.
+            'invitationLabel' => $purpose === self::PURPOSE_ACCOUNT_ACTIVATION
+                ? self::ttlLabel((int) round($invitationHours * 60))
+                : null,
             'reference' => $reference,
             'logoUrl' => $logoUrl,
             'websiteUrl' => $websiteUrl,

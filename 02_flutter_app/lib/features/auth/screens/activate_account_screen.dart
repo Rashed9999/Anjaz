@@ -13,7 +13,7 @@ import 'package:get/get.dart';
 
 /// تفعيل حسابٍ اعتمده موثّق — من داخل التطبيق.
 ///
-/// بعد اعتماد الطلب يصل العميلَ بريدٌ فيه رمزٌ من ست خانات. هنا يُدخل بريدَه والرمز،
+/// بعد اعتماد الطلب يصل العميلَ رمزٌ من ست خانات عبر الهاتف أو البريد. هنا يُدخل وسيلة التحقق والرمز،
 /// ويختار كلمة مرور ورمز PIN مستقلّين، فيُفتح حسابه مباشرةً.
 class ActivateAccountScreen extends StatefulWidget {
   const ActivateAccountScreen({super.key, this.initialEmail = ''});
@@ -33,7 +33,9 @@ class _ActivateAccountScreenState extends State<ActivateAccountScreen> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _email =
       TextEditingController(text: widget.initialEmail);
+  final _phone = TextEditingController();
   final _code = TextEditingController();
+  bool _useEmail = false;
   final _password = TextEditingController();
   final _password2 = TextEditingController();
   final _pin = TextEditingController();
@@ -54,7 +56,7 @@ class _ActivateAccountScreenState extends State<ActivateAccountScreen> {
   void dispose() {
     SecureScreen.disable();
     _cooldownTimer?.cancel();
-    for (final c in [_email, _code, _password, _password2, _pin, _pin2]) {
+    for (final c in [_email, _phone, _code, _password, _password2, _pin, _pin2]) {
       c.dispose();
     }
     super.dispose();
@@ -96,18 +98,26 @@ class _ActivateAccountScreenState extends State<ActivateAccountScreen> {
     return null;
   }
 
+  String? _validatePhone(String? value) {
+    final phone = (value ?? '').replaceAll(RegExp(r'[\s-]'), '').trim();
+    if (!RegExp(r'^(?:\+?967)?7[0-9]{8}$').hasMatch(phone)) {
+      return 'auth_activate_phone_invalid'.tr;
+    }
+    return null;
+  }
+
   Future<void> _resendActivationCode() async {
     if (_resending || _resendCooldown > 0) return;
-    final emailErr = _validateEmail(_email.text);
-    if (emailErr != null) {
-      _snack(emailErr, danger: true);
+    final contactErr = _useEmail ? _validateEmail(_email.text) : _validatePhone(_phone.text);
+    if (contactErr != null) {
+      _snack(contactErr, danger: true);
       return;
     }
 
     setState(() => _resending = true);
     try {
       final result = await Get.find<UnifiedAuthController>()
-          .requestActivationCode(_email.text.trim());
+          .requestActivationCode(_useEmail ? _email.text.trim() : _phone.text.trim(), byPhone: !_useEmail);
       if (!mounted) return;
       _snack(result.message, danger: !result.ok);
       if (result.ok && result.resendAfterSeconds > 0) {
@@ -122,7 +132,8 @@ class _ActivateAccountScreenState extends State<ActivateAccountScreen> {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     final controller = Get.find<UnifiedAuthController>();
     final ok = await controller.activateAccount(
-      email: _email.text.trim(),
+      email: _useEmail ? _email.text.trim() : null,
+      phone: _useEmail ? null : _phone.text.trim(),
       otp: _code.text.trim(),
       password: _password.text,
       pin: _pin.text,
@@ -190,18 +201,58 @@ class _ActivateAccountScreenState extends State<ActivateAccountScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          TextFormField(
-                            controller: _email,
-                            keyboardType: TextInputType.emailAddress,
-                            textDirection: TextDirection.ltr,
-                            autofillHints: const [AutofillHints.email],
-                            decoration: InputDecoration(
-                              labelText: 'email'.tr,
-                              hintText: 'name@example.com',
-                              prefixIcon: const Icon(Icons.email_outlined),
-                              border: const OutlineInputBorder(),
+                          Wrap(
+                            spacing: 8,
+                            children: [
+                              ChoiceChip(
+                                label: Text('auth_activate_phone_option'.tr),
+                                selected: !_useEmail,
+                                onSelected: (selected) {
+                                  if (selected) setState(() => _useEmail = false);
+                                },
+                              ),
+                              ChoiceChip(
+                                label: Text('auth_activate_email_option'.tr),
+                                selected: _useEmail,
+                                onSelected: (selected) {
+                                  if (selected) setState(() => _useEmail = true);
+                                },
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          if (_useEmail)
+                            TextFormField(
+                              controller: _email,
+                              keyboardType: TextInputType.emailAddress,
+                              textDirection: TextDirection.ltr,
+                              autofillHints: const [AutofillHints.email],
+                              decoration: InputDecoration(
+                                labelText: 'email'.tr,
+                                hintText: 'name@example.com',
+                                prefixIcon: const Icon(Icons.email_outlined),
+                                border: const OutlineInputBorder(),
+                              ),
+                              validator: _validateEmail,
+                            )
+                          else
+                            TextFormField(
+                              controller: _phone,
+                              keyboardType: TextInputType.phone,
+                              textDirection: TextDirection.ltr,
+                              autofillHints: const [AutofillHints.telephoneNumber],
+                              decoration: InputDecoration(
+                                labelText: 'auth_activate_phone_option'.tr,
+                                hintText: '7XXXXXXXX',
+                                prefixIcon: const Icon(Icons.phone_android_outlined),
+                                border: const OutlineInputBorder(),
+                              ),
+                              validator: _validatePhone,
                             ),
-                            validator: _validateEmail,
+                          const SizedBox(height: 8),
+                          Text(
+                            'auth_activate_support_hint'.tr,
+                            style: const TextStyle(color: AmialColors.textSecondary),
                           ),
                           const SizedBox(height: 12),
                           TextFormField(
