@@ -51,3 +51,15 @@ outbox pending=0 dead=0
 
 **الدلالة:** لا تعارض بين المحاور؛ الدمج الفعلي في فرع النشر وحده ينتظر
 صلاحية `Pull requests: Write`.
+
+## تحديث الأدلة — 2026-11-30 (جولة ثانية)
+
+| إضافة | الالتزام | الدليل |
+| --- | --- | --- |
+| بوابة Tier 2 (وجها الهوية) | `ebab5801` | `OnboardingTierGatesTest` 5/5 |
+| صفحة مركز الرسائل الإدارية | `9e7ea5e8` | `MessagingCenterPageTest` 2/2 |
+| استعادة الرسائل العالقة | `9d69f01e` | `OutboxStaleReclaimTest` 1/1 |
+| نقطة `messaging.stats` المحميّة | `40217277` | `MessagingCenterRouteTest` 2/2 |
+
+**المتبقي لشرط القبول:** دمج PR #85 (يتولاه ChatGPT بعد CI) · RTO إنتاجي
+(يحتاج نسخة مجهولة الهوية).
