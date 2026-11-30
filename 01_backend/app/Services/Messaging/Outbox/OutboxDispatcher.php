@@ -71,4 +71,18 @@ final class OutboxDispatcher
 
         return $dead ? 'dead' : 'retry';
     }
+
+    /**
+     * AMIAL-MSG-OUTBOX-005 — **لا رسالةَ تعلق أبداً في `dispatched`.**
+     *
+     * لو مات العامل بعد السحب وقبل الإثبات، بقيت الرسالة `dispatched` إلى
+     * الأبد ولا يعيد أحد محاولتها. تُعاد إلى `pending` بعد مهلة.
+     */
+    public function reclaimStale(int $minutes = 10): int
+    {
+        return DB::table('messaging_outbox')
+            ->where('status', 'dispatched')
+            ->where('updated_at', '<=', now()->subMinutes(max(1, $minutes)))
+            ->update(['status' => 'pending', 'updated_at' => now()]);
+    }
 }
