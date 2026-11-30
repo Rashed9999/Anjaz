@@ -2,9 +2,12 @@
 
 namespace Tests\Feature;
 
+use App\Models\KycDocument;
 use App\Models\User;
 use App\Services\Kyc\CustomerVerificationJourneyService;
 use App\Services\Kyc\ResidenceVerificationService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /**
@@ -15,6 +18,7 @@ use Tests\TestCase;
  */
 class OnboardingTierGatesTest extends TestCase
 {
+    use RefreshDatabase;
     private function journey(string $residence = ResidenceVerificationService::STATUS_VERIFIED): CustomerVerificationJourneyService
     {
         $residenceService = $this->mock(ResidenceVerificationService::class);
@@ -75,5 +79,34 @@ class OnboardingTierGatesTest extends TestCase
 
         $this->assertStringContainsString('standard_customer', $source, 'مسار الرجال غير موجود');
         $this->assertStringContainsString('women_progressive', $source, 'مسار النساء غير موجود');
+    }
+
+    public function test_tier_two_needs_both_approved_identity_faces(): void
+    {
+        $user = User::factory()->create([
+            'type' => CUSTOMER_TYPE, 'is_active' => 1, 'is_phone_verified' => 1,
+            'phone' => '967771230099',
+        ]);
+        $journey = $this->journey();
+
+        $before = collect($journey->requirementsFor($user, 2))->keyBy('code');
+        $this->assertFalse($before['identity_document']['complete'], 'Tier 2 فُتح بلا مستند');
+
+        foreach ([KycDocument::TYPE_ID_FRONT, KycDocument::TYPE_ID_BACK] as $type) {
+            DB::table('kyc_documents')->insert([
+                'user_id' => $user->id,
+                'doc_type' => $type,
+                'encrypted_path' => 'vault/' . $type . '.bin',
+                'size_bytes' => 10,
+                'status' => KycDocument::STATUS_APPROVED,
+                'document_expires_at' => null,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+
+        $after = collect($journey->requirementsFor($user->fresh(), 2))->keyBy('code');
+        $this->assertTrue($after['tier1']['complete'], 'Tier 1 غير مكتمل مع هاتف وسكن معتمدين');
+        $this->assertTrue($after['identity_document']['complete'], 'وجها الهوية المعتمدان لم يفتحا Tier 2');
     }
 }
