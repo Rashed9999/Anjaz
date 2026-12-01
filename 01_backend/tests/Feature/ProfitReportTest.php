@@ -7,6 +7,9 @@ use App\Models\FeeScheme;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Services\MoneyService;
+use App\Services\FeeProfitReportService;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -78,6 +81,35 @@ class ProfitReportTest extends TestCase
         // عمولات الوكلاء = 25 − 23 = 2
         $agentCommissions = MoneyService::sub(MoneyService::normalize($gross), MoneyService::normalize($net));
         $this->assertSame(MoneyService::normalize('2'), $agentCommissions);
+
+        // Test the actual report, rather than reconstructing its totals.
+        $report = app(FeeProfitReportService::class);
+        $from = now()->startOfDay();
+        $to = now()->endOfDay();
+        $period = $report->forPeriod($from, $to);
+        $this->assertSame('25.0000', $period['gross']);
+        $this->assertSame('23.0000', $period['net']);
+        $this->assertSame('2.0000', $period['agent_commission']);
+        $this->assertTrue($period['balanced']);
+
+        $this->assertSame([
+            'reconciled' => '0.0000', 'pending' => '23.0000', 'total' => '23.0000',
+        ], $report->lifetimeNet());
+        $this->assertSame(0, Artisan::call('amial:reconcile-fees'));
+        $this->assertSame([
+            'reconciled' => '23.0000', 'pending' => '0.0000', 'total' => '23.0000',
+        ], $report->lifetimeNet());
+
+        // A foreign-currency transaction must not enter a YER-only report.
+        // Change only fixture rows, not a production transaction or wallet.
+        DB::table('transactions')->where('charge', '>', 0)->where('charge', 20)
+            ->update(['currency' => 'USD']);
+        $foreignExcluded = $report->forPeriod($from, $to);
+        $this->assertSame('5.0000', $foreignExcluded['gross']);
+        $this->assertSame(1, $foreignExcluded['transaction_count']);
+        $this->assertSame(1, $report->transactionsBehind($from, $to)->total());
+        $this->assertFalse($foreignExcluded['balanced']);
+
     }
 
     /** @test */
