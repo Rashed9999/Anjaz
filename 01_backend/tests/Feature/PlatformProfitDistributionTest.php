@@ -35,6 +35,10 @@ class PlatformProfitDistributionTest extends TestCase
             'zone_code' => 'SOUTH', 'version' => 0,
         ]);
 
+        \App\Models\PlatformFeeEntry::create([
+            'admin_user_id' => $adminId, 'amount' => '100.0000', 'source_type' => 'send_money',
+            'zone_code' => 'SOUTH', 'reconciled' => true, 'reconciled_at' => now(),
+        ]);
         EMoney::updateOrCreate(['user_id' => $this->customer->id], [
             'current_balance' => '900.0000', 'charge_earned' => '0.0000',
             'pending_balance' => '0.0000', 'held_balance' => '0.0000',
