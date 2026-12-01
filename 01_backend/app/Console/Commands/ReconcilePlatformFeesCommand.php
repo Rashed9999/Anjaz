@@ -25,8 +25,9 @@ class ReconcilePlatformFeesCommand extends Command
 
         // اجمع حسب الأدمن
         $totals = PlatformFeeEntry::where('reconciled', false)
+            ->orderBy('id')
             ->limit($limit)
-            ->get()
+            ->get(['id', 'admin_user_id'])
             ->groupBy('admin_user_id');
 
         if ($totals->isEmpty()) {
@@ -35,33 +36,57 @@ class ReconcilePlatformFeesCommand extends Command
         }
 
         foreach ($totals as $adminId => $entries) {
-            $sum = '0';
-            $ids = [];
-            foreach ($entries as $e) {
-                $sum = MoneyService::add($sum, (string) $e->amount);
-                $ids[] = $e->id;
-            }
+            $ids = $entries->pluck('id')->all();
 
-            DB::transaction(function () use ($adminId, $sum, $ids) {
-                /** @var EMoney $wallet */
+            $result = DB::transaction(function () use ($adminId, $ids) {
+                // The initial scan is only a candidate list. Another worker may
+                // have reconciled some or all of it while we waited for this lock.
+                /** @var EMoney|null $wallet */
                 $wallet = EMoney::where('user_id', $adminId)->lockForUpdate()->first();
+
+                $pending = PlatformFeeEntry::where('admin_user_id', $adminId)
+                    ->whereIn('id', $ids)
+                    ->where('reconciled', false)
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->get();
+
+                if ($pending->isEmpty()) {
+                    return ['sum' => '0', 'count' => 0];
+                }
+
                 if (!$wallet) {
                     $wallet = EMoney::create([
                         'user_id' => $adminId, 'current_balance' => '0.0000',
                         'charge_earned' => '0.0000', 'pending_balance' => '0.0000',
                         'held_balance' => '0.0000', 'zone_code' => 'SOUTH', 'version' => 0,
                     ]);
-                    $wallet = EMoney::where('user_id', $adminId)->lockForUpdate()->first();
                 }
+
+                $sum = '0';
+                foreach ($pending as $entry) {
+                    $sum = MoneyService::add($sum, (string) $entry->amount);
+                }
+
                 $wallet->charge_earned = MoneyService::add((string) $wallet->charge_earned, $sum);
                 $wallet->version = $wallet->version + 1;
                 $wallet->save();
 
-                PlatformFeeEntry::whereIn('id', $ids)
+                $updated = PlatformFeeEntry::where('admin_user_id', $adminId)
+                    ->whereIn('id', $pending->pluck('id')->all())
+                    ->where('reconciled', false)
                     ->update(['reconciled' => true, 'reconciled_at' => now()]);
-            });
 
-            $this->info("أدمن {$adminId}: سُوّي " . MoneyService::display($sum) . " (" . count($ids) . " قيد).");
+                if ($updated !== $pending->count()) {
+                    throw new \RuntimeException('Platform fee reconciliation changed unexpectedly');
+                }
+
+                return ['sum' => $sum, 'count' => $updated];
+            }, 3);
+
+            if ($result['count'] > 0) {
+                $this->info("أدمن {$adminId}: سُوّي " . MoneyService::display($result['sum']) . " (" . $result['count'] . " قيد).");
+            }
         }
 
         return self::SUCCESS;
