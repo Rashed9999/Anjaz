@@ -827,6 +827,11 @@ Route::prefix('fees')->name('fees.')->group(function () {
         Route::get('/drill', [App\Http\Controllers\Admin\FeeSchemeController::class, 'webDrill'])->name('drill');
     });
 
+    Route::middleware(['platform:platform.fees.view', 'platform:platform.money.view', 'platform:platform.treasury.issue', 'throttle:6,1'])->group(function () {
+        Route::post('/profit/distribution', [App\Http\Controllers\Admin\FeeSchemeController::class, 'requestProfitDistribution'])->name('profit.distribution');
+        Route::post('/profit/payment-record', [App\Http\Controllers\Admin\FeeSchemeController::class, 'recordProfitPayment'])->name('profit.payment-record');
+    });
+
     // الكتابة: إنشاء/محاكاة/تعطيل الرسوم فقط.
     Route::middleware('platform:platform.fees.update')->group(function () {
         Route::get('/create', [App\Http\Controllers\Admin\FeeSchemeController::class, 'webCreate'])->name('create');
