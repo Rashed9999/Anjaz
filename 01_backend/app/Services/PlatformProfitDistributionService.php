@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\CentralLogics\Helpers;
 use App\Models\ApprovalRequest;
+use App\Models\EMoney;
 use App\Models\Ledger\LedgerAccount;
 use App\Models\Ledger\LedgerJournalEntry;
 use App\Models\User;
@@ -168,7 +169,16 @@ class PlatformProfitDistributionService
             || ($request->expires_at && $request->expires_at->isPast())) {
             throw new DomainException('PROFIT_APPROVAL_REQUIRED');
         }
-        $payload = $request->payload ?? [];
+        // Use only the persisted, locked approval, never caller-supplied model attributes.
+        $persisted = ApprovalRequest::whereKey($request->id)->lockForUpdate()->firstOrFail();
+        if ($persisted->status !== 'pending' || $persisted->action_type !== $request->action_type
+            || (int) $persisted->maker_admin_id !== (int) $request->maker_admin_id
+            || (int) $persisted->subject_user_id !== (int) $request->subject_user_id
+            || $persisted->payload !== $request->payload
+            || ($persisted->expires_at && $persisted->expires_at->isPast())) {
+            throw new DomainException('PROFIT_APPROVAL_REQUIRED');
+        }
+        $payload = $persisted->payload ?? [];
         $amount = MoneyService::normalize((string) ($payload['amount'] ?? '0'));
         if (!MoneyService::isPositive($amount) || ($payload['currency'] ?? null) !== 'YER'
             || ($payload['beneficiary'] ?? null) !== $this->beneficiary()) {
@@ -177,6 +187,8 @@ class PlatformProfitDistributionService
 
         // Create control accounts, then lock the base-currency ledger in a
         // consistent order. No customer or agent wallet is credited/debited.
+        // Serialize distribution with the fee reconciliation wallet update.
+        EMoney::where('user_id', (int) Helpers::get_admin_id())->lockForUpdate()->firstOrFail();
         $this->ledger->getOrCreateSystemAccount(self::EQUITY, 'equity', 'توزيعات أرباح المنصة', 'credit');
         $this->ledger->getOrCreateSystemAccount(self::PAYABLE, 'liability', 'أرباح معتمدة مستحقة للمالك', 'credit');
         $accounts = LedgerAccount::where('currency', 'YER')->orderBy('id')->lockForUpdate()->get();
@@ -238,7 +250,16 @@ class PlatformProfitDistributionService
                 'beneficiary' => $payload['beneficiary'], 'reference' => $payload['reference'] ?? $payload['proof'] ?? null],
         );
 
-        $request->payload = $payload + ['ledger_entry_ulid' => $entry->entry_ulid];
+        app(AuditService::class)->recordCritical([
+            'actor_type' => 'admin', 'actor_user_id' => $checker->id,
+            'subject_type' => 'approval_request', 'subject_id' => (string) $request->id,
+            'action' => 'APPROVAL_GRANTED', 'decision_code' => strtoupper($request->action_type),
+            'reason' => (string) $request->reason, 'severity' => 'critical',
+            'context' => ['ledger_entry_ulid' => $entry->entry_ulid, 'amount' => $amount,
+                'currency' => 'YER', 'maker_admin_id' => $maker->id],
+        ]);
+
+        $request->payload = array_merge($payload, ['ledger_entry_ulid' => $entry->entry_ulid]);
         $request->save();
     }
 }
