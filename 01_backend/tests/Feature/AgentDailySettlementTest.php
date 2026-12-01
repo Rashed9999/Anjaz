@@ -179,6 +179,199 @@ class AgentDailySettlementTest extends TestCase
         $this->assertNotNull($row->fresh()->linked_settlement_ulid);
     }
 
+
+    /**
+     * AMIAL-PROD-E2E-001: exercise the live web counter and customer API
+     * together. Only provisioning and daily close use services directly.
+     * No external network calls, production records or real cash.
+     */
+    public function test_phase_one_http_money_journey_survives_replays_and_reconciles_each_journal(): void
+    {
+        \Illuminate\Support\Facades\Queue::fake();
+        \Illuminate\Support\Facades\Http::preventStrayRequests();
+        config(['amial.operational_governorates' => ['YE-AD']]);
+
+        foreach ([
+            ['AGENT_DEPOSIT', 'fixed', '0', '0'],
+            ['SEND_MONEY', 'percent', '2', '0'],
+            ['CASH_OUT', 'percent', '1', '60'],
+        ] as [$code, $type, $rate, $commission]) {
+            \App\Models\FeeScheme::create([
+                'code' => $code, 'zone_code' => 'SOUTH', 'applies_to' => 'customer',
+                'fee_type' => $type, 'percent_rate' => $rate, 'fixed_amount' => '0',
+                'agent_commission_percent' => $commission, 'agent_commission_fixed' => '0',
+                'bearer' => 'sender', 'version' => 1, 'is_active' => true,
+                'effective_from' => now()->subHour(),
+            ]);
+        }
+
+        $users = [];
+        foreach (['+967772801201', '+967772801202'] as $phone) {
+            $user = User::factory()->create([
+                'phone' => $phone, 'kyc_tier' => 2, 'transaction_pin' => Hash::make('739582'),
+                'transaction_pin_set_at' => now(), 'sanction_status' => 'clear', 'sanction_checked' => true,
+            ]);
+            EMoney::create(['user_id' => $user->id, 'current_balance' => '0',
+                'held_balance' => '0', 'pending_balance' => '0', 'charge_earned' => '0', 'zone_code' => 'SOUTH']);
+            $users[] = $user;
+        }
+        [$sender, $recipient] = $users;
+        $branchUser = $this->branch->account;
+        $balance = static fn (User $user): string => bcadd((string) EMoney::where('user_id', $user->id)->value('current_balance'), '0', 4);
+        $held = static fn (User $user): string => bcadd((string) EMoney::where('user_id', $user->id)->value('held_balance'), '0', 4);
+        $ledger = static function (User $user): string {
+            $id = \App\Models\Ledger\LedgerAccount::where('account_code', 'USER_WALLET_'.$user->id)->value('id');
+            if ($id === null) return '0.0000';
+            $lines = \App\Models\Ledger\LedgerEntryLine::where('account_id', $id);
+            return bcsub((string) (clone $lines)->where('direction', 'credit')->sum('amount'),
+                (string) (clone $lines)->where('direction', 'debit')->sum('amount'), 4);
+        };
+        $assertMatched = function (User ...$owners) use ($balance, $ledger): void {
+            foreach ($owners as $owner) {
+                $this->assertSame($balance($owner), $ledger($owner), "wallet/ledger mismatch: {$owner->id}");
+            }
+        };
+        $snapshot = static function () use ($sender, $recipient, $branchUser, $balance, $held): array {
+            return [
+                $balance($sender), $held($sender), $balance($recipient), $held($recipient), $balance($branchUser),
+                \App\Models\Ledger\LedgerJournalEntry::count(), \App\Models\Ledger\LedgerEntryLine::count(),
+                \App\Models\Transaction::count(), \App\Models\Receipt::count(),
+            ];
+        };
+
+        $shifts = app(AgentShiftService::class);
+        $shift = $shifts->open($this->teller, '500000');
+        $this->post(route('agent.login.submit'), [
+            'username' => $this->teller->username, 'password' => 'teller12',
+        ])->assertRedirect(route('agent.dashboard'));
+        $this->getJson(route('agent.counter.state'))->assertOk();
+
+        $depositBody = ['customer_id' => $sender->id, 'amount' => '10000'];
+        $depositHeaders = ['Idempotency-Key' => 'prod-e2e-deposit-001'];
+        $deposit = $this->postJson(route('agent.counter.deposit'), $depositBody, $depositHeaders)->assertOk();
+        $this->assertSame('10000.0000', $balance($sender));
+        $this->assertSame('4990000.0000', $balance($branchUser));
+        $this->assertNotEmpty($deposit->json('result.receipt_number'));
+        $afterDeposit = $snapshot();
+        $this->postJson(route('agent.counter.deposit'), $depositBody, $depositHeaders)
+            ->assertOk()->assertHeader('X-Idempotent-Replay', '1')
+            ->assertJsonPath('result.reference', $deposit->json('result.reference'));
+        $this->postJson(route('agent.counter.deposit'), array_replace($depositBody, ['amount' => '11000']), $depositHeaders)
+            ->assertStatus(409);
+        $this->assertSame($afterDeposit, $snapshot(), 'deposit replay/conflict changed financial records');
+        $assertMatched($sender, $recipient, $branchUser);
+
+        \Laravel\Passport\Passport::actingAs($sender->fresh(), [], 'api');
+        $quote = $this->postJson('/api/v1/amial/transfer/verify-recipient', [
+            'phone' => '772801202', 'amount' => '3000',
+        ])->assertOk();
+        $this->assertSame($recipient->id, $quote->json('meta.recipient_id'));
+        $this->assertSame('60.0000', $quote->json('meta.fee_quote.fee'));
+        $body = ['recipient_id' => $recipient->id, 'amount' => '3000',
+            'verification_token' => $quote->json('meta.verification_token'), 'pin' => '739582', 'fee' => '0'];
+        $headers = ['Idempotency-Key' => 'prod-e2e-transfer-001'];
+        $transfer = $this->postJson('/api/v1/amial/transfer/initiate', $body, $headers)->assertOk();
+        $ulid = (string) $transfer->json('meta.transfer_ulid');
+        $this->assertNotEmpty($ulid);
+        $this->assertSame('3060.0000', $transfer->json('meta.total_debited'));
+        $this->assertSame('6940.0000', $balance($sender));
+        $this->assertSame('0.0000', $balance($recipient));
+        $afterHold = $snapshot();
+        $this->postJson('/api/v1/amial/transfer/initiate', $body, $headers)
+            ->assertOk()->assertHeader('X-Idempotent-Replay', '1')
+            ->assertJsonPath('meta.transfer_ulid', $ulid);
+        $this->assertSame($afterHold, $snapshot(), 'transfer retry duplicated the hold');
+        $this->travel((int) $transfer->json('meta.seconds_remaining') + 2)->seconds();
+        $this->getJson("/api/v1/amial/transfer/{$ulid}/status")->assertOk()->assertJsonPath('meta.status', 'completed');
+        $this->assertSame('3000.0000', $balance($recipient));
+        $afterRelease = $snapshot();
+        $this->getJson("/api/v1/amial/transfer/{$ulid}/status")->assertOk()->assertJsonPath('meta.status', 'completed');
+        $this->assertSame($afterRelease, $snapshot(), 'transfer release ran twice');
+        $assertMatched($sender, $recipient, $branchUser);
+
+        \Laravel\Passport\Passport::actingAs($recipient->fresh(), [], 'api');
+        $withdrawBody = ['amount' => '2000', 'pin' => '739582'];
+        $withdrawHeaders = ['Idempotency-Key' => 'prod-e2e-withdraw-request-001'];
+        $withdraw = $this->postJson('/api/v1/amial/withdraw/request', $withdrawBody, $withdrawHeaders)
+            ->assertOk()->assertJsonPath('code', 'WITHDRAW_PENDING');
+        $requestId = (int) $withdraw->json('meta.request_id');
+        $opCode = (string) $withdraw->json('meta.op_code');
+        $this->assertNotEmpty($opCode);
+        $request = \App\Models\WithdrawalRequest::findOrFail($requestId);
+        $this->assertSame('20.0000', bcadd((string) $request->fee, '0', 4));
+        $this->assertSame('12.0000', bcadd((string) $request->agent_commission, '0', 4));
+        $this->assertSame('8.0000', bcadd((string) $request->platform_profit, '0', 4));
+        $this->assertSame('980.0000', $balance($recipient));
+        $this->assertSame('2020.0000', $held($recipient));
+        $afterRequest = $snapshot();
+        $this->postJson('/api/v1/amial/withdraw/request', $withdrawBody, $withdrawHeaders)
+            ->assertOk()->assertHeader('X-Idempotent-Replay', '1')->assertJsonPath('meta.op_code', $opCode);
+        $this->assertSame($afterRequest, $snapshot(), 'withdraw request retry duplicated the hold');
+
+        $this->actingAs($this->teller, 'agent_staff');
+        $cashOutBody = ['op_code' => $opCode];
+        $cashOutHeaders = ['Idempotency-Key' => 'prod-e2e-cashout-001'];
+        $cashOut = $this->postJson(route('agent.counter.withdrawal.execute'), $cashOutBody, $cashOutHeaders)->assertOk();
+        $this->assertNotEmpty($cashOut->json('result.receipt_number'));
+        $this->assertSame('completed', $request->fresh()->status);
+        $this->assertSame('980.0000', $balance($recipient));
+        $this->assertSame('0.0000', $held($recipient));
+        $this->assertSame('4992012.0000', $balance($branchUser));
+        $afterCashOut = $snapshot();
+        $this->postJson(route('agent.counter.withdrawal.execute'), $cashOutBody, $cashOutHeaders)
+            ->assertOk()->assertHeader('X-Idempotent-Replay', '1')
+            ->assertJsonPath('result.receipt_number', $cashOut->json('result.receipt_number'));
+        $duplicate = $this->postJson(route('agent.counter.withdrawal.execute'), $cashOutBody,
+            ['Idempotency-Key' => 'prod-e2e-cashout-different-key']);
+        $this->assertGreaterThanOrEqual(400, $duplicate->status());
+        $this->assertLessThan(500, $duplicate->status());
+        $this->assertSame($afterCashOut, $snapshot(), 'cash-out replay paid twice');
+        $assertMatched($sender, $recipient, $branchUser);
+
+        $fresh = $shift->fresh();
+        $this->assertSame(1, $fresh->deposits_count);
+        $this->assertSame(1, $fresh->withdrawals_count);
+        $this->assertSame('508000.0000', $fresh->expectedCash());
+        $this->assertSame('508000.0000', $fresh->cash_on_hand);
+        $closed = $shifts->close($this->teller, $fresh, '508000');
+        $this->assertSame('0.0000', $closed->variance);
+
+        $settlements = app(AgentDailySettlementService::class);
+        $row = $settlements->submit($this->company, $this->hq, now()->toDateString(), $this->inWindow());
+        $this->assertSame('8000.0000', bcadd((string) $row->conversion_amount, '0', 4));
+        $before = $balance($this->company);
+        $settlements->accept($row, $this->admin, 'اختبار نقد معدود');
+        $this->assertSame(AgentDailySettlement::STATUS_ACCEPTED, $row->fresh()->status);
+        $this->assertSame('8000.0000', bcsub($balance($this->company), $before, 4));
+        $after = $snapshot();
+        $companyAfter = $balance($this->company);
+        try {
+            $settlements->accept($row->fresh(), $this->admin, 'إعادة الطلب');
+            $this->fail('Duplicate settlement approval succeeded');
+        } catch (\DomainException $error) {
+            $this->assertStringContainsString('ليست بانتظار القرار', $error->getMessage());
+        }
+        $this->assertSame($companyAfter, $balance($this->company));
+        $this->assertSame($after, $snapshot());
+        $assertMatched($sender, $recipient, $branchUser, $this->company);
+
+        // Every entry (including reversals) must independently balance. A global
+        // debit/credit sum can hide two oppositely wrong entries.
+        $entries = \App\Models\Ledger\LedgerJournalEntry::with('lines')->get();
+        $this->assertGreaterThan(4, $entries->count(), 'financial journey produced no meaningful ledger');
+        foreach ($entries as $entry) {
+            $this->assertGreaterThanOrEqual(2, $entry->lines->count(), "empty journal {$entry->id}");
+            $debit = '0.0000'; $credit = '0.0000';
+            foreach ($entry->lines as $line) {
+                $this->assertContains($line->direction, ['debit', 'credit']);
+                $this->assertGreaterThan(0, bccomp((string) $line->amount, '0', 4));
+                if ($line->direction === 'debit') $debit = bcadd($debit, (string) $line->amount, 4);
+                else $credit = bcadd($credit, (string) $line->amount, 4);
+            }
+            $this->assertSame($debit, $credit, "unbalanced journal {$entry->id}");
+        }
+    }
+
     private function inWindow(): Carbon
     {
         return now()->startOfDay()->addHours(22)->addMinutes(30);
