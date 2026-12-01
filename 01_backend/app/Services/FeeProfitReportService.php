@@ -8,6 +8,8 @@ use App\Models\PlatformFeeEntry;
 use App\Models\Transaction;
 use App\Support\Fees\FeeOperationRegistry;
 use Carbon\CarbonInterface;
+use App\Support\Money\Currencies;
+use Illuminate\Support\Facades\DB;
 
 /**
  * AMIAL-FEE-TRUTH-011 — **تقريرُ الأرباح: رقمٌ يُفسَّر أو يُقال إنّه لا يُفسَّر.**
@@ -68,20 +70,21 @@ class FeeProfitReportService
         //
         // صفٌّ واحدٌ فقط في كلّ عمليّةٍ يحمل `charge` (‏صفُّ الدافع)، وبقيّةُ
         // الصفوف تكتب `'0'` صراحةً — فلا ازدواجَ في الجمع.
-        $grossRow = Transaction::query()
-            ->where('charge', '>', 0)
+        // One statement gives the three independent totals a shared database
+        // snapshot; otherwise a concurrent transfer can create a false gap.
+        $totals = Transaction::query()
+            ->where('currency', Currencies::BASE)
             ->whereBetween('created_at', $range)
-            ->selectRaw('COALESCE(SUM(charge),0) AS s, COUNT(*) AS c')
+            ->selectRaw('COALESCE(SUM(CASE WHEN charge > 0 THEN charge ELSE 0 END), 0) AS gross')
+            ->selectRaw('COUNT(CASE WHEN charge > 0 THEN 1 END) AS transaction_count')
+            ->selectRaw('COALESCE(SUM(CASE WHEN transaction_type = ? THEN credit ELSE 0 END), 0) AS net', [ADMIN_CHARGE])
+            ->selectRaw('COALESCE(SUM(CASE WHEN transaction_type = ? THEN credit ELSE 0 END), 0) AS commission', [AGENT_COMMISSION])
             ->first();
 
-        $gross = MoneyService::normalize((string) ($grossRow->s ?? '0'));
-        $count = (int) ($grossRow->c ?? 0);
-
-        // ── ② ما دخل جيبَ المنصّة ─────────────────────────────────────
-        $net = $this->sumCredit(ADMIN_CHARGE, $range);
-
-        // ── ③ ما خرج للوكلاء — **يُقاس ولا يُطرح** ────────────────────
-        $commission = $this->sumCredit(AGENT_COMMISSION, $range);
+        $gross = MoneyService::normalize((string) ($totals->gross ?? '0'));
+        $count = (int) ($totals->transaction_count ?? 0);
+        $net = MoneyService::normalize((string) ($totals->net ?? '0'));
+        $commission = MoneyService::normalize((string) ($totals->commission ?? '0'));
 
         // ── ④ والمعادلةُ تُختبر لا تُفترض ──────────────────────────────
         $unexplained = MoneyService::sub(MoneyService::sub($gross, $net), $commission);
@@ -111,6 +114,7 @@ class FeeProfitReportService
     private function sumCredit(string $type, array $range): string
     {
         $v = Transaction::query()
+            ->where('currency', Currencies::BASE)
             ->where('transaction_type', $type)
             ->whereBetween('created_at', $range)
             ->selectRaw('COALESCE(SUM(credit),0) AS s')
@@ -130,6 +134,7 @@ class FeeProfitReportService
     private function byType(array $range): array
     {
         $rows = Transaction::query()
+            ->where('currency', Currencies::BASE)
             ->where('charge', '>', 0)
             ->whereBetween('created_at', $range)
             ->selectRaw('transaction_type, COALESCE(SUM(charge),0) AS gross, COUNT(*) AS cnt')
@@ -162,6 +167,7 @@ class FeeProfitReportService
     private function daily(CarbonInterface $from, CarbonInterface $to): array
     {
         $rows = Transaction::query()
+            ->where('currency', Currencies::BASE)
             ->where('transaction_type', ADMIN_CHARGE)
             ->whereBetween('created_at', [$from, $to])
             ->selectRaw('DATE(created_at) AS d, COALESCE(SUM(credit),0) AS s')
@@ -202,14 +208,20 @@ class FeeProfitReportService
         // حيّاً بعد أن يتغيّر في القاعدة، فيُعرض ربحٌ قديمٌ على أنّه الحاليّ.
         $adminId = Helpers::get_admin_id();
 
-        $reconciled = MoneyService::normalize(
-            (string) (EMoney::where('user_id', $adminId)->value('charge_earned') ?? '0'));
+        // The two components must come from the same statement snapshot.
+        // Reconciliation moves an amount between them atomically.
+        $snapshot = DB::query()
+            ->selectSub(EMoney::query()
+                ->where('user_id', $adminId)
+                ->select('charge_earned')->limit(1), 'reconciled')
+            ->selectSub(PlatformFeeEntry::query()
+                ->where('admin_user_id', $adminId)
+                ->where('reconciled', false)
+                ->selectRaw('COALESCE(SUM(amount), 0)'), 'pending')
+            ->first();
 
-        $pending = MoneyService::normalize((string) (PlatformFeeEntry::query()
-            ->where('admin_user_id', $adminId)
-            ->where('reconciled', false)
-            ->selectRaw('COALESCE(SUM(amount),0) AS s')
-            ->value('s') ?? '0'));
+        $reconciled = MoneyService::normalize((string) ($snapshot->reconciled ?? '0'));
+        $pending = MoneyService::normalize((string) ($snapshot->pending ?? '0'));
 
         return [
             'reconciled' => $reconciled,
@@ -233,6 +245,7 @@ class FeeProfitReportService
         int $perPage = 30,
     ) {
         $q = Transaction::query()
+            ->where('currency', Currencies::BASE)
             ->where('charge', '>', 0)
             ->whereBetween('created_at', [$from, $to])
             ->orderByDesc('id');
