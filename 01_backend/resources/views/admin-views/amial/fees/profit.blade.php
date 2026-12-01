@@ -113,6 +113,40 @@
         </div>
     @endif
 
+    @if(!empty($distribution) && !empty($canRequestDistribution))
+        <div class="card mb-3"><div class="card-body">
+            <h5>آخر طلبات توزيع الأرباح وإثبات الصرف</h5>
+            @if(session('profit_decision'))
+                <p class="text-success">{{ session('profit_decision') }}</p>
+            @endif
+            @forelse($distributionRequests as $item)
+                <div class="border rounded p-3 mb-2">
+                    <strong>{{ $item->request_number }} · ID {{ $item->id }}</strong>
+                    <p>{{ $item->action_type === 'profit_distribution' ? 'تخصيص أرباح' : 'إثبات صرف خارجي' }} · {{ $item->status }} · {{ $item->payload['amount'] ?? '—' }} ر.ي</p>
+                    <p>المستفيد المعتمد: {{ $item->payload['beneficiary'] ?? '—' }} · المقدّم: {{ $item->maker_admin_id }} · المعتمد: {{ $item->checker_admin_id ?? '—' }}</p>
+                    <p>المرجع: {{ $item->payload['reference'] ?? $item->payload['proof'] ?? '—' }} · {{ $item->reason }}</p>
+                    @if(isset($item->payload['preview']))
+                        <p>معاينة: مدين {{ $item->payload['preview']['debit'] ?? '—' }} · دائن {{ $item->payload['preview']['credit'] ?? '—' }}</p>
+                    @endif
+                    @if(isset($item->payload['ledger_entry_ulid']))
+                        <p>القيد: {{ $item->payload['ledger_entry_ulid'] }}</p>
+                    @endif
+                    @if(!empty($canDecideDistribution) && $item->status === 'pending' && (int) $item->maker_admin_id !== (int) auth('user')->id())
+                        <form method="POST" action="{{ route('admin.amial.fees.profit.distribution.decide', $item->id) }}">
+                            @csrf
+                            <label>ملاحظة التحقق المستقل</label>
+                            <input class="form-control mb-2" name="note" minlength="5" maxlength="500" required>
+                            <button class="btn btn-primary" name="decision" value="approve" @disabled(!$distribution['enabled'])>اعتماد القيد</button>
+                            <button class="btn btn-outline-danger" name="decision" value="reject">رفض</button>
+                        </form>
+                    @endif
+                </div>
+            @empty
+                <p>لا توجد طلبات.</p>
+            @endforelse
+        </div></div>
+    @endif
+
     {{-- ══ المؤشِّرات ══ --}}
     <div class="fee-kpis">
         <div class="fee-kpi">
