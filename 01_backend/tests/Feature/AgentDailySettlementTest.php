@@ -372,6 +372,97 @@ class AgentDailySettlementTest extends TestCase
         }
     }
 
+    /**
+     * AMIAL-FEE-REVENUE-E2E-001: paid counter deposit must agree across
+     * actual receipt, wallet, journal, fee register and owner report.
+     * No mock of the fee engine; no real money or external provider.
+     */
+    public function test_paid_counter_deposit_recognizes_platform_revenue_in_all_financial_views(): void
+    {
+        \Illuminate\Support\Facades\Queue::fake();
+        \Illuminate\Support\Facades\Http::preventStrayRequests();
+        \App\Models\FeeScheme::create([
+            'code' => 'AGENT_DEPOSIT', 'zone_code' => 'SOUTH', 'applies_to' => 'agent',
+            'fee_type' => 'percent', 'percent_rate' => '1', 'fixed_amount' => '0',
+            'agent_commission_percent' => '60', 'agent_commission_fixed' => '0',
+            'bearer' => 'receiver', 'version' => 1, 'is_active' => true,
+            'effective_from' => now()->subHour(),
+        ]);
+        $customer = $this->customer('967772801401');
+        $shift = app(AgentShiftService::class)->open($this->teller, '500000');
+        $this->actingAs($this->teller, 'agent_staff');
+        $body = ['customer_id' => $customer->id, 'amount' => '10000'];
+        $headers = ['Idempotency-Key' => 'prod-fee-deposit-revenue'];
+        $response = $this->postJson(route('agent.counter.deposit'), $body, $headers)->assertOk();
+        $this->assertSame('100.0000', $response->json('result.fee'));
+        $this->assertSame('60.0000', $response->json('result.commission'));
+        $this->assertSame('9900.0000', $response->json('result.net'));
+        $this->assertSame('509900.0000', (string) EMoney::where('user_id', $customer->id)->value('current_balance'));
+        $this->assertSame('4990060.0000', (string) EMoney::where('user_id', $this->branch->branch_user_id)->value('current_balance'));
+        $this->assertSame('510000.0000', $shift->fresh()->expectedCash());
+        $this->postJson(route('agent.counter.deposit'), $body, $headers)->assertOk()
+            ->assertHeader('X-Idempotent-Replay', '1');
+        $this->assertSame(1, \App\Models\Ledger\LedgerJournalEntry::where('source_type', 'agent_deposit_fee')->count());
+        $this->assertPlatformRevenueTruth('100.0000', '60.0000', '40.0000');
+    }
+
+    public function test_customer_code_cash_out_recognizes_platform_revenue_and_embedded_commission(): void
+    {
+        \Illuminate\Support\Facades\Queue::fake();
+        \Illuminate\Support\Facades\Http::preventStrayRequests();
+        \App\Models\FeeScheme::create([
+            'code' => 'CASH_OUT', 'zone_code' => 'SOUTH', 'applies_to' => 'customer',
+            'fee_type' => 'percent', 'percent_rate' => '1', 'fixed_amount' => '0',
+            'agent_commission_percent' => '60', 'agent_commission_fixed' => '0',
+            'bearer' => 'sender', 'version' => 1, 'is_active' => true,
+            'effective_from' => now()->subHour(),
+        ]);
+        $customer = $this->customer('967772801402');
+        $shift = app(AgentShiftService::class)->open($this->teller, '500000');
+        // Cancellation must not recognize revenue.
+        $service = app(\App\Services\CustomerWithdrawService::class);
+        $cancelled = $service->request($customer, '2000');
+        $service->cancel($customer, $cancelled->id);
+        $this->assertSame('500000.0000', (string) EMoney::where('user_id', $customer->id)->value('current_balance'));
+        $this->assertSame(0, \App\Models\PlatformFeeEntry::count());
+        $req = $service->request($customer, '2000');
+        $this->assertSame('20.0000', bcadd((string) $req->fee, '0', 4));
+        $this->assertSame('12.0000', bcadd((string) $req->agent_commission, '0', 4));
+        $this->assertSame('8.0000', bcadd((string) $req->platform_profit, '0', 4));
+        $this->actingAs($this->teller, 'agent_staff');
+        $body = ['op_code' => $req->op_code];
+        $headers = ['Idempotency-Key' => 'prod-fee-cashout-revenue'];
+        $this->postJson(route('agent.counter.withdrawal.execute'), $body, $headers)->assertOk();
+        $this->postJson(route('agent.counter.withdrawal.execute'), $body, $headers)->assertOk()
+            ->assertHeader('X-Idempotent-Replay', '1');
+        $this->assertSame('497980.0000', (string) EMoney::where('user_id', $customer->id)->value('current_balance'));
+        $this->assertSame('5002012.0000', (string) EMoney::where('user_id', $this->branch->branch_user_id)->value('current_balance'));
+        $this->assertSame('498000.0000', $shift->fresh()->expectedCash());
+        $this->assertSame(1, \App\Models\Ledger\LedgerJournalEntry::where('source_type', 'cash_out_executed')->count());
+        $this->assertPlatformRevenueTruth('20.0000', '12.0000', '8.0000');
+    }
+
+    private function assertPlatformRevenueTruth(string $gross, string $commission, string $revenue): void
+    {
+        $account = \App\Models\Ledger\LedgerAccount::where('account_code', 'PLATFORM_FEE')->firstOrFail();
+        $lines = \App\Models\Ledger\LedgerEntryLine::where('account_id', $account->id);
+        $ledger = bcsub((string) (clone $lines)->where('direction', 'credit')->sum('amount'),
+            (string) (clone $lines)->where('direction', 'debit')->sum('amount'), 4);
+        $report = app(\App\Services\FeeProfitReportService::class)->forPeriod(now()->startOfDay(), now()->endOfDay());
+        $entries = bcadd((string) \App\Models\PlatformFeeEntry::sum('amount'), '0', 4);
+        $this->assertSame([
+            'ledger' => $revenue, 'fee_register' => $revenue,
+            'report_gross' => $gross, 'report_net' => $revenue,
+            'report_commission' => $commission, 'report_unexplained' => '0.0000',
+            'balanced' => true,
+        ], [
+            'ledger' => $ledger, 'fee_register' => $entries,
+            'report_gross' => $report['gross'], 'report_net' => $report['net'],
+            'report_commission' => $report['agent_commission'], 'report_unexplained' => $report['unexplained'],
+            'balanced' => $report['balanced'],
+        ], 'The revenue ledger, collection register and owner report must agree independently');
+    }
+
     private function inWindow(): Carbon
     {
         return now()->startOfDay()->addHours(22)->addMinutes(30);

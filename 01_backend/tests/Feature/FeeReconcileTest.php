@@ -90,4 +90,36 @@ class FeeReconcileTest extends TestCase
         Artisan::call('amial:reconcile-fees');
         $this->assertSame(MoneyService::normalize('30'), (string)EMoney::where('user_id', $admin->id)->first()->charge_earned);
     }
+
+    public function test_overlapping_batch_selection_cannot_credit_the_same_fees_twice(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $this->wallet($admin->id);
+        $entry = PlatformFeeEntry::create([
+            'admin_user_id' => $admin->id, 'amount' => '30.0000',
+            'zone_code' => 'SOUTH', 'reconciled' => false,
+        ]);
+
+        // Deterministic interleaving: the worker has already fetched its
+        // candidate batch. Before it locks the wallet, simulate another
+        // worker completing that batch. This is not a throughput test.
+        $interleaved = false;
+        \Illuminate\Support\Facades\DB::listen(function ($event) use (&$interleaved, $admin, $entry) {
+            $sql = strtolower($event->sql);
+            if ($interleaved || !str_starts_with(ltrim($sql), 'select')
+                || !str_contains($sql, 'platform_fee_entries')
+                || str_contains($sql, 'for update')) {
+                return;
+            }
+            $interleaved = true;
+            EMoney::where('user_id', $admin->id)->update(['charge_earned' => '30.0000']);
+            PlatformFeeEntry::whereKey($entry->id)->update(['reconciled' => true, 'reconciled_at' => now()]);
+        });
+
+        $this->artisan('amial:reconcile-fees')->assertSuccessful();
+        $this->assertTrue($interleaved, 'The overlapping selection was not exercised');
+        $this->assertSame('30.0000', (string) EMoney::where('user_id', $admin->id)->value('charge_earned'));
+        $this->assertTrue($entry->fresh()->reconciled);
+    }
+
 }

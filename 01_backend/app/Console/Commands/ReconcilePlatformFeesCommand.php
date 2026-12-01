@@ -35,14 +35,12 @@ class ReconcilePlatformFeesCommand extends Command
         }
 
         foreach ($totals as $adminId => $entries) {
-            $sum = '0';
-            $ids = [];
-            foreach ($entries as $e) {
-                $sum = MoneyService::add($sum, (string) $e->amount);
-                $ids[] = $e->id;
-            }
+            $ids = $entries->pluck('id')->all();
 
-            DB::transaction(function () use ($adminId, $sum, $ids) {
+            // Candidates are only hints. Two workers can select the same
+            // batch before either owns the wallet lock; re-read pending rows
+            // with a locking current read AFTER taking the wallet lock.
+            $applied = DB::transaction(function () use ($adminId, $ids) {
                 /** @var EMoney $wallet */
                 $wallet = EMoney::where('user_id', $adminId)->lockForUpdate()->first();
                 if (!$wallet) {
@@ -53,15 +51,30 @@ class ReconcilePlatformFeesCommand extends Command
                     ]);
                     $wallet = EMoney::where('user_id', $adminId)->lockForUpdate()->first();
                 }
+                $pending = PlatformFeeEntry::where('admin_user_id', $adminId)
+                    ->whereIn('id', $ids)->where('reconciled', false)
+                    ->orderBy('id')->lockForUpdate()->get();
+                if ($pending->isEmpty()) {
+                    return null;
+                }
+                $sum = '0';
+                foreach ($pending as $entry) {
+                    $sum = MoneyService::add($sum, (string) $entry->amount);
+                }
+
                 $wallet->charge_earned = MoneyService::add((string) $wallet->charge_earned, $sum);
                 $wallet->version = $wallet->version + 1;
                 $wallet->save();
 
-                PlatformFeeEntry::whereIn('id', $ids)
+                PlatformFeeEntry::whereIn('id', $pending->pluck('id')->all())
+                    ->where('reconciled', false)
                     ->update(['reconciled' => true, 'reconciled_at' => now()]);
-            });
+                return ['sum' => $sum, 'count' => $pending->count()];
+            }, 3);
 
-            $this->info("أدمن {$adminId}: سُوّي " . MoneyService::display($sum) . " (" . count($ids) . " قيد).");
+            if ($applied !== null) {
+                $this->info("أدمن {$adminId}: سُوّي " . MoneyService::display($applied['sum']) . " (" . $applied['count'] . " قيد).");
+            }
         }
 
         return self::SUCCESS;
