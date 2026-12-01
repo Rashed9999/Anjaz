@@ -242,6 +242,11 @@ class FeeSchemeController extends Controller
             'report' => $this->profit->forPeriod($from, $to),
             'distribution' => $distribution,
             'canRequestDistribution' => $canRequestDistribution,
+            'canDecideDistribution' => $canRequestDistribution && $operator->hasPlatformPermission('platform.approvals.decide'),
+            'distributionRequests' => $distribution && $canRequestDistribution
+                ? \App\Models\ApprovalRequest::whereIn('action_type', ['profit_distribution', 'profit_distribution_paid'])
+                    ->orderByDesc('id')->limit(30)->get()
+                : collect(),
             'from' => $from,
             'to' => $to,
         ]);
@@ -269,7 +274,26 @@ class FeeSchemeController extends Controller
         } catch (\DomainException $error) {
             return back()->withErrors(['distribution' => $error->getMessage()]);
         }
-        return back()->with('profit_approval', $approval->request_number);
+        return back()->with('profit_approval', $approval->request_number.' (ID '.$approval->id.')');
+    }
+
+    public function decideProfitDistribution(Request $request, int $id)
+    {
+        $data = $request->validate(['decision' => 'required|in:approve,reject', 'note' => 'required|string|min:5|max:500']);
+        $approval = \App\Models\ApprovalRequest::whereKey($id)
+            ->whereIn('action_type', ['profit_distribution', 'profit_distribution_paid'])->firstOrFail();
+        $operator = \Illuminate\Support\Facades\Auth::guard('user')->user();
+        $service = app(\App\Services\ApprovalService::class);
+        try {
+            if ($data['decision'] === 'approve') {
+                $service->approve($operator, $approval->id, $data['note']);
+            } else {
+                $service->reject($operator, $approval->id, $data['note']);
+            }
+        } catch (\DomainException $error) {
+            return back()->withErrors(['distribution' => $error->getMessage()]);
+        }
+        return back()->with('profit_decision', 'تم تسجيل القرار. راجع حالة الطلب والقيد.');
     }
 
     public function recordProfitPayment(Request $request)
