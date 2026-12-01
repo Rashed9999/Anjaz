@@ -71,9 +71,9 @@
         </div>
 
         <div class="fee-kpi is-success">
-            <span class="k-label">ربحُ المنصّة (صافي)</span>
+            <span class="k-label">صافي إيراد الرسوم</span>
             <span class="k-value money">{{ $money($report['net']) }}</span>
-            <span class="k-note">ر.ي — بعد حصص الوكلاء</span>
+            <span class="k-note">ر.ي — بعد حصص الوكلاء وقبل مصروفات التشغيل</span>
         </div>
 
         <div class="fee-kpi">
@@ -91,13 +91,13 @@
         </div>
 
         <div class="fee-kpi">
-            <span class="k-label">ربحُ اليوم</span>
+            <span class="k-label">إيراد رسوم اليوم</span>
             <span class="k-value money">{{ $money($report['today_net']) }}</span>
             <span class="k-note">ر.ي</span>
         </div>
 
         <div class="fee-kpi">
-            <span class="k-label">الربحُ التراكميّ</span>
+            <span class="k-label">إيراد الرسوم التراكمي</span>
             <span class="k-value money">{{ $money($report['lifetime_net']) }}</span>
             <span class="k-note">ر.ي — مسوّى {{ $money($report['reconciled']) }} · معلَّق {{ $money($report['pending']) }}</span>
         </div>
@@ -143,7 +143,7 @@
         <div class="col-lg-7">
             <div class="card h-100">
                 <div class="card-header">
-                    <h5 class="card-header-title mb-0">ربحُ المنصّة يوماً بيوم</h5>
+                    <h5 class="card-header-title mb-0">إيراد رسوم المنصّة يوماً بيوم</h5>
                 </div>
                 <div class="card-body">
                     @if(count($report['daily']) === 0)
@@ -230,8 +230,8 @@
 
     <p class="text-muted small mt-3">
         <i class="tio-info-outined"></i>
-        الأرقامُ محسوبةٌ عشريّاً من الدفتر مباشرةً — لا من عمودٍ مخزَّنٍ ولا بحسابٍ عائم.
-        و«الربحُ التراكميّ» يشمل الرسومَ المحصَّلةَ غيرَ المسوّاة بعد.
+        يعرض هذا التقرير رسوم الريال اليمني فقط. الفترة من سجل المعاملات، والتراكمي من الرصيد المسوّى وقيود الرسوم المعلّقة.
+        صافي إيراد الرسوم ليس صافي الربح بعد المصروفات، وليس رصيداً متاحاً للسحب. تُراجع القوائم المالية والغطاء النقدي قبل أي توزيع.
     </p>
 
 </div>
