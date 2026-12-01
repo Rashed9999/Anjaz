@@ -5,6 +5,7 @@ namespace App\Services;
 use App\CentralLogics\Helpers;
 use App\Models\ApprovalRequest;
 use App\Models\EMoney;
+use App\Models\PlatformFeeEntry;
 use App\Models\Ledger\LedgerAccount;
 use App\Models\Ledger\LedgerJournalEntry;
 use App\Models\User;
@@ -98,6 +99,14 @@ class PlatformProfitDistributionService
         if ($unbalanced) $reasons[] = 'UNBALANCED_JOURNAL';
 
         $fees = app(FeeProfitReportService::class)->lifetimeNet();
+        $register = PlatformFeeEntry::query()->where('admin_user_id', (int) Helpers::get_admin_id())
+            ->selectRaw('COALESCE(SUM(amount),0) AS total')
+            ->selectRaw('COALESCE(SUM(CASE WHEN reconciled = 1 THEN amount ELSE 0 END),0) AS settled')
+            ->first();
+        if (MoneyService::compare((string) $register->total, $fees['total']) !== 0
+            || MoneyService::compare((string) $register->settled, $fees['reconciled']) !== 0) {
+            $reasons[] = 'FEE_REGISTER_MISMATCH';
+        }
         $gap = MoneyService::sub($fees['total'], $fee);
         if (MoneyService::compare($gap, '0') !== 0) $reasons[] = 'FEE_LEDGER_MISMATCH';
         if (MoneyService::compare($trial, '0') !== 0) $reasons[] = 'TRIAL_BALANCE_MISMATCH';
@@ -229,7 +238,7 @@ class PlatformProfitDistributionService
             if ($reference === '' || MoneyService::compare($amount, $position['available']) > 0) {
                 throw new DomainException('PROFIT_INSUFFICIENT_AVAILABLE');
             }
-            $key = 'profit-allocate:'.hash('sha256', $reference);
+            $key = 'profit-allocate:'.hash('sha256', strtoupper($reference));
             if (LedgerJournalEntry::where('idempotency_key', $key)->lockForUpdate()->exists()) {
                 throw new DomainException('PROFIT_DUPLICATE_REFERENCE');
             }
@@ -248,7 +257,7 @@ class PlatformProfitDistributionService
             }
             $allocationEntry = LedgerJournalEntry::where('source_type', self::ALLOCATE)
                 ->where('source_id', (string) $allocationId)->where('status', 'posted')->lockForUpdate()->first();
-            $key = 'profit-paid:'.hash('sha256', $proof);
+            $key = 'profit-paid:'.hash('sha256', strtoupper($proof));
             if (!$allocationEntry || LedgerJournalEntry::where('source_type', self::PAID)
                 ->where('source_id', (string) $allocationId)->lockForUpdate()->exists()
                 || LedgerJournalEntry::where('idempotency_key', $key)->lockForUpdate()->exists()) {
