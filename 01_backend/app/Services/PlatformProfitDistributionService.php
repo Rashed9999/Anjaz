@@ -54,7 +54,7 @@ class PlatformProfitDistributionService
                 && MoneyService::compare($balance, '0') < 0) {
                 $reasons[] = 'NEGATIVE_ASSET_OR_LIABILITY';
             }
-            if (in_array($account->account_code, self::CASH, true) && $account->account_type === 'asset') {
+            if (in_array($account->account_code, self::CASH, true) && $account->account_type === 'asset' && $account->normal_balance === 'debit') {
                 $cash = MoneyService::add($cash, $balance);
             }
             if ($account->account_type === 'liability') {
@@ -70,6 +70,33 @@ class PlatformProfitDistributionService
             if ($account->account_code === self::PAYABLE) $payable = $balance;
         }
 
+        // A balanced ledger alone does not prove wallet coverage if a legacy
+        // path modified an operational wallet without a journal entry.
+        $walletAccounts = $accounts->filter(fn ($a) => str_starts_with($a->account_code, 'USER_WALLET_'))
+            ->keyBy('account_code');
+        $wallets = EMoney::query()->get(['user_id', 'current_balance']);
+        foreach ($wallets as $wallet) {
+            $code = 'USER_WALLET_'.$wallet->user_id;
+            $account = $walletAccounts->get($code);
+            if (MoneyService::compare((string) $wallet->current_balance, (string) ($account?->current_balance ?? '0')) !== 0) {
+                $reasons[] = 'OPERATIONAL_WALLET_MISMATCH';
+            }
+        }
+        $walletIds = $wallets->pluck('user_id')->map(fn ($id) => (int) $id)->flip();
+        foreach ($walletAccounts as $account) {
+            if (!$walletIds->has((int) $account->owner_user_id)
+                && MoneyService::compare((string) $account->current_balance, '0') !== 0) {
+                $reasons[] = 'OPERATIONAL_WALLET_MISMATCH';
+            }
+        }
+        $unbalanced = DB::table('ledger_entry_lines as l')
+            ->join('ledger_journal_entries as j', 'j.id', '=', 'l.journal_entry_id')
+            ->where('j.currency', 'YER')->whereIn('j.status', ['posted', 'reversed'])
+            ->groupBy('j.id')
+            ->havingRaw("SUM(CASE WHEN l.direction = 'debit' THEN l.amount ELSE -l.amount END) <> 0")
+            ->exists();
+        if ($unbalanced) $reasons[] = 'UNBALANCED_JOURNAL';
+
         $fees = app(FeeProfitReportService::class)->lifetimeNet();
         $gap = MoneyService::sub($fees['total'], $fee);
         if (MoneyService::compare($gap, '0') !== 0) $reasons[] = 'FEE_LEDGER_MISMATCH';
@@ -79,8 +106,10 @@ class PlatformProfitDistributionService
             || MoneyService::compare($payable, $distributed) > 0) $reasons[] = 'DISTRIBUTION_LEDGER_MISMATCH';
 
         $buffer = config('amial_profit_distribution.minimum_reserve');
-        $reserve = $buffer === null ? null : MoneyService::normalize((string) $buffer);
+        $reserve = is_scalar($buffer) && preg_match('/^\d{1,16}(\.\d{1,4})?$/', (string) $buffer)
+            ? MoneyService::normalize((string) $buffer) : null;
         if ($reserve === null || MoneyService::compare($reserve, '0') <= 0) $reasons[] = 'RESERVE_NOT_CONFIGURED';
+        if (trim((string) config('amial_profit_distribution.beneficiary_reference', '')) === '') $reasons[] = 'BENEFICIARY_NOT_CONFIGURED';
         $surplus = MoneyService::sub($cash, $liabilities);
         $available = '0.0000';
         if (!$reasons) {
