@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Services\MoneyService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /**
@@ -89,5 +90,53 @@ class FeeReconcileTest extends TestCase
         // تسوية ثانية بلا قيود جديدة لا تضاعف
         Artisan::call('amial:reconcile-fees');
         $this->assertSame(MoneyService::normalize('30'), (string)EMoney::where('user_id', $admin->id)->first()->charge_earned);
+    }
+
+    /** @test */
+    public function stale_candidates_are_not_reconciled_twice(): void
+    {
+        $admin = User::factory()->create(['type' => 0]);
+        $this->wallet($admin->id, '100.0000');
+        $first = PlatformFeeEntry::create([
+            'admin_user_id' => $admin->id, 'amount' => '10.0000',
+            'source_type' => 'send_money', 'zone_code' => 'SOUTH',
+        ]);
+        PlatformFeeEntry::create([
+            'admin_user_id' => $admin->id, 'amount' => '20.0000',
+            'source_type' => 'send_money', 'zone_code' => 'SOUTH',
+        ]);
+
+        // Deterministically simulate another worker committing after the initial
+        // candidate SELECT but before the command acquires its wallet lock.
+        $interleaved = false;
+        DB::listen(function ($query) use ($admin, $first, &$interleaved) {
+            $sql = strtolower($query->sql);
+            if ($interleaved || !str_starts_with(ltrim($sql), 'select')
+                || !str_contains($sql, 'platform_fee_entries')) {
+                return;
+            }
+            $interleaved = true;
+            DB::transaction(function () use ($admin, $first) {
+                EMoney::where('user_id', $admin->id)->update([
+                    'charge_earned' => '10.0000', 'version' => 1,
+                ]);
+                PlatformFeeEntry::whereKey($first->id)->update([
+                    'reconciled' => true, 'reconciled_at' => now()->subMinute(),
+                ]);
+            });
+        });
+
+        $this->assertSame(0, Artisan::call('amial:reconcile-fees'));
+        $this->assertTrue($interleaved);
+        $wallet = EMoney::where('user_id', $admin->id)->firstOrFail();
+        $this->assertSame('30.0000', MoneyService::normalize((string) $wallet->charge_earned));
+        $this->assertSame('100.0000', MoneyService::normalize((string) $wallet->current_balance));
+        $this->assertSame(2, (int) $wallet->version);
+        $this->assertSame(0, PlatformFeeEntry::where('reconciled', false)->count());
+
+        $this->assertSame(0, Artisan::call('amial:reconcile-fees'));
+        $wallet->refresh();
+        $this->assertSame('30.0000', MoneyService::normalize((string) $wallet->charge_earned));
+        $this->assertSame(2, (int) $wallet->version);
     }
 }
