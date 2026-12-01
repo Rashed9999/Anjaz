@@ -62,6 +62,57 @@
         </div>
     </div>
 
+    @if(!empty($distribution))
+        <div class="card mb-3">
+            <div class="card-body">
+                <h5>أهلية توزيع الأرباح — ريال يمني</h5>
+                <p>مطابقة دفتر الرسوم: {{ $money($distribution['fee_ledger']) }} · فرق المطابقة: {{ $money($distribution['fee_gap']) }}</p>
+                <p>صافي نتيجة الدفتر قبل التوزيع: {{ $money($distribution['net_earnings']) }} · توزيعات معتمدة: {{ $money($distribution['distributed']) }} · مستحقة غير مدفوعة: {{ $money($distribution['payable']) }}</p>
+                <p>نقد الخزينة والبنك: {{ $money($distribution['cash']) }} · جميع الالتزامات: {{ $money($distribution['liabilities']) }} · احتياطي إضافي: {{ $distribution['reserve'] === null ? 'غير مضبوط' : $money($distribution['reserve']) }}</p>
+                <p class="font-weight-bold">الحد النظري المتاح للتوزيع: {{ $money($distribution['available']) }}</p>
+                <p class="text-muted">لا يمثل هذا الحد موافقة على الصرف. يعاد التحقق عند الاعتماد، ولا ترسل المنصة أي دفعة خارجية من هذه الشاشة.</p>
+                @if($distribution['blockers'])
+                    <p class="text-danger">موانع التوزيع: {{ implode(' · ', $distribution['blockers']) }}</p>
+                @endif
+                @if(session('profit_approval'))
+                    <p class="text-success">رُفع طلب الموافقة {{ session('profit_approval') }}. لم يُصرف مبلغ.</p>
+                @endif
+                @error('distribution')
+                    <p class="text-danger">{{ $message }}</p>
+                @enderror
+                @if(!$distribution['enabled'])
+                    <p class="text-warning">توزيع الأرباح معطل حتى استكمال اعتماد السياسة المالية والغطاء النقدي.</p>
+                @elseif(!empty($canRequestDistribution))
+                    <form method="POST" action="{{ route('admin.amial.fees.profit.distribution') }}" class="mb-3">
+                        @csrf
+                        <h6>طلب تخصيص أرباح للمالك المعتمد</h6>
+                        <label>المبلغ (ر.ي)</label>
+                        <input class="form-control mb-2" name="amount" inputmode="decimal" required>
+                        <label>مرجع قرار التوزيع</label>
+                        <input class="form-control mb-2" name="reference" maxlength="160" required>
+                        <label>سبب التوزيع</label>
+                        <input class="form-control mb-2" name="reason" maxlength="500" required>
+                        <button class="btn btn-primary" type="submit" @disabled(!empty($distribution['blockers']) || bccomp($distribution['available'], '0', 4) <= 0)>رفع للاعتماد المزدوج</button>
+                    </form>
+                    <form method="POST" action="{{ route('admin.amial.fees.profit.payment-record') }}">
+                        @csrf
+                        <h6>طلب إثبات دفعة خارجية تمت فعلاً</h6>
+                        <p class="text-muted">لا تُستخدم إلا بعد اعتماد التخصيص والتحقق المستقل من سند الصرف الحقيقي.</p>
+                        <label>رقم المعرّف الداخلي لطلب التخصيص المعتمد</label>
+                        <input class="form-control mb-2" name="allocation_id" type="number" min="1" required>
+                        <label>مصدر النقد</label>
+                        <select class="form-control mb-2" name="cash_account"><option value="TREASURY_CASH_RESERVE">الخزينة النقدية</option><option value="TREASURY_BANK">البنك</option></select>
+                        <label>مرجع السند الفريد</label>
+                        <input class="form-control mb-2" name="proof" maxlength="160" required>
+                        <label>ملاحظات التحقق</label>
+                        <input class="form-control mb-2" name="reason" maxlength="500" required>
+                        <button type="submit" class="btn btn-outline-primary">رفع سند الصرف للمراجعة</button>
+                    </form>
+                @endif
+            </div>
+        </div>
+    @endif
+
     {{-- ══ المؤشِّرات ══ --}}
     <div class="fee-kpis">
         <div class="fee-kpi">
