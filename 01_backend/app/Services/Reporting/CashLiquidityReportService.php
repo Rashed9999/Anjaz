@@ -359,7 +359,7 @@ class CashLiquidityReportService
     {
         $source = strtolower(preg_replace('/_reversal$/', '', trim($sourceType)) ?? '');
 
-        foreach (['capital', 'treasury_issuance', 'float_issue', 'funding', 'issuance'] as $needle) {
+        foreach (['profit_distribution_paid', 'capital', 'treasury_issuance', 'float_issue', 'funding', 'issuance'] as $needle) {
             if (str_contains($source, $needle)) {
                 return 'financing';
             }
