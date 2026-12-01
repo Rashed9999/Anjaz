@@ -239,6 +239,8 @@ class ApprovalService
 
             'close_customer' => $this->closures->close($user, $req->reason),
 
+            'profit_distribution', 'profit_distribution_paid' => app(PlatformProfitDistributionService::class)->execute($req, $checker),
+
             'treasury_issuance' => app(\App\Services\PlatformTreasuryService::class)
                 ->issueAdminFloat(
                     amount: (string) (($req->payload['amount'] ?? '0')),
