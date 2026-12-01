@@ -35,6 +35,11 @@ class PlatformProfitDistributionTest extends TestCase
             'zone_code' => 'SOUTH', 'version' => 0,
         ]);
 
+        EMoney::updateOrCreate(['user_id' => $this->customer->id], [
+            'current_balance' => '900.0000', 'charge_earned' => '0.0000',
+            'pending_balance' => '0.0000', 'held_balance' => '0.0000',
+            'zone_code' => 'SOUTH', 'version' => 0,
+        ]);
         $ledger = app(LedgerService::class);
         $cash = $ledger->getOrCreateSystemAccount('TREASURY_CASH_RESERVE', 'asset', 'Cash', 'debit');
         $wallet = $ledger->getOrCreateUserWallet($this->customer->id);
@@ -159,4 +164,14 @@ class PlatformProfitDistributionTest extends TestCase
         $this->expectExceptionMessage('PROFIT_DISTRIBUTION_DISABLED');
         $this->service()->requestAllocation($this->maker, '1', 'Disabled', 'RESOLUTION-6');
     }
+
+    /** @test */
+    public function operational_wallet_drift_blocks_even_a_balanced_ledger(): void
+    {
+        EMoney::where('user_id', $this->customer->id)->update(['current_balance' => '901.0000']);
+        $position = $this->service()->assessment();
+        $this->assertContains('OPERATIONAL_WALLET_MISMATCH', $position['blockers']);
+        $this->assertSame('0.0000', $position['available']);
+    }
+
 }
