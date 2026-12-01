@@ -832,6 +832,11 @@ Route::prefix('fees')->name('fees.')->group(function () {
         Route::post('/profit/payment-record', [App\Http\Controllers\Admin\FeeSchemeController::class, 'recordProfitPayment'])->name('profit.payment-record');
     });
 
+    Route::post('/profit/distribution/{id}/decide', [App\Http\Controllers\Admin\FeeSchemeController::class, 'decideProfitDistribution'])
+        ->whereNumber('id')->middleware(['platform:platform.fees.view', 'platform:platform.money.view',
+            'platform:platform.treasury.issue', 'platform:platform.approvals.decide', 'throttle:6,1'])
+        ->name('profit.distribution.decide');
+
     // الكتابة: إنشاء/محاكاة/تعطيل الرسوم فقط.
     Route::middleware('platform:platform.fees.update')->group(function () {
         Route::get('/create', [App\Http\Controllers\Admin\FeeSchemeController::class, 'webCreate'])->name('create');
