@@ -163,6 +163,21 @@ jobs:
         working-directory: 01_backend
         run: php artisan test --compact --filter=test_ci_mysql_fee_indexes tests/Feature/FeeCentreScreensGuardTest.php
 
+      - name: Restore migrated MySQL schema and reconcile synthetic wallet and journal rows
+        working-directory: 01_backend
+        env:
+          APP_ENV: testing
+          DB_DATABASE: amial_dr_probe
+          DRILL_SOURCE: amial_dr_probe
+          DRILL_TARGET: amial_dr_restore
+          MYSQL_PWD: root
+        run: |
+          mysql --protocol=tcp -h127.0.0.1 -uroot -e 'CREATE DATABASE amial_dr_probe; CREATE DATABASE amial_dr_restore;'
+          php artisan migrate --force
+          php artisan tinker --execute='for ($i = 1; $i <= 32; $i++) { $user = App\Models\User::factory()->create(); App\Models\EMoney::create(["user_id" => $user->id, "current_balance" => (string) ($i * 100)]); }'
+          test "$(mysql --protocol=tcp -h127.0.0.1 -uroot -N amial_dr_probe -e 'SELECT COUNT(*) FROM ledger_journal_entries')" -ge 32
+          php scripts/backup-restore-drill.php
+
       - name: رحلة العميل المالية — التحويل والرصيد والرسوم ورفض العمليات غير المسموحة
         working-directory: 01_backend
         run: php artisan test --compact tests/Feature/E2E/CustomerMoneyLifecycleE2ETest.php
