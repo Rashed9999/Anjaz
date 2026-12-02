@@ -93,6 +93,7 @@ class PlatformProfitDistributionService
         $unbalanced = DB::table('ledger_entry_lines as l')
             ->join('ledger_journal_entries as j', 'j.id', '=', 'l.journal_entry_id')
             ->where('j.currency', 'YER')->whereIn('j.status', ['posted', 'reversed'])
+            ->select('j.id')
             ->groupBy('j.id')
             ->havingRaw("SUM(CASE WHEN l.direction = 'debit' THEN l.amount ELSE -l.amount END) <> 0")
             ->exists();
