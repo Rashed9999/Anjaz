@@ -163,6 +163,10 @@ jobs:
         working-directory: 01_backend
         run: php artisan test --compact --filter=test_ci_mysql_fee_indexes tests/Feature/FeeCentreScreensGuardTest.php
 
+      - name: رحلة العميل المالية — التحويل والرصيد والرسوم ورفض العمليات غير المسموحة
+        working-directory: 01_backend
+        run: php artisan test --compact tests/Feature/E2E/CustomerMoneyLifecycleE2ETest.php
+
       - name: تحقق شاشتي الرسوم وسجل التدقيق ضد 500
         working-directory: 01_backend
         run: php artisan test --compact tests/Feature/FeeCentreScreensGuardTest.php tests/Feature/AuditScreenArabicAndFiltersTest.php
