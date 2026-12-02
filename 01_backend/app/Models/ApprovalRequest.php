@@ -26,6 +26,8 @@ class ApprovalRequest extends Model
         // وهذا الإجراءُ وحدَه يخلق مالاً من العدم؛ سواه يُحرّك موجوداً أو
         // يفتح باباً. فموضعُه هنا ليس توسيعَ قائمةٍ بل إغلاقُ أخطر باب.
         'treasury_issuance',
+        'profit_distribution',
+        'profit_distribution_paid',
     ];
 
     protected $fillable = [

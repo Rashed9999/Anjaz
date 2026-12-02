@@ -163,6 +163,25 @@ jobs:
         working-directory: 01_backend
         run: php artisan test --compact --filter=test_ci_mysql_fee_indexes tests/Feature/FeeCentreScreensGuardTest.php
 
+      - name: Restore migrated MySQL schema and reconcile synthetic wallet and journal rows
+        working-directory: 01_backend
+        env:
+          APP_ENV: testing
+          DB_DATABASE: amial_dr_probe
+          DRILL_SOURCE: amial_dr_probe
+          DRILL_TARGET: amial_dr_restore
+          MYSQL_PWD: root
+        run: |
+          mysql --protocol=tcp -h127.0.0.1 -uroot -e 'CREATE DATABASE amial_dr_probe; CREATE DATABASE amial_dr_restore;'
+          php artisan migrate --force
+          php artisan tinker --execute='for ($i = 1; $i <= 32; $i++) { $user = App\Models\User::factory()->create(); App\Models\EMoney::create(["user_id" => $user->id, "current_balance" => (string) ($i * 100)]); }'
+          test "$(mysql --protocol=tcp -h127.0.0.1 -uroot -N amial_dr_probe -e 'SELECT COUNT(*) FROM ledger_journal_entries')" -ge 32
+          php scripts/backup-restore-drill.php
+
+      - name: رحلة العميل المالية — التحويل والرصيد والرسوم ورفض العمليات غير المسموحة
+        working-directory: 01_backend
+        run: php artisan test --compact tests/Feature/E2E/CustomerMoneyLifecycleE2ETest.php
+
       - name: تحقق شاشتي الرسوم وسجل التدقيق ضد 500
         working-directory: 01_backend
         run: php artisan test --compact tests/Feature/FeeCentreScreensGuardTest.php tests/Feature/AuditScreenArabicAndFiltersTest.php
@@ -203,6 +222,10 @@ jobs:
       - name: تحقق عوائق الخادم السابقة
         working-directory: 01_backend
         run: php artisan test --compact tests/Feature/DonationsServiceTest.php tests/Feature/CharityServiceTest.php tests/Feature/CharityPayoutAndFundTraceGuardTest.php tests/Feature/KycSanctionTest.php tests/Feature/CustomerCenterTest.php tests/Feature/MerchantOperationsCenterTest.php tests/Feature/MerchantStaffTest.php tests/Feature/StaffDisableRevokesNowGuardTest.php tests/Feature/CustomerCreditSettleTest.php tests/Feature/CustomerCreditViewTest.php tests/Feature/LedgerCoverageGuardTest.php tests/Feature/NoTillWithoutAShiftGuardTest.php tests/Feature/BillPayServiceTest.php tests/Feature/BillPayCustomerUiGuardTest.php tests/Feature/CustomerSystemsCenterGuardTest.php tests/Feature/CustomerLegalNameLifecycleTest.php tests/Feature/CustomerProfileChangeApiTest.php tests/Feature/CustomerKycUpgradeJourneyGuardTest.php tests/Feature/ServiceCoverageGovernorateTest.php
+
+      - name: بوابة مالية — تسوية الرسوم ومطابقة الإيرادات وتوزيع الأرباح
+        working-directory: 01_backend
+        run: php artisan test --compact tests/Feature/FeeReconcileTest.php tests/Feature/ProfitReportTest.php tests/Feature/PlatformProfitDistributionTest.php
 
       - name: تشغيل كل اختبارات الخادم
         working-directory: 01_backend

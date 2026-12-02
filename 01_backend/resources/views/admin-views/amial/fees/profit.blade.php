@@ -62,6 +62,94 @@
         </div>
     </div>
 
+    @if(!empty($distribution))
+        <div class="card mb-3">
+            <div class="card-body">
+                <h5>أهلية توزيع الأرباح — ريال يمني</h5>
+                <p>مطابقة دفتر الرسوم: {{ $money($distribution['fee_ledger']) }} · فرق المطابقة: {{ $money($distribution['fee_gap']) }}</p>
+                <p>صافي نتيجة الدفتر قبل التوزيع: {{ $money($distribution['net_earnings']) }} · توزيعات معتمدة: {{ $money($distribution['distributed']) }} · مستحقة غير مدفوعة: {{ $money($distribution['payable']) }}</p>
+                <p>نقد الخزينة والبنك: {{ $money($distribution['cash']) }} · جميع الالتزامات: {{ $money($distribution['liabilities']) }} · احتياطي إضافي: {{ $distribution['reserve'] === null ? 'غير مضبوط' : $money($distribution['reserve']) }}</p>
+                <p class="font-weight-bold">الحد النظري المتاح للتوزيع: {{ $money($distribution['available']) }}</p>
+                <p class="text-muted">لا يمثل هذا الحد موافقة على الصرف. يعاد التحقق عند الاعتماد، ولا ترسل المنصة أي دفعة خارجية من هذه الشاشة.</p>
+                @if($distribution['blockers'])
+                    <p class="text-danger">موانع التوزيع: {{ implode(' · ', $distribution['blockers']) }}</p>
+                @endif
+                @if(session('profit_approval'))
+                    <p class="text-success">رُفع طلب الموافقة {{ session('profit_approval') }}. لم يُصرف مبلغ.</p>
+                @endif
+                @error('distribution')
+                    <p class="text-danger">{{ $message }}</p>
+                @enderror
+                @if(!$distribution['enabled'])
+                    <p class="text-warning">توزيع الأرباح معطل حتى استكمال اعتماد السياسة المالية والغطاء النقدي.</p>
+                @elseif(!empty($canRequestDistribution))
+                    <form method="POST" action="{{ route('admin.amial.fees.profit.distribution') }}" class="mb-3">
+                        @csrf
+                        <input type="hidden" name="idempotency_key" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
+                        <h6>طلب تخصيص أرباح للمالك المعتمد</h6>
+                        <label>المبلغ (ر.ي)</label>
+                        <input class="form-control mb-2" name="amount" inputmode="decimal" required>
+                        <label>مرجع قرار التوزيع</label>
+                        <input class="form-control mb-2" name="reference" maxlength="160" required>
+                        <label>سبب التوزيع</label>
+                        <input class="form-control mb-2" name="reason" maxlength="500" required>
+                        <button class="btn btn-primary" type="submit" @disabled(!empty($distribution['blockers']) || bccomp($distribution['available'], '0', 4) <= 0)>رفع للاعتماد المزدوج</button>
+                    </form>
+                    <form method="POST" action="{{ route('admin.amial.fees.profit.payment-record') }}">
+                        @csrf
+                        <input type="hidden" name="idempotency_key" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
+                        <h6>طلب إثبات دفعة خارجية تمت فعلاً</h6>
+                        <p class="text-muted">لا تُستخدم إلا بعد اعتماد التخصيص والتحقق المستقل من سند الصرف الحقيقي.</p>
+                        <label>رقم المعرّف الداخلي لطلب التخصيص المعتمد</label>
+                        <input class="form-control mb-2" name="allocation_id" type="number" min="1" required>
+                        <label>مصدر النقد</label>
+                        <select class="form-control mb-2" name="cash_account"><option value="TREASURY_CASH_RESERVE">الخزينة النقدية</option><option value="TREASURY_BANK">البنك</option></select>
+                        <label>مرجع السند الفريد</label>
+                        <input class="form-control mb-2" name="proof" maxlength="160" required>
+                        <label>ملاحظات التحقق</label>
+                        <input class="form-control mb-2" name="reason" maxlength="500" required>
+                        <button type="submit" class="btn btn-outline-primary">رفع سند الصرف للمراجعة</button>
+                    </form>
+                @endif
+            </div>
+        </div>
+    @endif
+
+    @if(!empty($distribution) && !empty($canRequestDistribution))
+        <div class="card mb-3"><div class="card-body">
+            <h5>آخر طلبات توزيع الأرباح وإثبات الصرف</h5>
+            @if(session('profit_decision'))
+                <p class="text-success">{{ session('profit_decision') }}</p>
+            @endif
+            @forelse($distributionRequests as $item)
+                <div class="border rounded p-3 mb-2">
+                    <strong>{{ $item->request_number }} · ID {{ $item->id }}</strong>
+                    <p>{{ $item->action_type === 'profit_distribution' ? 'تخصيص أرباح' : 'إثبات صرف خارجي' }} · {{ $item->status }} · {{ $item->payload['amount'] ?? '—' }} ر.ي</p>
+                    <p>المستفيد المعتمد: {{ $item->payload['beneficiary'] ?? '—' }} · المقدّم: {{ $item->maker_admin_id }} · المعتمد: {{ $item->checker_admin_id ?? '—' }}</p>
+                    <p>المرجع: {{ $item->payload['reference'] ?? $item->payload['proof'] ?? '—' }} · {{ $item->reason }}</p>
+                    @if(isset($item->payload['preview']))
+                        <p>معاينة: مدين {{ $item->payload['preview']['debit'] ?? '—' }} · دائن {{ $item->payload['preview']['credit'] ?? '—' }}</p>
+                    @endif
+                    @if(isset($item->payload['ledger_entry_ulid']))
+                        <p>القيد: {{ $item->payload['ledger_entry_ulid'] }}</p>
+                    @endif
+                    @if(!empty($canDecideDistribution) && $item->status === 'pending' && (int) $item->maker_admin_id !== (int) auth('user')->id())
+                        <form method="POST" action="{{ route('admin.amial.fees.profit.distribution.decide', $item->id) }}">
+                            @csrf
+                            <input type="hidden" name="idempotency_key" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
+                            <label>ملاحظة التحقق المستقل</label>
+                            <input class="form-control mb-2" name="note" minlength="5" maxlength="500" required>
+                            <button class="btn btn-primary" name="decision" value="approve" @disabled(!$distribution['enabled'])>اعتماد القيد</button>
+                            <button class="btn btn-outline-danger" name="decision" value="reject">رفض</button>
+                        </form>
+                    @endif
+                </div>
+            @empty
+                <p>لا توجد طلبات.</p>
+            @endforelse
+        </div></div>
+    @endif
+
     {{-- ══ المؤشِّرات ══ --}}
     <div class="fee-kpis">
         <div class="fee-kpi">
@@ -71,9 +159,9 @@
         </div>
 
         <div class="fee-kpi is-success">
-            <span class="k-label">ربحُ المنصّة (صافي)</span>
+            <span class="k-label">صافي إيراد الرسوم</span>
             <span class="k-value money">{{ $money($report['net']) }}</span>
-            <span class="k-note">ر.ي — بعد حصص الوكلاء</span>
+            <span class="k-note">ر.ي — بعد حصص الوكلاء وقبل مصروفات التشغيل</span>
         </div>
 
         <div class="fee-kpi">
@@ -91,13 +179,13 @@
         </div>
 
         <div class="fee-kpi">
-            <span class="k-label">ربحُ اليوم</span>
+            <span class="k-label">إيراد رسوم اليوم</span>
             <span class="k-value money">{{ $money($report['today_net']) }}</span>
             <span class="k-note">ر.ي</span>
         </div>
 
         <div class="fee-kpi">
-            <span class="k-label">الربحُ التراكميّ</span>
+            <span class="k-label">إيراد الرسوم التراكمي</span>
             <span class="k-value money">{{ $money($report['lifetime_net']) }}</span>
             <span class="k-note">ر.ي — مسوّى {{ $money($report['reconciled']) }} · معلَّق {{ $money($report['pending']) }}</span>
         </div>
@@ -143,7 +231,7 @@
         <div class="col-lg-7">
             <div class="card h-100">
                 <div class="card-header">
-                    <h5 class="card-header-title mb-0">ربحُ المنصّة يوماً بيوم</h5>
+                    <h5 class="card-header-title mb-0">إيراد رسوم المنصّة يوماً بيوم</h5>
                 </div>
                 <div class="card-body">
                     @if(count($report['daily']) === 0)
@@ -230,8 +318,8 @@
 
     <p class="text-muted small mt-3">
         <i class="tio-info-outined"></i>
-        الأرقامُ محسوبةٌ عشريّاً من الدفتر مباشرةً — لا من عمودٍ مخزَّنٍ ولا بحسابٍ عائم.
-        و«الربحُ التراكميّ» يشمل الرسومَ المحصَّلةَ غيرَ المسوّاة بعد.
+        يعرض هذا التقرير رسوم الريال اليمني فقط. الفترة من سجل المعاملات، والتراكمي من الرصيد المسوّى وقيود الرسوم المعلّقة.
+        صافي إيراد الرسوم ليس صافي الربح بعد المصروفات، وليس رصيداً متاحاً للسحب. تُراجع القوائم المالية والغطاء النقدي قبل أي توزيع.
     </p>
 
 </div>

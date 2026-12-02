@@ -231,10 +231,22 @@ class FeeSchemeController extends Controller
     public function webProfit(Request $request)
     {
         [$from, $to] = $this->period($request);
+        $operator = \Illuminate\Support\Facades\Auth::guard('user')->user();
+        $distribution = $operator && $operator->hasPlatformPermission('platform.money.view')
+            ? app(\App\Services\PlatformProfitDistributionService::class)->assessment()
+            : null;
+        $canRequestDistribution = $operator && $operator->hasPlatformPermission('platform.treasury.issue');
 
         return view('admin-views.amial.fees.profit', [
             'tabs' => $this->tabs('profit'),
             'report' => $this->profit->forPeriod($from, $to),
+            'distribution' => $distribution,
+            'canRequestDistribution' => $canRequestDistribution,
+            'canDecideDistribution' => $canRequestDistribution && $operator->hasPlatformPermission('platform.approvals.decide'),
+            'distributionRequests' => $distribution && $canRequestDistribution
+                ? \App\Models\ApprovalRequest::whereIn('action_type', ['profit_distribution', 'profit_distribution_paid'])
+                    ->orderByDesc('id')->limit(30)->get()
+                : collect(),
             'from' => $from,
             'to' => $to,
         ]);
@@ -248,6 +260,60 @@ class FeeSchemeController extends Controller
      * فرقمٌ ماليٌّ لا يُنقَر إليه رقمٌ لا يُفسَّر — و`amial-admin-command`
      * تقولها نصّاً: «Never display an unexplained financial number».
      */
+    public function requestProfitDistribution(Request $request)
+    {
+        $data = $request->validate([
+            'amount' => ['required', 'regex:/^\d{1,16}(\.\d{1,4})?$/'],
+            'reference' => 'required|string|max:160',
+            'reason' => 'required|string|max:500',
+        ]);
+        try {
+            $approval = app(\App\Services\PlatformProfitDistributionService::class)
+                ->requestAllocation(\Illuminate\Support\Facades\Auth::guard('user')->user(),
+                    $data['amount'], $data['reason'], $data['reference']);
+        } catch (\DomainException $error) {
+            return back()->withErrors(['distribution' => $error->getMessage()]);
+        }
+        return back()->with('profit_approval', $approval->request_number.' (ID '.$approval->id.')');
+    }
+
+    public function decideProfitDistribution(Request $request, int $id)
+    {
+        $data = $request->validate(['decision' => 'required|in:approve,reject', 'note' => 'required|string|min:5|max:500']);
+        $approval = \App\Models\ApprovalRequest::whereKey($id)
+            ->whereIn('action_type', ['profit_distribution', 'profit_distribution_paid'])->firstOrFail();
+        $operator = \Illuminate\Support\Facades\Auth::guard('user')->user();
+        $service = app(\App\Services\ApprovalService::class);
+        try {
+            if ($data['decision'] === 'approve') {
+                $service->approve($operator, $approval->id, $data['note']);
+            } else {
+                $service->reject($operator, $approval->id, $data['note']);
+            }
+        } catch (\DomainException $error) {
+            return back()->withErrors(['distribution' => $error->getMessage()]);
+        }
+        return back()->with('profit_decision', 'تم تسجيل القرار. راجع حالة الطلب والقيد.');
+    }
+
+    public function recordProfitPayment(Request $request)
+    {
+        $data = $request->validate([
+            'allocation_id' => 'required|integer|min:1',
+            'cash_account' => 'required|in:TREASURY_CASH_RESERVE,TREASURY_BANK',
+            'proof' => 'required|string|max:160',
+            'reason' => 'required|string|max:500',
+        ]);
+        try {
+            $approval = app(\App\Services\PlatformProfitDistributionService::class)
+                ->requestPaymentRecord(\Illuminate\Support\Facades\Auth::guard('user')->user(),
+                    (int) $data['allocation_id'], $data['cash_account'], $data['proof'], $data['reason']);
+        } catch (\DomainException $error) {
+            return back()->withErrors(['distribution' => $error->getMessage()]);
+        }
+        return back()->with('profit_approval', $approval->request_number);
+    }
+
     public function webDrill(Request $request)
     {
         [$from, $to] = $this->period($request);

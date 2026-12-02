@@ -15,7 +15,7 @@
 
 ```bash
 DB_DATABASE=amial_pay_probe \
-DRILL_SOURCE=amial_pay_probe DRILL_TARGET=amial_pay_restore \
+APP_ENV=testing DRILL_SOURCE=amial_pay_probe DRILL_TARGET=amial_pay_restore \
 php scripts/backup-restore-drill.php
 ```
 
@@ -58,3 +58,5 @@ rows=262144  size=54M  dump=2s  restore=9s  src=262144 dst=262144
 
 **ما يزال مطلوبًا:** نسخة إنتاجية مجهولة الهوية (جداول حقيقية + فهارس +
 علاقات) لقياس RTO معتمد.
+
+يتطلب التمرين مصدرًا تجريبيًا ثابتًا أثناء القياس ووجهةً فارغة مستقلة. يقارن محتوى المحافظ والقيود والورديات والتسويات والرسوم والتدقيق صفًا بصف عبر بصمات لا تُطبع. يسجّل زمن استيراد القاعدة وزمن الاستيراد والتحقق مجتمعين. زمن استئناف الخدمة يتطلب أيضًا فحص التطبيق والطوابير بعد الاستعادة.

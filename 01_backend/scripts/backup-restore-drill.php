@@ -1,82 +1,99 @@
 <?php
 
-/**
- * AMIAL-DR-08-DRILL — تمرينُ استعادةِ نسخةٍ احتياطية فعلي.
- *
- * لا يكفي إنشاءُ نسخة: يُستعاد إلى قاعدةٍ منفصلة، ثم تُقارن الجداول
- * والصفوف وسلامة سلسلة التدقيق. يعمل على قواعد الاختبار فقط.
- *
- * التشغيل:
- *   DRILL_SOURCE=amial_pay_probe DRILL_TARGET=amial_pay_restore \
- *   php scripts/backup-restore-drill.php
- */
-
+// Run with a quiescent, anonymised test source and a separate, empty target.
 use Illuminate\Contracts\Console\Kernel;
-use Illuminate\Support\Facades\DB;
+use Symfony\Component\Process\Process;
 
 $root = dirname(__DIR__);
-require $root . '/vendor/autoload.php';
-putenv('APP_ENV=testing');
-$_ENV['APP_ENV'] = 'testing';
-$_SERVER['APP_ENV'] = 'testing';
-$app = require $root . '/bootstrap/app.php';
+require $root.'/vendor/autoload.php';
+$app = require $root.'/bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
 
-$source = (string) (getenv('DRILL_SOURCE') ?: '');
-$target = (string) (getenv('DRILL_TARGET') ?: '');
-$conn = (array) config('database.connections.mysql');
-
+$source = (string) getenv('DRILL_SOURCE');
+$target = (string) getenv('DRILL_TARGET');
 foreach ([$source, $target] as $name) {
-    if (! preg_match('/(^|_)(test|testing|probe|restore)[0-9]*($|_)/', $name)) {
-        fwrite(STDERR, "رفض: {$name} ليست قاعدة اختبار/استعادة.\n");
-        exit(2);
+    if (!preg_match('/^[A-Za-z0-9_]+$/D', $name)
+        || !preg_match('/(^|_)(test|testing|probe|restore)[0-9]*($|_)/', $name)) {
+        throw new RuntimeException('Only named test or restore databases are accepted.');
     }
 }
+if (!app()->environment('testing') || strcasecmp($source, $target) === 0) {
+    throw new RuntimeException('Use APP_ENV=testing and separate source and target databases.');
+}
 
-$dump = '/tmp/opencode/drill-' . date('YmdHis') . '.sql';
-@mkdir('/tmp/opencode', 0700, true);
+$conn = config('database.connections.mysql');
+$connect = static function (string $name) use ($conn): PDO {
+    return new PDO("mysql:host={$conn['host']};port={$conn['port']};dbname={$name};charset=utf8mb4",
+        $conn['username'], $conn['password'], [
+            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+            PDO::MYSQL_ATTR_USE_BUFFERED_QUERY => false,
+            PDO::ATTR_STRINGIFY_FETCHES => true,
+        ]);
+};
+$src = $connect($source);
+$dst = $connect($target);
+$tables = static fn (PDO $db) => $db->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN);
+$sourceTables = $tables($src);
+if (!$sourceTables || $tables($dst)) {
+    throw new RuntimeException('Source must contain tables and restore target must be empty.');
+}
 
-$cmd = sprintf(
-    'MYSQL_PWD=%s mysqldump -h%s -P%s -u%s --single-transaction --skip-lock-tables --no-tablespaces %s > %s',
-    escapeshellarg($conn['password']), escapeshellarg($conn['host']), escapeshellarg((string) $conn['port']),
-    escapeshellarg($conn['username']), escapeshellarg($source), escapeshellarg($dump),
-);
-exec($cmd, $o, $dumpExit);
-$dumpSize = is_file($dump) ? filesize($dump) : 0;
-
-$restoreCmd = sprintf(
-    'MYSQL_PWD=%s mysql -h%s -P%s -u%s %s < %s',
-    escapeshellarg($conn['password']), escapeshellarg($conn['host']), escapeshellarg((string) $conn['port']),
-    escapeshellarg($conn['username']), escapeshellarg($target), escapeshellarg($dump),
-);
-exec($restoreCmd, $o2, $restoreExit);
-
-$count = function (string $db): array {
-    $pdo = new PDO(
-        sprintf('mysql:host=%s;port=%s;dbname=%s;charset=utf8mb4', config('database.connections.mysql.host'), config('database.connections.mysql.port'), $db),
-        (string) config('database.connections.mysql.username'),
-        (string) config('database.connections.mysql.password'),
-        [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION],
-    );
-    $tables = (int) $pdo->query("select count(*) from information_schema.tables where table_schema = database()")->fetchColumn();
-    $audit = 0;
-    try {
-        $audit = (int) $pdo->query('select count(*) from audit_decisions')->fetchColumn();
-    } catch (Throwable) {
+$financeTables = ['e_money', 'ledger_accounts', 'ledger_journal_entries', 'ledger_entry_lines',
+    'agent_shifts', 'agent_daily_settlements', 'platform_fee_entries', 'audit_decisions'];
+$fingerprint = static function (PDO $db, string $table): array {
+    $query = $db->query("SELECT * FROM `$table` ORDER BY id");
+    $hash = hash_init('sha256');
+    $count = 0;
+    while ($row = $query->fetch(PDO::FETCH_ASSOC)) {
+        hash_update($hash, serialize($row));
+        ++$count;
     }
-
-    return [$tables, $audit];
+    return [$count, hash_final($hash)];
 };
 
-[$srcTables, $srcAudit] = $count($source);
-[$dstTables, $dstAudit] = $count($target);
+$dump = tmpfile();
+if (!$dump) {
+    throw new RuntimeException('Cannot allocate a private temporary dump.');
+}
+$args = ['--protocol=tcp', '--host='.$conn['host'], '--port='.$conn['port'], '--user='.$conn['username']];
+$env = ['MYSQL_PWD' => $conn['password']];
+try {
+    $backup = new Process(['mysqldump', ...$args, '--single-transaction', '--skip-lock-tables',
+        '--no-tablespaces', '--hex-blob', $source], null, $env);
+    $backup->setTimeout(null);
+    // Stream directly to disk. Never retain dump contents in the process output buffer.
+    $backup->start();
+    foreach ($backup->getIterator() as $type => $chunk) {
+        if ($type === Process::OUT && fwrite($dump, $chunk) !== strlen($chunk)) {
+            throw new RuntimeException('Incomplete backup write.');
+        }
+    }
+    if (!$backup->isSuccessful() || ftell($dump) === 0) {
+        throw new RuntimeException('Backup failed. Restore was not attempted.');
+    }
+    $bytes = ftell($dump);
+    rewind($dump);
+    $restore = new Process(['mysql', ...$args, $target], null, $env, $dump);
+    $start = hrtime(true);
+    $restore->setTimeout(null);
+    $restore->mustRun();
+    $restoreSeconds = (hrtime(true) - $start) / 1e9;
 
-printf("dump_exit=%d dump_bytes=%d\n", $dumpExit, $dumpSize);
-printf("restore_exit=%d\n", $restoreExit);
-printf("tables source=%d restored=%d\n", $srcTables, $dstTables);
-printf("audit_rows source=%d restored=%d\n", $srcAudit, $dstAudit);
-
-$ok = $dumpExit === 0 && $restoreExit === 0 && $dumpSize > 0 && $srcTables === $dstTables && $srcAudit === $dstAudit;
-@unlink($dump);
-echo $ok ? "VERDICT=PASS\n" : "VERDICT=FAIL\n";
-exit($ok ? 0 : 1);
+    $targetTables = $tables($dst);
+    sort($sourceTables);
+    sort($targetTables);
+    if ($sourceTables !== $targetTables) {
+        throw new RuntimeException('Restored schema inventory differs.');
+    }
+    foreach ($financeTables as $table) {
+        $expected = $fingerprint($src, $table);
+        if ($fingerprint($dst, $table) !== $expected) {
+            throw new RuntimeException("Restored rows differ in $table.");
+        }
+        printf("%s rows=%d matched\n", $table, $expected[0]);
+    }
+    printf("tables=%d dump_bytes=%d restore_seconds=%.2f restore_and_verify_seconds=%.2f VERDICT=PASS\n",
+        count($sourceTables), $bytes, $restoreSeconds, (hrtime(true) - $start) / 1e9);
+} finally {
+    fclose($dump);
+}
