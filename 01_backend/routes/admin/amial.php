@@ -827,14 +827,16 @@ Route::prefix('fees')->name('fees.')->group(function () {
         Route::get('/drill', [App\Http\Controllers\Admin\FeeSchemeController::class, 'webDrill'])->name('drill');
     });
 
-    Route::middleware(['platform:platform.fees.view', 'platform:platform.money.view', 'platform:platform.treasury.issue', 'throttle:6,1'])->group(function () {
+    Route::middleware(['platform:platform.fees.view', 'platform:platform.money.view', 'platform:platform.treasury.issue', 'throttle:6,1',
+        \App\Http\Middleware\EnforceIdempotencyForProfitForms::class])->group(function () {
         Route::post('/profit/distribution', [App\Http\Controllers\Admin\FeeSchemeController::class, 'requestProfitDistribution'])->name('profit.distribution');
         Route::post('/profit/payment-record', [App\Http\Controllers\Admin\FeeSchemeController::class, 'recordProfitPayment'])->name('profit.payment-record');
     });
 
     Route::post('/profit/distribution/{id}/decide', [App\Http\Controllers\Admin\FeeSchemeController::class, 'decideProfitDistribution'])
         ->whereNumber('id')->middleware(['platform:platform.fees.view', 'platform:platform.money.view',
-            'platform:platform.treasury.issue', 'platform:platform.approvals.decide', 'throttle:6,1'])
+            'platform:platform.treasury.issue', 'platform:platform.approvals.decide', 'throttle:6,1',
+            \App\Http\Middleware\EnforceIdempotencyForProfitForms::class])
         ->name('profit.distribution.decide');
 
     // الكتابة: إنشاء/محاكاة/تعطيل الرسوم فقط.

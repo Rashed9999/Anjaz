@@ -85,6 +85,7 @@
                 @elseif(!empty($canRequestDistribution))
                     <form method="POST" action="{{ route('admin.amial.fees.profit.distribution') }}" class="mb-3">
                         @csrf
+                        <input type="hidden" name="idempotency_key" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
                         <h6>طلب تخصيص أرباح للمالك المعتمد</h6>
                         <label>المبلغ (ر.ي)</label>
                         <input class="form-control mb-2" name="amount" inputmode="decimal" required>
@@ -96,6 +97,7 @@
                     </form>
                     <form method="POST" action="{{ route('admin.amial.fees.profit.payment-record') }}">
                         @csrf
+                        <input type="hidden" name="idempotency_key" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
                         <h6>طلب إثبات دفعة خارجية تمت فعلاً</h6>
                         <p class="text-muted">لا تُستخدم إلا بعد اعتماد التخصيص والتحقق المستقل من سند الصرف الحقيقي.</p>
                         <label>رقم المعرّف الداخلي لطلب التخصيص المعتمد</label>
@@ -134,6 +136,7 @@
                     @if(!empty($canDecideDistribution) && $item->status === 'pending' && (int) $item->maker_admin_id !== (int) auth('user')->id())
                         <form method="POST" action="{{ route('admin.amial.fees.profit.distribution.decide', $item->id) }}">
                             @csrf
+                            <input type="hidden" name="idempotency_key" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
                             <label>ملاحظة التحقق المستقل</label>
                             <input class="form-control mb-2" name="note" minlength="5" maxlength="500" required>
                             <button class="btn btn-primary" name="decision" value="approve" @disabled(!$distribution['enabled'])>اعتماد القيد</button>

@@ -39,8 +39,8 @@ class PlatformProfitDistributionTest extends TestCase
             'admin_user_id' => $adminId, 'amount' => '100.0000', 'source_type' => 'send_money',
             'zone_code' => 'SOUTH', 'reconciled' => true, 'reconciled_at' => now(),
         ]);
-        EMoney::updateOrCreate(['user_id' => $this->customer->id], [
-            'current_balance' => '900.0000', 'charge_earned' => '0.0000',
+        $customerWallet = EMoney::updateOrCreate(['user_id' => $this->customer->id], [
+            'current_balance' => '0.0000', 'charge_earned' => '0.0000',
             'pending_balance' => '0.0000', 'held_balance' => '0.0000',
             'zone_code' => 'SOUTH', 'version' => 0,
         ]);
@@ -54,6 +54,8 @@ class PlatformProfitDistributionTest extends TestCase
             ['account' => $wallet->account_code, 'direction' => 'credit', 'amount' => '900'],
             ['account' => $fee->account_code, 'direction' => 'credit', 'amount' => '100'],
         ]);
+        // The explicit opening journal above funds the initially empty wallet.
+        $customerWallet->update(['current_balance' => '900.0000']);
         $ledger->post('profit_fixture', 'expense', 'Expense', [
             ['account' => $expense->account_code, 'direction' => 'debit', 'amount' => '10'],
             ['account' => $cash->account_code, 'direction' => 'credit', 'amount' => '10'],
@@ -130,6 +132,25 @@ class PlatformProfitDistributionTest extends TestCase
         }
         $this->assertSame('940.0000', $this->balance('TREASURY_CASH_RESERVE'));
         $this->assertSame(1, LedgerJournalEntry::where('source_type', $service::PAID)->count());
+    }
+
+    public function test_repeated_payment_form_creates_one_request_and_rejects_changed_evidence(): void
+    {
+        $allocation = $this->service()->requestAllocation($this->maker, '10', 'Distribution', 'RESOLUTION-5');
+        app(ApprovalService::class)->approve($this->checker, $allocation->id);
+        $route = route('admin.amial.fees.profit.payment-record');
+        $form = [
+            'allocation_id' => $allocation->id,
+            'cash_account' => 'TREASURY_CASH_RESERVE',
+            'proof' => 'BANK-1',
+            'reason' => 'Verified evidence',
+            'idempotency_key' => (string) \Illuminate\Support\Str::uuid(),
+        ];
+        $this->actingAs($this->maker, 'user');
+        $this->post($route, $form)->assertRedirect()->assertSessionHas('profit_approval');
+        $this->post($route, $form)->assertRedirect()->assertSessionHas('profit_approval');
+        $this->post($route, array_replace($form, ['proof' => 'BANK-2']))->assertConflict();
+        $this->assertSame(1, \App\Models\ApprovalRequest::where('action_type', PlatformProfitDistributionService::PAID)->count());
     }
 
     /** @test */
