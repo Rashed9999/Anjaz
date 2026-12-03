@@ -235,10 +235,9 @@ class OtpPolicyBoundariesTest extends TestCase
         $this->assertNull($row->otp, 'الرمز مكتوبٌ صريحاً');
         $this->assertTrue(Hash::check('444444', (string) $row->code_hash));
 
-        $this->assertNotNull($code->find('777999888', '444444'));
-        $code->consume('777999888');
+        $this->assertSame('verified', $code->verify('777999888', '444444')['state']);
 
         // نفس الرمز بعد الاستهلاك: لا يُقبل مرّةً ثانية.
-        $this->assertNull($code->find('777999888', '444444'));
+        $this->assertSame('missing', $code->verify('777999888', '444444')['state']);
     }
 }

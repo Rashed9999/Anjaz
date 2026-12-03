@@ -257,80 +257,12 @@ class CustomerAuthController extends Controller
             return response()->json(['errors' => Helpers::error_processor($validator)], 403);
         }
 
-        $maxOTPHit = Helpers::get_business_settings('maximum_otp_hit') ?? 5;
-        $maxOTPHitTime = Helpers::get_business_settings('otp_resend_time') ?? 60;// seconds
-        $tempBlockTime = Helpers::get_business_settings('temporary_block_time') ?? 600; // seconds
-
-        $verify = app(\App\Services\Otp\PhoneVerificationCode::class)->find((string) $request['phone'], (string) $request['otp']);
-
-        if (isset($verify)) {
-
-            if(isset($verify->temp_block_time ) && Carbon::parse($verify->temp_block_time)->DiffInSeconds() <= $tempBlockTime){
-                $time = $tempBlockTime - Carbon::parse($verify->temp_block_time)->DiffInSeconds();
-
-                return response()->json(['errors' => [
-                    ['code' => 'otp', 'message' => translate('please_try_again_after_') . Helpers::timeHumanReadableFormat($time)]
-                ]], 404);
-            }
-
-            // **رمزٌ واحدٌ يُستهلك مرّةً واحدة.** كان الصفّ يبقى بعد النجاح،
-            // فيُقبل الرمز نفسه مرّتين — وهذا إعادةُ استخدامٍ صريحة.
-            DB::table('phone_verifications')->where('id', $verify->id)->delete();
-            app(\App\Services\Otp\PhoneVerificationCode::class)->consume((string) $request['phone']);
-
-            return response()->json([
-                'message' => 'OTP verified!',
-            ], 200);
+        $result = app(\App\Services\Otp\PhoneVerificationCode::class)->verify(
+            (string) $request->input('phone'), (string) $request->input('otp'),
+        );
+        if ($result['state'] === 'verified') {
+            return response()->json(['message' => 'OTP verified!']);
         }
-        else{
-            $verificationData= $this->phoneVerification->where('phone', $request['phone'])->first();
-
-            if(isset($verificationData)){
-
-                if(isset($verificationData->temp_block_time ) && Carbon::parse($verificationData->temp_block_time)->DiffInSeconds() <= $tempBlockTime){
-                    $time = $tempBlockTime - Carbon::parse($verificationData->temp_block_time)->DiffInSeconds();
-
-                    return response()->json(['errors' => [
-                        ['code' => 'otp', 'message' => translate('please_try_again_after_') . Helpers::timeHumanReadableFormat($time)]
-                    ]], 404);
-                }
-
-                if($verificationData->is_temp_blocked == 1 && Carbon::parse($verificationData->updated_at)->DiffInSeconds() >= $tempBlockTime){
-                    DB::table('phone_verifications')->updateOrInsert(['phone' => $request['phone']],
-                        [
-                            'otp_hit_count' => 0,
-                            'is_temp_blocked' => 0,
-                            'temp_block_time' => null,
-                            'created_at' => now(),
-                            'updated_at' => now(),
-                        ]);
-                }
-
-                if($verificationData->otp_hit_count >= $maxOTPHit &&  Carbon::parse($verificationData->updated_at)->DiffInSeconds() < $maxOTPHitTime &&  $verificationData->is_temp_blocked == 0){
-
-                    DB::table('phone_verifications')->updateOrInsert(['phone' => $request['phone']],
-                        [
-                            'is_temp_blocked' => 1,
-                            'temp_block_time' => now(),
-                            'created_at' => now(),
-                            'updated_at' => now(),
-                        ]);
-
-                    $time = $tempBlockTime - Carbon::parse($verificationData->temp_block_time)->DiffInSeconds();
-
-                    return response()->json(['errors' => [
-                        ['code' => 'otp', 'message' => translate('Too_many_attempts. please_try_again_after_'). Helpers::timeHumanReadableFormat($time)]
-                    ]], 404);
-                }
-            }
-            DB::table('phone_verifications')->updateOrInsert(['phone' => $request['phone']],
-                [
-                    'otp_hit_count' => DB::raw('otp_hit_count + 1'),
-                    'updated_at' => now(),
-                    'temp_block_time' => null,
-                ]);
-        }
-
         return response()->json(['errors' => [
             ['code' => 'otp', 'message' => 'OTP is not matched!']
         ]], 404);

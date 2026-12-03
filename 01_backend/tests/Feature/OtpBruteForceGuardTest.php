@@ -117,7 +117,7 @@ class OtpBruteForceGuardTest extends TestCase
     {
         $this->seedOtp('654321');
 
-        for ($i = 0; $i < 5; $i++) {
+        for ($i = 0; $i < 3; $i++) {
             $this->try('00000' . $i);
         }
 
@@ -131,7 +131,7 @@ class OtpBruteForceGuardTest extends TestCase
         // حظراً — هو ما يبحث عنه المهاجم أصلاً.
         $this->seedOtp('654321');
 
-        for ($i = 0; $i < 5; $i++) {
+        for ($i = 0; $i < 3; $i++) {
             $this->try('00000' . $i);
         }
 
@@ -143,7 +143,7 @@ class OtpBruteForceGuardTest extends TestCase
         // (الدرس المكتوب: رفضٌ لا يقول سببه يُرسل المستعمل إلى الدعم.)
         $this->seedOtp('654321');
 
-        for ($i = 0; $i < 5; $i++) {
+        for ($i = 0; $i < 3; $i++) {
             $this->try('00000' . $i);
         }
 
@@ -159,7 +159,7 @@ class OtpBruteForceGuardTest extends TestCase
 
         $msg = $this->try('000000')->json('errors.0.message');
 
-        $this->assertStringContainsString('4', $msg, 'لا يُقال كم بقي من محاولة');
+        $this->assertStringContainsString('2', $msg, 'لا يُقال كم بقي من محاولة');
     }
 
     // ══════════════════════════════════════════════════════════════════
