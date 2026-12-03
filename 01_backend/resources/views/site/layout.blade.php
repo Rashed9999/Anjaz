@@ -106,7 +106,7 @@
 </footer>
 
 {{-- سطرٌ واحد: فتح القائمة على الهاتف. ولا إطار من شبكةٍ خارجيّة لأجله. --}}
-<script>
+<script nonce="{{ request()->attributes->get('csp_nonce') }}">
     (function () {
         var btn = document.querySelector('[data-nav-toggle]');
         var nav = document.getElementById('site-nav');

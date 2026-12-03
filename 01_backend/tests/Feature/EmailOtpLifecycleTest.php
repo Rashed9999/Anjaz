@@ -106,8 +106,8 @@ class EmailOtpLifecycleTest extends TestCase
     {
         $id = $this->issue()['challenge_id'];
         $correct = $this->code();
-        for ($attempt = 1; $attempt <= 5; $attempt++) {
-            $this->rejected($attempt === 5 ? 'OTP_LOCKED' : 'OTP_INVALID',
+        for ($attempt = 1; $attempt <= 3; $attempt++) {
+            $this->rejected($attempt === 3 ? 'OTP_LOCKED' : 'OTP_INVALID',
                 fn () => app(EmailOtpService::class)->verify($id, 'recipient@example.com', 'registration', '000000'));
             $this->assertSame($attempt, (int) $this->row($id)->attempts);
         }

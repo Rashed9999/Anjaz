@@ -15,7 +15,7 @@ class CustomPinCodeFieldWidget extends StatelessWidget {
         autoFocus: true,
         appContext: context,
         length: 4,
-        obscureText: false,
+        obscureText: true,
         animationType: AnimationType.fade,
         showCursor: true,
         cursorColor: Theme.of(context).textTheme.bodyLarge?.color,

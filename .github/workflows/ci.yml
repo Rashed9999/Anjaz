@@ -134,6 +134,10 @@ jobs:
         working-directory: 01_backend
         run: composer install --prefer-dist --no-progress --no-interaction
 
+      - name: Audit locked production Composer packages
+        working-directory: 01_backend
+        run: composer audit --locked --no-dev --abandoned=report
+
       - name: تجهيز البيئة + المفاتيح
         working-directory: 01_backend
         run: |

@@ -133,7 +133,7 @@ class _EmailIdentityDialogState extends State<EmailIdentityDialog> {
             if (_challenge == null) TextFormField(
               controller: _password,
               enabled: !_busy,
-              obscureText: true,
+              autocorrect: false, enableSuggestions: false, obscureText: true,
               decoration: InputDecoration(labelText: 'email_identity_password'.tr),
               validator: (value) => value == null || value.isEmpty ? 'email_identity_password_required'.tr : null,
             ),

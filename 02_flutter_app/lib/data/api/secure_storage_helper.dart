@@ -73,7 +73,11 @@ class SecureStorageHelper {
   /// يجلب الـ token. لو غير موجود في secure storage، يحاول الـ SP (للـ migration).
   Future<String?> getToken() async {
     final fromSecure = await _storage.read(key: AppConstants.token);
-    if (fromSecure != null) return fromSecure;
+    if (fromSecure != null) {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.containsKey(AppConstants.token)) await prefs.remove(AppConstants.token);
+      return fromSecure;
+    }
 
     // Migration path: لو لا يزال في SP القديم، انقله الآن
     try {
@@ -98,18 +102,29 @@ class SecureStorageHelper {
   Future<bool> hasToken() async => (await getToken()) != null;
 
   Future<void> removeToken() async {
+    final sp = await SharedPreferences.getInstance();
+    if (sp.containsKey(AppConstants.token) && !await sp.remove(AppConstants.token)) {
+      throw StateError('Could not remove legacy session');
+    }
     await _storage.delete(key: AppConstants.token);
-    // ولـ السلامة، نمسحه من SP أيضاً
-    try {
-      final sp = await SharedPreferences.getInstance();
-      await sp.remove(AppConstants.token);
-    } catch (_) {}
   }
 
   // -------- مفاتيح حساسة أخرى --------
 
   Future<void> setSecure(String key, String value) =>
       _storage.write(key: key, value: value);
+
+  Future<String?> migratePreference(String key, SharedPreferences prefs) async {
+    var value = await _storage.read(key: key);
+    if (prefs.containsKey(key)) {
+      if (value == null) {
+        value = prefs.getString(key);
+        if (value != null) await _storage.write(key: key, value: value);
+      }
+      await prefs.remove(key);
+    }
+    return value;
+  }
 
   Future<String?> getSecure(String key) => _storage.read(key: key);
 

@@ -59,7 +59,9 @@ class _AmialPinInputScreenState extends State<_AmialPinInputScreen> {
 
   void _confirm() {
     if (_pin.text.length < 4) return;
-    Get.back(result: _pin.text);
+    final pin = _pin.text;
+    _pin.clear();
+    Get.back(result: pin);
   }
 
   @override
@@ -174,7 +176,9 @@ class _AmialPinGateScreenState extends State<_AmialPinGateScreen> {
     });
     try {
       final api = Get.find<ApiClient>();
-      final r = await api.postData('/api/v1/amial/verify-pin', {'pin': _pin.text});
+      final pin = _pin.text;
+      _pin.clear();
+      final r = await api.postData('/api/v1/amial/verify-pin', {'pin': pin});
       final ok = r.statusCode == 200 &&
           r.body is Map &&
           r.body['success'] == true;

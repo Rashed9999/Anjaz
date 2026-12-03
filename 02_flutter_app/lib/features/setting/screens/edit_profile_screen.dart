@@ -79,7 +79,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       if (changed != true || !mounted) return;
       final repo = Get.find<AuthRepo>();
       await repo.removeUserToken();
-      repo.removeUserData();
+      await repo.removeUserData();
       if (!mounted) return;
       Get.offAllNamed(RouteHelper.getUnifiedLoginRoute());
       WidgetsBinding.instance.addPostFrameCallback((_) {

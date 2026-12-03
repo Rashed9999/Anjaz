@@ -119,6 +119,8 @@ class CustomTextFieldState extends State<CustomTextFieldWidget> {
             : widget.inputType == TextInputType.streetAddress ? [AutofillHints.fullStreetAddress]
             : widget.inputType == TextInputType.url ? [AutofillHints.url]
             : widget.inputType == TextInputType.visiblePassword ? [AutofillHints.password] : null,
+        autocorrect: !widget.isPassword,
+        enableSuggestions: !widget.isPassword,
         obscureText: widget.isPassword ? _obscureText : false,
         inputFormatters: widget.inputType == TextInputType.phone
             ? <TextInputFormatter>[FilteringTextInputFormatter.allow(RegExp('[0-9+]'))]

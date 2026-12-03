@@ -63,8 +63,9 @@ class EnforceIdempotency
         }
 
         $sendMoney = $request->is('api/v1/customer/send-money');
-        if ($sendMoney && empty($key)) {
-            return $this->errorResponse('IDEMPOTENCY_KEY_REQUIRED', 'مفتاح التحويل مطلوب', 400);
+        $withdrawRequest = $request->routeIs('amial.withdraw.request');
+        if (($sendMoney || $withdrawRequest || $request->routeIs('agent.counter.deposit')) && empty($key)) {
+            return $this->errorResponse('IDEMPOTENCY_KEY_REQUIRED', 'مفتاح عدم تكرار العملية مطلوب', 400);
         }
 
         if (empty($key)) {
@@ -82,7 +83,7 @@ class EnforceIdempotency
         // عزل نطاق agent_staff عن users لمنع تصادم المعرّفات في idempotency_keys.
         $endpoint = ($isAgentStaff ? 'agent_staff:' : '') . $request->method() . ' ' . $request->path();
 
-        if ($sendMoney || $request->routeIs('agent.counter.deposit')) {
+        if ($sendMoney || $withdrawRequest || $request->routeIs('agent.counter.deposit')) {
             // Commit the response, financial movement and key together.
             try {
                 return DB::transaction(function () use ($request, $next, $key, $userId, $endpoint) {

@@ -248,6 +248,10 @@ class FinancialGuardService
         $this->assertInTransaction();
         $amount = MoneyService::normalize($amount);
 
+        if (!MoneyService::isPositive($amount)) {
+            throw new \InvalidArgumentException('يجب أن يكون مبلغ الحجز موجباً');
+        }
+
         $wallet = $this->lockWallet($userId);
         if (!MoneyService::gte($wallet->current_balance, $amount)) {
             throw new InsufficientBalanceException($userId, $amount, (string)$wallet->current_balance);
@@ -332,6 +336,10 @@ class FinancialGuardService
         $this->assertInTransaction();
         $amount = MoneyService::normalize($amount);
 
+        if (!MoneyService::isPositive($amount)) {
+            throw new \InvalidArgumentException('يجب أن يكون مبلغ الحجز موجباً');
+        }
+
         $wallet = $this->lockWallet($userId);
         if (!MoneyService::gte($wallet->held_balance, $amount)) {
             throw new \RuntimeException("لا يوجد محجوز كافٍ لفكّه (user={$userId})");
@@ -384,6 +392,10 @@ class FinancialGuardService
     {
         $this->assertInTransaction();
         $amount = MoneyService::normalize($amount);
+
+        if (!MoneyService::isPositive($amount)) {
+            throw new \InvalidArgumentException('يجب أن يكون مبلغ الحجز موجباً');
+        }
 
         $wallet = $this->lockWallet($userId);
         if (!MoneyService::gte($wallet->held_balance, $amount)) {

@@ -19,7 +19,7 @@ return [
 
     'ttl_minutes' => 5,
     'resend_seconds' => 60,
-    'max_attempts' => 5,
+    'max_attempts' => 3,
     'verification_ttl_minutes' => (int) env('OTP_VERIFICATION_TTL_MINUTES', 10),
 
     // Explicit mailboxes for creating absent bootstrap phone accounts.

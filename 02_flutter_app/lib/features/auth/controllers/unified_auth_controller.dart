@@ -364,10 +364,10 @@ class UnifiedAuthController extends GetxController implements GetxService {
     try {
       final ll = meta['last_login'];
       if (ll is Map) {
-        final prefs = Get.find<SharedPreferences>();
-        await prefs.setString(_kLastLoginAt, (ll['at'] ?? '').toString());
-        await prefs.setString(_kLastLoginIp, (ll['ip'] ?? '').toString());
-        await prefs.setString(_kLastLoginZone, (ll['zone'] ?? '').toString());
+        final storage = SecureStorageHelper.instance;
+        await storage.setSecure(_kLastLoginAt, (ll['at'] ?? '').toString());
+        await storage.setSecure(_kLastLoginIp, (ll['ip'] ?? '').toString());
+        await storage.setSecure(_kLastLoginZone, (ll['zone'] ?? '').toString());
       }
     } catch (_) {/* غير حرج */}
   }
@@ -422,15 +422,15 @@ class UnifiedAuthController extends GetxController implements GetxService {
   }
 
   /// يقرأ آخر تسجيل دخول محفوظ (at, ip, zone) — أو null إن كانت أوّل مرة.
-  static ({String at, String ip, String zone})? readLastLogin() {
+  static Future<({String at, String ip, String zone})?> readLastLogin() async {
     try {
       final prefs = Get.find<SharedPreferences>();
-      final at = prefs.getString(_kLastLoginAt) ?? '';
+      final at = await SecureStorageHelper.instance.migratePreference(_kLastLoginAt, prefs) ?? '';
       if (at.isEmpty) return null;
       return (
         at: at,
-        ip: prefs.getString(_kLastLoginIp) ?? '',
-        zone: prefs.getString(_kLastLoginZone) ?? '',
+        ip: await SecureStorageHelper.instance.migratePreference(_kLastLoginIp, prefs) ?? '',
+        zone: await SecureStorageHelper.instance.migratePreference(_kLastLoginZone, prefs) ?? '',
       );
     } catch (_) {
       return null;

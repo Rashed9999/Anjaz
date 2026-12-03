@@ -323,7 +323,7 @@ class _MerchantOperationsCenterScreenState
             TextField(controller: code,
                 decoration: InputDecoration(labelText: 'ops_employee_code'.tr, hintText: 'CAS-01', border: OutlineInputBorder())),
             const SizedBox(height: 10),
-            TextField(controller: password, obscureText: true,
+            TextField(controller: password, autocorrect: false, enableSuggestions: false, obscureText: true,
                 decoration: InputDecoration(labelText: 'ops_password'.tr, border: OutlineInputBorder())),
             const SizedBox(height: 10),
             DropdownButtonFormField<int>(

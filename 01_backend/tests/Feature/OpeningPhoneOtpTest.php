@@ -101,11 +101,11 @@ class OpeningPhoneOtpTest extends TestCase
         $headers = ['Authorization' => 'Bearer '.$token];
         $this->postJson($base.'/request', [], $headers)->assertOk();
         $wrong = $code === '000000' ? '999999' : '000000';
-        for ($i = 0; $i < 5; $i++) {
+        for ($i = 0; $i < 3; $i++) {
             $this->postJson($base.'/confirm', ['code' => $wrong], $headers)->assertStatus(422);
         }
         $row = DB::table('otp_challenges')->where('purpose', 'opening_phone')->first();
-        $this->assertSame(5, (int) $row->attempts);
+        $this->assertSame(3, (int) $row->attempts);
         $this->assertNotNull($row->consumed_at);
         $this->postJson($base.'/confirm', ['code' => $code], $headers)->assertStatus(422);
         $this->assertDatabaseMissing('muwathaq_opening_evidences', ['application_id' => $application->id, 'kind' => 'phone']);

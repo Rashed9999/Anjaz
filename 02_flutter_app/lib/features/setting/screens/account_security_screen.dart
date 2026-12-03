@@ -308,7 +308,7 @@ class _AccountSecurityScreenState extends State<AccountSecurityScreen> {
       child: TextField(
         key: key,
         controller: c,
-        obscureText: true,
+        autocorrect: false, enableSuggestions: false, obscureText: true,
         keyboardType: digitsOnly ? TextInputType.number : TextInputType.text,
         inputFormatters:
             digitsOnly ? [FilteringTextInputFormatter.digitsOnly] : null,

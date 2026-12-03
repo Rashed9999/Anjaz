@@ -292,7 +292,7 @@ class _ForgetPinScreenState extends State<ForgetPinScreen> {
       }
       final repo = Get.find<AuthRepo>();
       await repo.removeUserToken();
-      repo.removeUserData();
+      await repo.removeUserData();
       if (!mounted) return;
       setState(() => _stage = 3);
     } catch (_) {
@@ -483,7 +483,7 @@ class _ForgetPinScreenState extends State<ForgetPinScreen> {
           TextField(
             controller: _secret,
             keyboardType: _pinMode ? TextInputType.number : TextInputType.visiblePassword,
-            obscureText: _obscure,
+            autocorrect: false, enableSuggestions: false, obscureText: _obscure,
             maxLength: _pinMode ? 6 : 64,
             inputFormatters: _pinMode
                 ? [
@@ -505,7 +505,7 @@ class _ForgetPinScreenState extends State<ForgetPinScreen> {
           TextField(
             controller: _confirm,
             keyboardType: _pinMode ? TextInputType.number : TextInputType.visiblePassword,
-            obscureText: _obscure,
+            autocorrect: false, enableSuggestions: false, obscureText: _obscure,
             maxLength: _pinMode ? 6 : 64,
             inputFormatters: _pinMode
                 ? [

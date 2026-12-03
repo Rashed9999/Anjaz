@@ -487,9 +487,6 @@ class NotificationHelper {
           : (message.notification?.body?.trim() ?? 'notif_default_body'.tr);
       final messageType = message.data['type']?.toString();
 
-      if (kDebugMode) {
-        debugPrint('onMessage: $title/$body \n ${message.data}');
-      }
 
       // 1) إشعار النظام المحلي (بمعرّف مستقلّ لا يمسح سابقه) + بانر داخل التطبيق
       showNotification(message, flutterLocalNotificationsPlugin);

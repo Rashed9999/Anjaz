@@ -95,13 +95,13 @@ class OtpPolicyBoundariesTest extends TestCase
         $service->verify($second['challenge_id'], $email, 'registration', $secondCode);
     }
 
-    public function test_fourth_wrong_attempt_is_invalid_and_fifth_locks(): void
+    public function test_third_wrong_attempt_locks(): void
     {
         $email = 'boundary-attempts@example.test';
         $service = app(EmailOtpService::class);
         $challenge = $this->issue($email);
 
-        for ($i = 1; $i <= 3; $i++) {
+        for ($i = 1; $i <= 2; $i++) {
             try {
                 $service->verify($challenge['challenge_id'], $email, 'registration', '000000');
             } catch (RuntimeException $e) {
@@ -111,14 +111,7 @@ class OtpPolicyBoundariesTest extends TestCase
 
         try {
             $service->verify($challenge['challenge_id'], $email, 'registration', '000000');
-            $this->fail('المحاولة الرابعة يجب أن تُرفض');
-        } catch (RuntimeException $e) {
-            $this->assertSame('OTP_INVALID', $e->getMessage());
-        }
-
-        try {
-            $service->verify($challenge['challenge_id'], $email, 'registration', '000000');
-            $this->fail('المحاولة الخامسة يجب أن تقفل الرمز');
+            $this->fail('المحاولة الثالثة يجب أن تقفل الرمز');
         } catch (RuntimeException $e) {
             $this->assertSame('OTP_LOCKED', $e->getMessage());
         }

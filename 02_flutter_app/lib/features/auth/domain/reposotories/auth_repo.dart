@@ -161,10 +161,12 @@ class AuthRepo extends GetxService{
    /// Sync wrapper للـ token (للـ controllers التي تتوقع sync).
    /// **مهم:** يجب استدعاء [primeTokenCache] في splash قبل استخدامه.
    String? _cachedToken;
+   String _cachedProfile = '';
 
    /// يجب استدعاؤه في bootstrap (splash).
    Future<void> primeTokenCache() async {
      _cachedToken = await SecureStorageHelper.instance.getToken();
+     _cachedProfile = await SecureStorageHelper.instance.migratePreference(AppConstants.userData, sharedPreferences) ?? '';
      if (_cachedToken != null) {
        apiClient.token = _cachedToken;
        apiClient.updateHeader(_cachedToken!);
@@ -226,7 +228,7 @@ class AuthRepo extends GetxService{
      accessibility: KeychainAccessibility.first_unlock,
    );
 
-   AndroidOptions _getAndroidOptions() => const AndroidOptions();
+   AndroidOptions _getAndroidOptions() => const AndroidOptions(encryptedSharedPreferences: true);
 
    Future<String> readSecureData(String key) async {
      String value = "";
@@ -271,20 +273,19 @@ class AuthRepo extends GetxService{
      return containsKey;
    }
 
-   Future<void> setUserData(UserShortDataModel userData) async{
-     try{
-       await sharedPreferences.setString(AppConstants.userData, jsonEncode(userData.toJson()));
-     }
-     catch(e){
-       rethrow;
-     }
+   Future<void> setUserData(UserShortDataModel userData) async {
+     final value = jsonEncode(userData.toJson());
+     await SecureStorageHelper.instance.setSecure(AppConstants.userData, value);
+     _cachedProfile = value;
    }
 
-   void removeUserData()=> sharedPreferences.remove(AppConstants.userData);
-
-   String getUserData() {
-     return sharedPreferences.getString(AppConstants.userData) ?? '';
+   Future<void> removeUserData() async {
+     _cachedProfile = '';
+     await sharedPreferences.remove(AppConstants.userData);
+     await SecureStorageHelper.instance.removeSecure(AppConstants.userData);
    }
+
+   String getUserData() => _cachedProfile;
 
    Future<void> setTourWidgetStatus(bool newValue) async {
      sharedPreferences.setBool(AppConstants.showTourWidget, newValue);

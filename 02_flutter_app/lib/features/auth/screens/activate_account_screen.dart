@@ -299,7 +299,7 @@ class _ActivateAccountScreenState extends State<ActivateAccountScreen> {
                           const SizedBox(height: 6),
                           TextFormField(
                             controller: _password,
-                            obscureText: _obscure,
+                            autocorrect: false, enableSuggestions: false, obscureText: _obscure,
                             decoration: InputDecoration(
                               labelText: 'auth_activate_password_label'.tr,
                               prefixIcon: const Icon(Icons.lock_outline),
@@ -325,7 +325,7 @@ class _ActivateAccountScreenState extends State<ActivateAccountScreen> {
                           const SizedBox(height: 12),
                           TextFormField(
                             controller: _password2,
-                            obscureText: _obscure,
+                            autocorrect: false, enableSuggestions: false, obscureText: _obscure,
                             decoration: InputDecoration(
                               labelText: 'auth_activate_password_confirm'.tr,
                               prefixIcon: const Icon(Icons.lock_reset_outlined),
@@ -338,7 +338,7 @@ class _ActivateAccountScreenState extends State<ActivateAccountScreen> {
                           const SizedBox(height: 12),
                           TextFormField(
                             controller: _pin,
-                            obscureText: true,
+                            autocorrect: false, enableSuggestions: false, obscureText: true,
                             keyboardType: TextInputType.number,
                             maxLength: 6,
                             inputFormatters: [
@@ -367,7 +367,7 @@ class _ActivateAccountScreenState extends State<ActivateAccountScreen> {
                           const SizedBox(height: 12),
                           TextFormField(
                             controller: _pin2,
-                            obscureText: true,
+                            autocorrect: false, enableSuggestions: false, obscureText: true,
                             keyboardType: TextInputType.number,
                             maxLength: 6,
                             inputFormatters: [
