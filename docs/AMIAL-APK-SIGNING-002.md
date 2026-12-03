@@ -19,7 +19,7 @@ Android لا يسمح بتحديث تطبيق يحمل نفس `applicationId` إ
 - Package: `amialpay.com`
 - Alias: `amial`
 - Certificate SHA-256:
-  `1DB2799F07DAD246A5163FC5FA9CA813B47DD65B6DB55EB296632BED3BBABCC7`
+  `20A88CA1B30DE96E03E412B4CCCD8E55E6E9068C0B954497FBD357EA41332779`
 
 البصمة ليست سراً؛ المفتاح الخاص وكلمة مروره هما السر.
 

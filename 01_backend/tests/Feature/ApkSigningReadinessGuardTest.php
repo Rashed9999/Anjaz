@@ -106,7 +106,7 @@ class ApkSigningReadinessGuardTest extends TestCase
         $workflow = $this->read('.github/workflows/ci.yml');
         $this->assertStringContainsString('AMIAL_ANDROID_KEYSTORE_B64', $workflow);
         $this->assertStringContainsString('AMIAL_ANDROID_KEYSTORE_PASSWORD', $workflow);
-        $this->assertStringContainsString('1db2799f07dad246a5163fc5fa9ca813b47dd65b6db55eb296632bed3bbabcc7', strtolower($workflow));
+        $this->assertStringContainsString('20a88ca1b30de96e03e412b4cccd8e55e6e9068c0b954497fbd357ea41332779', strtolower($workflow));
         $this->assertStringContainsString('توقيع APK لا يطابق هوية أميال الثابتة', $workflow);
 
         // AMIAL-APK-BUILD-MODE-004 — غياب أسرار Release لا يجوز أن يحوّل
