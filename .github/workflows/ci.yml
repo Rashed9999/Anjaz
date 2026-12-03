@@ -82,6 +82,30 @@ jobs:
   # ──────────────────────────────────────────────────────────
   # 2) اختبارات الباكند الكاملة (PHPUnit) — القلب
   # ──────────────────────────────────────────────────────────
+  dependency-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          extensions: mbstring, pdo_mysql, gd, zip, bcmath, intl, exif, imagick
+      - name: Audit locked production Composer packages
+        working-directory: 01_backend
+        run: composer audit --locked --no-dev --abandoned=report
+
+      - name: Resolve candidate security updates for review
+        if: failure() && github.event_name == 'pull_request'
+        working-directory: 01_backend
+        run: |
+          composer update dompdf/dompdf guzzlehttp/guzzle laravel/framework league/commonmark league/flysystem phpseclib/phpseclib symfony/http-foundation symfony/http-kernel symfony/mailer symfony/mime symfony/routing --with-all-dependencies --minimal-changes --no-install --no-scripts --no-interaction
+          composer audit --locked --no-dev --abandoned=report
+      - uses: actions/upload-artifact@v4
+        if: failure() && github.event_name == 'pull_request'
+        with:
+          name: candidate-composer-lock
+          path: 01_backend/composer.lock
+
   backend:
     name: اختبارات الباكند (PHPUnit)
     runs-on: ubuntu-latest
@@ -133,10 +157,6 @@ jobs:
       - name: تثبيت الحزم
         working-directory: 01_backend
         run: composer install --prefer-dist --no-progress --no-interaction
-
-      - name: Audit locked production Composer packages
-        working-directory: 01_backend
-        run: composer audit --locked --no-dev --abandoned=report
 
       - name: تجهيز البيئة + المفاتيح
         working-directory: 01_backend
@@ -675,7 +695,7 @@ jobs:
     # موقع أميال (Laravel/Docker) وتطبيق Flutter منتجان مستقلان. فشل اختبار
     # واجهة الجوال يبقى أحمر ويمنع بناء APK، لكنه لا يترك موقع الويب متوقفاً
     # بعدما اجتاز فحصه البنيوي واختبارات الباكند وبناء الصورة المنشورة.
-    needs: [structural, backend, docker]
+    needs: [structural, dependency-audit, backend, docker, flutter]
     # **ولا نشرَ من زرّ بناء APK** — انظر `AMIAL-CI-APK-002` أعلاه.
     if: >-
       (github.event_name != 'workflow_dispatch' || inputs.run_mode == 'full_ci')
