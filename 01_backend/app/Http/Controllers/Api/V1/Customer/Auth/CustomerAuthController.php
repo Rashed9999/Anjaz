@@ -723,16 +723,14 @@ class CustomerAuthController extends Controller
         return $linkedWebsites;
     }
 
-    public function removeAccount(Request $request): JsonResponse
+    public function removeAccount(Request $request, \App\Services\Support\SupportTicketService $tickets): JsonResponse
     {
-        $customer = $this->user->find($request->user()->id);
-        if(isset($customer)) {
-            Helpers::file_remover('customer/', $customer->image);
-            $customer->delete();
-        } else {
-            return response()->json(['status_code' => 404, 'message' => translate('Not found')], 200);
-        }
-        return response()->json(['status_code' => 200, 'message' => translate('Successfully deleted')], 200);
+        $ticket = $tickets->requestAccountDeletion($request->user());
+
+        return response()->json([
+            'ticket_number' => $ticket->ticket_number,
+            'message' => 'تم تسجيل طلب حذف الحساب والبيانات',
+        ], 202);
     }
 
     public function updateKycInformation(Request $request): JsonResponse

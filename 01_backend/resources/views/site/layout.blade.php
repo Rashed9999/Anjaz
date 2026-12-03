@@ -98,7 +98,8 @@
             <div>© {{ date('Y') }} أميال باي — جميع الحقوق محفوظة</div>
             <div>
                 <a href="{{ route('site.terms') }}" style="display:inline">الشروط</a> ·
-                <a href="{{ route('site.privacy') }}" style="display:inline">الخصوصيّة</a>
+                <a href="{{ route('site.privacy') }}" style="display:inline">الخصوصيّة</a> ·
+                <a href="{{ route('site.delete-account') }}" style="display:inline">طلب حذف الحساب</a>
             </div>
         </div>
     </div>

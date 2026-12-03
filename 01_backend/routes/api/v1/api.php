@@ -44,6 +44,8 @@ Route::middleware(['throttle:100,1'])->group(function () {
                 Route::get('get-notification', [NotificationController::class, 'getCustomerNotification']);
                 Route::get('get-requested-money', [CustomerAuthController::class, 'getRequestedMoney']);
                 Route::get('get-own-requested-money', [CustomerAuthController::class, 'getOwnRequestedMoney']);
+                Route::post('account-deletion-requests', [CustomerAuthController::class, 'removeAccount'])
+                    ->middleware('throttle:5,10');
                 Route::delete('remove-account', [CustomerAuthController::class, 'removeAccount']);
                 Route::put('update-kyc-information', [CustomerAuthController::class, 'updateKycInformation']);
 

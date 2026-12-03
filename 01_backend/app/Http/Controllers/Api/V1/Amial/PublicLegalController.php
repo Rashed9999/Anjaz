@@ -27,13 +27,13 @@ class PublicLegalController extends AmialApiController // AMIAL-FIX-007
     private const DOCS = [
         'terms' => [
             'title' => 'شروط الاستخدام',
-            'version' => '1.0',
-            'updated_at' => '2026-01-01',
+            'version' => '1.1',
+            'updated_at' => '2026-12-03',
         ],
         'privacy' => [
             'title' => 'سياسة الخصوصية',
-            'version' => '1.0',
-            'updated_at' => '2026-01-01',
+            'version' => '1.1',
+            'updated_at' => '2026-12-03',
         ],
         'kyc' => [
             'title' => 'سياسة اعرف عميلك (KYC)',

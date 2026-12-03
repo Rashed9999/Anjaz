@@ -1,7 +1,7 @@
 name: amial_pay
 description: Amial Pay - دفع سريع وآمن
 publish_to: 'none'
-version: 1.97.0+1970
+version: 1.97.1+1971
 
 environment:
   sdk: ^3.8.1

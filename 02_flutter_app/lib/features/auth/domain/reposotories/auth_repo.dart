@@ -32,7 +32,7 @@ class AuthRepo extends GetxService{
      );
    }
    Future<Response> deleteUser() async {
-     return await apiClient.deleteData(AppConstants.customerRemove);
+     return await apiClient.postData(AppConstants.customerRemove, {});
    }
 
 

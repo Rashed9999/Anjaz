@@ -313,18 +313,18 @@ class AuthController extends GetxController implements GetxService {
     _isLoading = true;
     update();
     Get.back();
-    Response response = await authRepo.deleteUser();
-
-    if (response.statusCode == 200) {
-      Get.find<SplashController>().removeSharedData();
-      showCustomSnackBarHelper('your_account_remove_successfully'.tr);
-      Get.offAllNamed(RouteHelper.getSplashRoute());
-    }else{
-      Get.back();
-      ApiChecker.checkApi(response);
+    try {
+      final response = await authRepo.deleteUser();
+      if (response.statusCode == 202 && response.body is Map) {
+        final reference = response.body['ticket_number'];
+        showCustomSnackBarHelper('تم تسجيل طلب حذف الحساب. رقم المتابعة: $reference', isError: false);
+      } else {
+        ApiChecker.checkApi(response);
+      }
+    } finally {
+      _isLoading = false;
+      update();
     }
-    _isLoading = false;
-    update();
   }
 
 

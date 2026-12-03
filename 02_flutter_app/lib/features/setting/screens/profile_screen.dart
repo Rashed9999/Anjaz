@@ -374,7 +374,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     child: widget.MenuItem(image: Images.logOut,title: 'logout'.tr),
                     onTap:() => Get.find<ProfileController>().logOut(context),
                   ),
-                  if(splashController.configModel?.selfDelete == true) CustomInkWellWidget(
+                  CustomInkWellWidget(
                     child: widget.MenuItem( image: Images.selfDelete, title: 'delete_account'.tr,
                     ),
                     onTap: () {
@@ -382,7 +382,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           CustomDialogWidget(
                             icon: Icons.question_mark_sharp,
                             title: 'are_you_sure_to_delete_account'.tr,
-                            description: 'it_will_remove_your_all_information'.tr,
+                            description: 'نراجع هويتك والرصيد والعمليات المعلقة ثم نعالج حذف الحساب وبياناته. قد يلزم الاحتفاظ بسجلات مالية أو أمنية. سيظهر رقم لمتابعة طلبك.',
                             onTapFalseText: 'no'.tr,
                             onTapTrueText: 'yes'.tr,
                             isFailed: true,

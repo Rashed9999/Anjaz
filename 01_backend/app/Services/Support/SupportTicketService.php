@@ -37,7 +37,7 @@ class SupportTicketService
      *
      * @throws DomainException إن كان الموضوع فارغاً أو الصنف/الأولويّة غير معروفين
      */
-    public function open(User $actor, User $subject, array $data): SupportTicket
+    public function open(?User $actor, User $subject, array $data): SupportTicket
     {
         $title = trim((string) ($data['subject'] ?? ''));
 
@@ -61,7 +61,7 @@ class SupportTicketService
             $t = SupportTicket::create([
                 'ticket_number' => SupportTicket::nextTicketNumber(),
                 'user_id' => $subject->id,
-                'opened_by_admin_id' => $actor->id,
+                'opened_by_admin_id' => $actor?->id,
                 'transaction_ref' => $data['transaction_ref'] ?? null,
                 'category' => $category,
                 'priority' => $priority,
@@ -72,7 +72,7 @@ class SupportTicketService
 
             SupportTicketEvent::create([
                 'ticket_id' => $t->id,
-                'admin_id' => $actor->id,
+                'admin_id' => $actor?->id,
                 'event_type' => 'created',
                 'new_value' => 'open',
                 'note' => $t->subject,
@@ -82,8 +82,8 @@ class SupportTicketService
         });
 
         $this->audit->record([
-            'actor_type' => 'admin',
-            'actor_user_id' => $actor->id,
+            'actor_type' => $actor ? 'admin' : 'system',
+            'actor_user_id' => $actor?->id,
             'subject_type' => 'support_ticket',
             'subject_id' => (string) $ticket->id,
             'action' => 'SUPPORT_TICKET_CREATED',
@@ -92,6 +92,22 @@ class SupportTicketService
         ]);
 
         return $ticket->fresh();
+    }
+
+    public function requestAccountDeletion(User $customer): SupportTicket
+    {
+        return DB::transaction(function () use ($customer) {
+            $owner = User::customer()->lockForUpdate()->findOrFail($customer->id);
+            $existing = SupportTicket::where('user_id', $owner->id)
+                ->where('category', 'account_deletion')
+                ->whereIn('status', self::OPEN_STATUSES)->first();
+
+            return $existing ?? $this->open(null, $owner, [
+                'subject' => 'طلب حذف حساب أميال باي وبياناته',
+                'category' => 'account_deletion',
+                'description' => 'تحقق من صاحب الحساب عبر قناته المسجلة قبل التنفيذ، وراجع الرصيد والعمليات المعلقة والسجلات واجبة الاحتفاظ. أخطر العميل بالنتيجة.',
+            ]);
+        }, 3);
     }
 
     /**

@@ -51,7 +51,7 @@ void main() {
   group('الأذونات التي يعتمد عليها التطبيق', () {
     test('الموقع — تحديد المحافظة تلقائياً', () {
       expect(manifest, contains('ACCESS_COARSE_LOCATION'));
-      expect(manifest, contains('ACCESS_FINE_LOCATION'));
+      expect(manifest, contains('android.permission.ACCESS_FINE_LOCATION" tools:node="remove"'));
     });
 
     test('الكاميرا — مسح رموز الدفع', () {

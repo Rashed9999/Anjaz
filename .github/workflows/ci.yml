@@ -556,6 +556,39 @@ jobs:
           echo "== SHA256 =="
           sha256sum "$APK" | tee "build/installable/SHA256SUMS.txt"
 
+      - name: Build and verify Google Play bundle
+        if: env.APK_SIGNING_MODE == 'official'
+        run: |
+          set -euo pipefail
+          flutter build appbundle --release --obfuscate --split-debug-info=build/play-symbols
+          bundle=build/app/outputs/bundle/release/app-release.aab
+          mkdir -p build/play
+          jarsigner -verify "$bundle"
+          keytool -J-Duser.language=en -printcert -jarfile "$bundle" > build/play/bundle-certificate.txt
+          bundle_cert=$(awk '/SHA256:/ {gsub(/:/,"",$2); print tolower($2); exit}' build/play/bundle-certificate.txt)
+          signer=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
+          "$signer" verify --print-certs "$APK_PATH" > build/play/apk-certificate.txt
+          apk_cert=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' build/play/apk-certificate.txt)
+          test -n "$apk_cert" && test "$bundle_cert" = "$apk_cert"
+          aapt=$(find "$ANDROID_HOME/build-tools" -type f -name aapt2 | sort -V | tail -1)
+          "$aapt" dump permissions "$APK_PATH" > build/play/apk-permissions.txt
+          "$aapt" dump badging "$APK_PATH" > build/play/apk-badging.txt
+          target=$(sed -n "s/^targetSdkVersion:'\([0-9]*\)'.*/\1/p" build/play/apk-badging.txt)
+          test "$target" -ge 36
+          if grep -Eq "android.permission.(READ_SMS|RECEIVE_SMS|SEND_SMS|ACCESS_FINE_LOCATION|READ_MEDIA_IMAGES|READ_MEDIA_VIDEO|RECORD_AUDIO|BLUETOOTH_SCAN)'" build/play/apk-permissions.txt; then
+            echo "::error::Unexpected permission in the release manifest"
+            exit 1
+          fi
+          cp "$bundle" build/play/AmialPay.aab
+          (cd build/play && sha256sum AmialPay.aab > SHA256SUMS.txt)
+
+      - uses: actions/upload-artifact@v4
+        if: env.APK_SIGNING_MODE == 'official'
+        with:
+          name: amial-google-play-${{ github.sha }}
+          path: 02_flutter_app/build/play/
+          if-no-files-found: error
+
       - uses: actions/upload-artifact@v4
         with:
           name: amial-${{ env.APK_BUILD_TYPE }}-${{ env.APK_SIGNING_MODE }}-installable-${{ github.sha }}

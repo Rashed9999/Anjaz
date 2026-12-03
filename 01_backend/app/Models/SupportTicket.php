@@ -15,7 +15,7 @@ class SupportTicket extends Model
     public const STATUSES = ['open', 'investigating', 'waiting_customer', 'resolved', 'closed'];
     public const CATEGORIES = [
         'missing_transfer', 'wrong_recipient', 'forgot_pin', 'fraud_suspect',
-        'account_access', 'balance_issue', 'other',
+        'account_access', 'account_deletion', 'balance_issue', 'other',
     ];
     public const PRIORITIES = ['low', 'normal', 'high', 'urgent'];
 
