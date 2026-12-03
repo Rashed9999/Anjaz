@@ -501,12 +501,12 @@ class AccountRecoveryService
      */
     private function cancelActiveRequests(User $user, string $reason): void
     {
-        AccountRecoveryRequest::where('user_id', $user->id)
-            ->whereIn('status', ['pending_otp', 'pending_review'])
-            ->update([
-                'status' => 'cancelled',
-                'admin_notes' => DB::raw("CONCAT(COALESCE(admin_notes,''), '\n', " . DB::getPdo()->quote($reason) . ")"),
-            ]);
+        DB::update(
+            "UPDATE account_recovery_requests
+             SET status = ?, admin_notes = CONCAT(COALESCE(admin_notes, ''), ?), updated_at = ?
+             WHERE user_id = ? AND status IN (?, ?)",
+            ['cancelled', "\n" . $reason, now(), $user->id, 'pending_otp', 'pending_review'],
+        );
     }
 
     /**

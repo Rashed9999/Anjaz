@@ -135,7 +135,7 @@ class BranchController extends AmialApiController // AMIAL-FIX-007
         }
 
         try {
-            $branch = $this->svc->update($branch, $request->all());
+            $branch = $this->svc->update($branch, $v->validated());
         } catch (\InvalidArgumentException $e) {
             return $this->error('INVALID', $e->getMessage(), 422);
         }
