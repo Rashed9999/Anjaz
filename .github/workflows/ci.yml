@@ -94,18 +94,6 @@ jobs:
         working-directory: 01_backend
         run: composer audit --locked --no-dev --abandoned=report
 
-      - name: Resolve candidate security updates for review
-        if: failure() && github.event_name == 'pull_request'
-        working-directory: 01_backend
-        run: |
-          composer update dompdf/dompdf guzzlehttp/guzzle laravel/framework league/commonmark league/flysystem phpseclib/phpseclib symfony/http-foundation symfony/http-kernel symfony/mailer symfony/mime symfony/routing --with-all-dependencies --minimal-changes --no-install --no-scripts --no-interaction
-          composer audit --locked --no-dev --abandoned=report
-      - uses: actions/upload-artifact@v4
-        if: failure() && github.event_name == 'pull_request'
-        with:
-          name: candidate-composer-lock
-          path: 01_backend/composer.lock
-
   backend:
     name: اختبارات الباكند (PHPUnit)
     runs-on: ubuntu-latest

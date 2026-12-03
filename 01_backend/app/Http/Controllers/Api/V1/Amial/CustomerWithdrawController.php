@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1\Amial;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\CustomerWithdrawalRequest;
 use App\Models\AgentProfile;
 use App\Models\User;
 use App\Models\WithdrawalRequest;
@@ -30,14 +31,8 @@ class CustomerWithdrawController extends Controller
 
     // ---- جهة العميل ----
 
-    public function request(Request $request): JsonResponse
+    public function request(CustomerWithdrawalRequest $request): JsonResponse
     {
-        $v = Validator::make($request->all(), [
-            'amount' => 'required|numeric|min:0.01',
-            'pin' => 'sometimes|nullable|string|digits_between:4,6',
-        ]);
-        if ($v->fails()) return $this->validationError($v);
-
         $user = $request->user();
         if ((int) $user->type === MERCHANT_TYPE) {
             return $this->error('WITHDRAW_REQUEST_FAILED', 'حساب التاجر يسحب من «سحب نقدي عبر وكيل» في لوحة التاجر.', 422);
