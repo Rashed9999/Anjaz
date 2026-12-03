@@ -126,11 +126,23 @@ class MuwathaqReviewerOperationsTest extends TestCase
     {
         $body = json_encode($payload, JSON_THROW_ON_ERROR);
         $timestamp = (string) time();
+        $nonce = Str::random(24);
+        $path = (string) parse_url($uri, PHP_URL_PATH);
+        $query = (string) (parse_url($uri, PHP_URL_QUERY) ?? '');
+        $canonical = \App\Http\Middleware\VerifyMuwathaqSignature::canonical(
+            $timestamp,
+            $nonce,
+            $method,
+            $path,
+            $query,
+            $body,
+        );
 
         return $this->call($method, $uri, [], [], [], [
             'CONTENT_TYPE' => 'application/json',
             'HTTP_X_MUWATHAQ_TIMESTAMP' => $timestamp,
-            'HTTP_X_MUWATHAQ_SIGNATURE' => hash_hmac('sha256', $timestamp.'.'.$body, 'reviewer-operations-test-secret'),
+            'HTTP_X_MUWATHAQ_NONCE' => $nonce,
+            'HTTP_X_MUWATHAQ_SIGNATURE' => hash_hmac('sha256', $canonical, 'reviewer-operations-test-secret'),
         ], $body);
     }
 }
