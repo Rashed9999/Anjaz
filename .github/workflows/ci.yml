@@ -524,7 +524,7 @@ jobs:
           test -n "$ACTUAL_CERT_SHA256"
 
           if [ "$APK_BUILD_TYPE" = "release" ] && [ "$APK_SIGNING_MODE" = "official" ]; then
-            EXPECTED_CERT_SHA256="1db2799f07dad246a5163fc5fa9ca813b47dd65b6db55eb296632bed3bbabcc7"
+            EXPECTED_CERT_SHA256="714dea1c23d0ef6290e3c2d475cc01714ce052998688dc0a856ccde6ef90bbe8"
             if [ "$(printf '%s' "$ACTUAL_CERT_SHA256" | tr '[:upper:]' '[:lower:]')" != "$EXPECTED_CERT_SHA256" ]; then
               echo "::error::توقيع APK لا يطابق هوية أميال الثابتة"
               echo "expected=$EXPECTED_CERT_SHA256"
