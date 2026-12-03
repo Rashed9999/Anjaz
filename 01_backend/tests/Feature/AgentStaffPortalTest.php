@@ -232,7 +232,7 @@ class AgentStaffPortalTest extends TestCase
 
         $this->postJson(route('agent.counter.deposit'), [
             'customer_id' => $customer->id, 'amount' => '30000',
-        ])->assertOk();
+        ], ['Idempotency-Key' => (string) \Illuminate\Support\Str::uuid()])->assertOk();
 
         $this->assertSame('30000.0000', (string) $shift->fresh()->cash_on_hand);
         $this->assertSame($safeBefore, (string) $this->mukalla->till->fresh()->cash_on_hand,
@@ -250,7 +250,7 @@ class AgentStaffPortalTest extends TestCase
 
         $r = $this->postJson(route('agent.counter.deposit'), [
             'customer_id' => $customer->id, 'amount' => '5000',
-        ])->assertStatus(422);
+        ], ['Idempotency-Key' => (string) \Illuminate\Support\Str::uuid()])->assertStatus(422);
 
         $this->assertStringContainsString('افتح ورديّتك', $r->json('message'));
     }
@@ -271,7 +271,7 @@ class AgentStaffPortalTest extends TestCase
 
         $r = $this->postJson(route('agent.counter.deposit'), [
             'customer_id' => $customer->id, 'amount' => '50000',
-        ])->assertStatus(422);
+        ], ['Idempotency-Key' => (string) \Illuminate\Support\Str::uuid()])->assertStatus(422);
 
         // **يُتحقَّق من السلوك لا من الصياغة.** كان يُطابَق نصٌّ حرفيّ،
         // فسقط الاختبار حين تحسّنت الرسالة — والسلوك لم يتغيّر بحرف.
@@ -294,7 +294,7 @@ class AgentStaffPortalTest extends TestCase
         $this->actingAs($this->tellerMukalla, 'agent_staff');
         $this->postJson(route('agent.counter.deposit'), [
             'customer_id' => $customer->id, 'amount' => '25000',
-        ])->assertOk();
+        ], ['Idempotency-Key' => (string) \Illuminate\Support\Str::uuid()])->assertOk();
 
         $fresh = $shift->fresh();
 

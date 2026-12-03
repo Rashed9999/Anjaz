@@ -550,7 +550,7 @@ class AgentWorkTimeTest extends TestCase
 
         $r = $this->postJson(route('agent.counter.deposit'), [
             'customer_id' => $customer->id, 'amount' => '1000',
-        ])->assertStatus(422);
+        ], ['Idempotency-Key' => (string) \Illuminate\Support\Str::uuid()])->assertStatus(422);
 
         $this->assertStringContainsString('استراحة', $r->json('message'));
     }
