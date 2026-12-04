@@ -48,4 +48,12 @@ class ProfessionalFinancialDocumentUiTest extends TestCase
             $this->assertStringContainsString('رقم', $source);
         }
     }
+
+    /** @test */
+    public function android_release_pins_the_ndk_required_by_native_plugins(): void
+    {
+        $gradle = file_get_contents(base_path('../02_flutter_app/android/app/build.gradle.kts'));
+
+        $this->assertStringContainsString('ndkVersion = "28.2.13676358"', $gradle);
+    }
 }

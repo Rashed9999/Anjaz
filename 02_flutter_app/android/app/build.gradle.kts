@@ -23,6 +23,9 @@ android {
     // AMIAL-BRANDING-001
     namespace = "amialpay.com"
     compileSdk = flutter.compileSdkVersion
+    // AMIAL-ANDROID-NDK-001 — `jni` و`integration_test` يطلبان هذا الحد.
+    // تثبيته يمنع اعتماد البناء على NDK الافتراضي المتحرك في Flutter.
+    ndkVersion = "28.2.13676358"
 
     defaultConfig {
         applicationId = "amialpay.com"
