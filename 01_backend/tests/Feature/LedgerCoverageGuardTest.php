@@ -45,6 +45,7 @@ class LedgerCoverageGuardTest extends TestCase
         'FinancialStatementsService' => 'قوائم مالية تقرأ قيود الدفتر وتفصل العملات؛ لا تنشئ قيوداً أو تعدل أرصدة',
         'CashLiquidityReportService' => 'تقارير التدفق والسيولة تقرأ الدفتر والمحافظ ولا تنفذ حركة مالية',
         'CustomerLedgerReportService' => 'ملخص العميل يقرأ كامل دفتره والأرصدة التشغيلية للعرض فقط بلا كتابة',
+        'FinancialTimeMachineService' => 'آلة الزمن المالية في AMIAL VAULT — تقرأ سطور الدفتر التاريخية وتبني لقطات أرشيفية للقراءة والتحقق فقط؛ لا تنشئ قيوداً ولا تغيّر أرصدة',
         'P1ControlReportService' => 'تقارير رقابية تقرأ محافظ الوكلاء وملفات الامتثال والتدقيق بلا تحريك مال',
         'P1MerchantOperationsReportService' => 'تقارير مخزون وذمم تقرأ أرصدة المصادر ولا تسجل بيعاً أو تحصيلاً',
 
