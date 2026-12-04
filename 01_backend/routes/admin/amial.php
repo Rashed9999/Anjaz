@@ -1124,19 +1124,19 @@ Route::prefix('vault')->name('vault.')->group(function () {
         ->name('documents.download');
 
     Route::post('/legal-holds', [$vc, 'requestLegalHold'])
-        ->middleware('platform:platform.vault.legal_hold.request')
+        ->middleware(['platform:platform.vault.legal_hold.request', 'amial.idempotency'])
         ->name('legal-holds.store');
 
     Route::post('/legal-holds/{id}/release', [$vc, 'requestReleaseLegalHold'])
         ->where('id', '[0-9]+')
-        ->middleware('platform:platform.vault.legal_hold.request')
+        ->middleware(['platform:platform.vault.legal_hold.request', 'amial.idempotency'])
         ->name('legal-holds.release');
 
     Route::post('/exports', [$vc, 'requestExport'])
-        ->middleware('platform:platform.vault.export.request')
+        ->middleware(['platform:platform.vault.export.request', 'amial.idempotency'])
         ->name('exports.store');
 
     Route::post('/integrity-run', [$vc, 'runIntegrity'])
-        ->middleware('platform:platform.vault.integrity.run')
+        ->middleware(['platform:platform.vault.integrity.run', 'amial.idempotency'])
         ->name('integrity.run');
 });

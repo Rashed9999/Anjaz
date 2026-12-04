@@ -388,6 +388,7 @@
                 @if($canRequestHold)
                     <form method="POST" action="{{ route('admin.amial.vault.legal-holds.store') }}" class="mb-3">
                         @csrf
+                        <input type="hidden" name="idempotency_key" value="{{ (string) \Illuminate\Support\Str::ulid() }}">
                         <div class="row g-2">
                             <div class="col-6">
                                 <select name="subject_type" class="form-select form-select-sm" required>
@@ -428,6 +429,7 @@
                             @if($lh->status === 'active' && $canRequestHold)
                                 <form method="POST" action="{{ route('admin.amial.vault.legal-holds.release', ['id' => $lh->id]) }}" class="d-flex gap-1 mt-1">
                                     @csrf
+                                    <input type="hidden" name="idempotency_key" value="{{ (string) \Illuminate\Support\Str::ulid() }}">
                                     <input type="text" name="reason_ar" class="form-control form-control-sm" required minlength="5" placeholder="سبب رفع التجميد">
                                     <button type="submit" class="btn btn-xs btn-outline-secondary">طلب رفع</button>
                                 </form>
@@ -447,6 +449,7 @@
                 @if($canRequestExport)
                     <form method="POST" action="{{ route('admin.amial.vault.exports.store') }}" class="mb-3">
                         @csrf
+                        <input type="hidden" name="idempotency_key" value="{{ (string) \Illuminate\Support\Str::ulid() }}">
                         <div class="row g-2">
                             <div class="col-7">
                                 <select name="scope_type" class="form-select form-select-sm" required>
@@ -500,6 +503,7 @@
                 @if($canRunIntegrity)
                     <form method="POST" action="{{ route('admin.amial.vault.integrity.run') }}" class="d-flex gap-2 mb-3">
                         @csrf
+                        <input type="hidden" name="idempotency_key" value="{{ (string) \Illuminate\Support\Str::ulid() }}">
                         <select name="scope" class="form-select form-select-sm">
                             <option value="full">فحص شامل (كل المحاور الأربعة)</option>
                             <option value="audit_chain">سلسلة بصمات التدقيق</option>
