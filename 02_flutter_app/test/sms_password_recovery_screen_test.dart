@@ -94,9 +94,10 @@ void main() {
     expect(find.byKey(const Key('recovery-email-field')), findsNothing);
     expect(find.text('771234567'), findsOneWidget);
 
-    // الخطوة 1: طلب رمز SMS
+    // الخطوة 1: طلب رمز SMS (لا نستعمل pumpAndSettle لأن مؤقت إعادة الإرسال الدوري يعمل 60 ثانية)
     await tester.tap(find.byKey(const Key('recovery-send-btn')));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
 
     expect(api.calls.length, 1);
     expect(api.calls[0]['method'], 'POST');
@@ -107,7 +108,8 @@ void main() {
     expect(find.byKey(const Key('recovery-otp-field')), findsOneWidget);
     await tester.enterText(find.byKey(const Key('recovery-otp-field')), '654321');
     await tester.tap(find.byKey(const Key('recovery-verify-btn')));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
 
     expect(api.calls.length, 2);
     expect(api.calls[1]['uri'], AppConstants.customerForgetPassVerification);
@@ -124,7 +126,8 @@ void main() {
       'Amial#2026Pass',
     );
     await tester.tap(find.byKey(const Key('recovery-finish-btn')));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
 
     expect(api.calls.length, 3);
     expect(api.calls[2]['method'], 'PUT');
