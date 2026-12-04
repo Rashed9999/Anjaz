@@ -50,6 +50,20 @@ class PlatformRoleEnforcementTest extends TestCase
         return $u->fresh();
     }
 
+    public function test_permissions_follow_current_operator_status_even_after_a_cached_grant(): void
+    {
+        $operator = $this->admin('967770000190', PlatformRoleService::ADMIN);
+        $permission = 'platform.money.move';
+
+        $this->assertTrue($operator->hasPlatformPermission($permission));
+        $operator->is_active = 0;
+        $this->assertFalse($operator->hasPlatformPermission($permission));
+
+        $operator->is_active = 1;
+        $operator->type = CUSTOMER_TYPE;
+        $this->assertFalse($operator->hasPlatformPermission($permission));
+    }
+
     // ══════════════════════════════════════════════════════════════
     // ١) الغياب — العطل الصامت
     // ══════════════════════════════════════════════════════════════
