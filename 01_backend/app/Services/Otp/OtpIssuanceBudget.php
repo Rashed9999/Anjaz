@@ -57,34 +57,46 @@ final class OtpIssuanceBudget
         $advisory = in_array($driver, ['mysql', 'mariadb'], true);
         $held = [];
 
-        if ($advisory) {
-            foreach ($keys as $key) {
-                $name = 'otp_budget_' . substr($key, 0, 48);
-                $got = (int) (DB::selectOne('SELECT GET_LOCK(?, 10) AS acquired', [$name])->acquired ?? 0);
-                if ($got !== 1) {
-                    throw new RuntimeException('OTP_BUDGET_BUSY');
-                }
-                $held[] = $name;
-            }
-        } else {
-            foreach ($keys as $key) {
-                DB::table('otp_issuance_locks')->insertOrIgnore([
-                    'key' => $key, 'created_at' => $now, 'updated_at' => $now,
-                ]);
-                DB::table('otp_issuance_locks')->where('key', $key)->lockForUpdate()->first();
-            }
-        }
-
         $release = function () use (&$held): void {
-            foreach ($held as $name) {
-                DB::select('SELECT RELEASE_LOCK(?)', [$name]);
+            // Release in reverse order, attempting every acquired lock even
+            // if the connection fails while releasing one of them.
+            $firstError = null;
+            foreach (array_reverse($held) as $name) {
+                try {
+                    DB::select('SELECT RELEASE_LOCK(?)', [$name]);
+                } catch (\Throwable $e) {
+                    $firstError ??= $e;
+                }
             }
             $held = [];
+            if ($firstError !== null) {
+                throw $firstError;
+            }
         };
 
         try {
+            if ($advisory) {
+                foreach ($keys as $key) {
+                    $name = 'otp_budget_' . substr($key, 0, 48);
+                    $got = (int) (DB::selectOne('SELECT GET_LOCK(?, 10) AS acquired', [$name])->acquired ?? 0);
+                    if ($got !== 1) {
+                        throw new RuntimeException('OTP_BUDGET_BUSY');
+                    }
+                    $held[] = $name;
+                }
+            } else {
+                foreach ($keys as $key) {
+                    DB::table('otp_issuance_locks')->insertOrIgnore([
+                        'key' => $key, 'created_at' => $now, 'updated_at' => $now,
+                    ]);
+                    DB::table('otp_issuance_locks')->where('key', $key)->lockForUpdate()->first();
+                }
+            }
+
             $this->assertWithinBudget($identifier, $purpose, $userId, $now);
         } catch (\Throwable $e) {
+            // In particular, failure to acquire the second lock must not
+            // strand the first on a long-lived database connection.
             $release();
             throw $e;
         }

@@ -41,6 +41,38 @@ final class MessagingHealthService
                 ->where('delivery_status', 'expired')->where('created_at', '>=', now()->subDay())->count();
         }
 
+        // Operational counters describe stored challenge state, not carrier
+        // delivery guarantees. Never expose recipients, codes or provider IDs.
+        $otpByChannel = [];
+        $otpAvailable = Schema::hasTable('otp_challenges');
+        if ($otpAvailable) {
+            $since = now()->subDay();
+            $statuses = ['pending', 'sent', 'delivered', 'failed', 'unknown', 'unconfirmed',
+                'expired', 'locked', 'superseded'];
+            foreach (['sms', 'email', 'whatsapp'] as $channel) {
+                $query = DB::table('otp_challenges')->where('channel', $channel)
+                    ->where('created_at', '>=', $since);
+                $counts = (clone $query)->select('delivery_status')
+                    ->selectRaw('COUNT(*) AS total')->groupBy('delivery_status')
+                    ->pluck('total', 'delivery_status');
+                $bucket = array_fill_keys($statuses, 0);
+                $other = 0;
+                foreach ($counts as $status => $count) {
+                    if (array_key_exists($status, $bucket)) {
+                        $bucket[$status] = (int) $count;
+                    } else {
+                        $other += (int) $count;
+                    }
+                }
+                $otpByChannel[$channel] = [
+                    'total' => array_sum($bucket) + $other,
+                    'states' => $bucket,
+                    'other' => $other,
+                    'verified' => (clone $query)->whereNotNull('verified_at')->count(),
+                ];
+            }
+        }
+
         $queue = null;
         if (Schema::hasTable('jobs')) {
             $queue = (int) DB::table('jobs')->count();
@@ -50,6 +82,8 @@ final class MessagingHealthService
             'providers' => $providers,
             'outbox' => $outbox,
             'otp' => $otp,
+            'otp_available' => $otpAvailable,
+            'otp_by_channel_24h' => $otpByChannel,
             'queue_backlog' => $queue,
             'generated_at' => now()->toIso8601String(),
         ];
