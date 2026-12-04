@@ -108,7 +108,7 @@ class ProviderRegistry
     /**
      * يُجرّب مزوّدي القناة بالترتيب حتّى ينجح أحدهم.
      *
-     * @return string `success` · `error` · `not_found`
+     * @return string `success` · `error` · `not_found` · `unknown`
      */
     public function sendOtp(string $channel, string $to, string $otp): string
     {
@@ -121,6 +121,17 @@ class ProviderRegistry
         }
 
         foreach ($providers as $p) {
+            if ($p instanceof \App\Services\Messaging\Providers\Sms\PrivateSmsGateProvider) {
+                $result = $p->sendTrackedOtp($to, $otp);
+                if ($result['state'] === 'unknown') {
+                    // A second provider could duplicate a message already queued.
+                    return 'unknown';
+                }
+                if (in_array($result['state'], ['sent', 'delivered'], true)) {
+                    return 'success';
+                }
+                continue;
+            }
             if ($p->sendOtp($to, $otp)) {
                 return 'success';
             }

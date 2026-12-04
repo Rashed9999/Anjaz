@@ -14,6 +14,12 @@ return [
         3 => 'p3', // إشعارات عامة
     ],
 
+    'private_sms' => [
+        'journal_enabled' => (bool) env('AMIAL_SMS_JOURNAL_ENABLED', false),
+        'monitor_enabled' => (bool) env('AMIAL_SMS_MONITOR_ENABLED', false),
+        'heartbeat_max_age_seconds' => 300,
+    ],
+
     'outbox' => [
         'max_attempts' => 5,
         'max_backoff_minutes' => 60,

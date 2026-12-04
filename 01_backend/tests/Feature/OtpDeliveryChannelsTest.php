@@ -174,4 +174,19 @@ class OtpDeliveryChannelsTest extends TestCase
         $this->assertSame('email', $this->row($this->issue()['challenge_id'])->channel);
         Http::assertSentCount(1);
     }
+
+    #[Test]
+    public function uncertain_sms_does_not_fall_back_to_email_or_report_sent(): void
+    {
+        config(['amial_otp.account_activation_channel' => 'sms,email',
+            'amial_otp.resend.api_key' => 'rk_test']);
+        $this->registry('unknown');
+        Http::fake();
+        $issued = $this->issue();
+        $this->assertSame('unconfirmed', $issued['delivery_status']);
+        $this->assertSame('unknown', $this->row($issued['challenge_id'])->delivery_status);
+        $this->assertSame('sms', $this->row($issued['challenge_id'])->channel);
+        Http::assertNothingSent();
+    }
+
 }

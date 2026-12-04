@@ -221,3 +221,8 @@ Schedule::call(fn () => app(\App\Services\Muwathaq\MuwathaqEvidenceBridgeService
 Schedule::command('amial:business tick')->everyMinute()->withoutOverlapping(5)->onOneServer();
 // AMIAL-BUSINESS-CREDIT-001 — تذكير الديون مرة يومياً قبل الظهر بتوقيت عدن.
 Schedule::command('amial:business reminders')->dailyAt('10:17')->timezone('Asia/Aden')->withoutOverlapping(30)->onOneServer();
+
+// Opt-in private SMS monitoring only; no message sending or reconciliation.
+Schedule::command('amial:smsgate:monitor')->everyTwoMinutes()
+    ->when(fn () => config('messaging.private_sms.monitor_enabled', false))
+    ->withoutOverlapping(5)->onOneServer();
