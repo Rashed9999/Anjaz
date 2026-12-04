@@ -28,7 +28,7 @@ use Illuminate\Support\Facades\Storage;
  */
 class ReceiptDocumentService
 {
-    public const DOCUMENT_VERSION = '2';
+    public const DOCUMENT_VERSION = '3';
 
     private const MERCHANT_TYPES = [
         'pay_merchant', 'pos_payment', 'qr_payment', 'split_bill_payment',

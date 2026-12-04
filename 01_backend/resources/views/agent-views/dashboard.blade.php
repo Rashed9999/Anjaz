@@ -19,13 +19,15 @@
     <link href="{{ asset('assets/css/amial-tokens.css') }}" rel="stylesheet">
     <style>
         :root { --ag-navy:var(--amial-primary-dark); --ag-blue:var(--amial-primary); --ag-sky:#eaf2ff; --ag-line:var(--amial-border); }
-        .topbar { background:linear-gradient(120deg,var(--ag-navy),var(--ag-blue)); color:#fff; box-shadow:0 8px 28px rgba(2,31,92,.18); }
+        .topbar { position:relative; overflow:hidden; background:linear-gradient(120deg,var(--ag-navy),var(--ag-blue)); color:#fff; box-shadow:0 8px 28px rgba(2,31,92,.18); }
+        .topbar::after { content:""; position:absolute; width:280px; height:280px; border-radius:50%; inset:-190px auto auto 8%; background:rgba(254,202,30,.14); pointer-events:none; }
+        .topbar > * { position:relative; z-index:1; }
         .ag-brand-mark { width:38px; height:38px; display:grid; place-items:center; border-radius:12px; background:var(--amial-yellow); color:var(--ag-navy); font-weight:900; }
         .ag-shell { max-width:1440px; margin:auto; }
         .ag-tabs-wrap { position:sticky; top:0; z-index:1010; background:rgba(244,247,251,.94); backdrop-filter:blur(12px); padding:.75rem 0 .55rem; }
         .ag-tabs { flex-wrap:nowrap; overflow-x:auto; border:1px solid var(--ag-line); border-radius:14px; padding:5px; background:#fff; box-shadow:0 5px 18px rgba(25,50,90,.06); scrollbar-width:none; }
         .ag-tabs::-webkit-scrollbar { display:none; }
-        .ag-tabs .nav-link { white-space:nowrap; border:0!important; border-radius:10px; color:#44516a; font-weight:700; }
+        .ag-tabs .nav-link { min-height:42px; display:flex; align-items:center; white-space:nowrap; border:0!important; border-radius:10px; color:#44516a; font-weight:700; }
         .ag-tabs .nav-link.active { color:#fff; background:var(--ag-blue); box-shadow:0 5px 14px rgba(11,79,189,.22); }
         .ag-hero { color:#fff; background:linear-gradient(125deg,#082d6f,#0b56c6); border:0; border-radius:20px; overflow:hidden; position:relative; }
         .ag-hero::after { content:""; position:absolute; width:240px; height:240px; border-radius:50%; background:rgba(255,255,255,.07); inset:-100px auto auto -70px; }
@@ -33,7 +35,11 @@
         .ag-action { border:1px solid var(--ag-line); border-radius:16px; background:#fff; padding:1rem; height:100%; transition:.18s ease; }
         .ag-action:hover { transform:translateY(-2px); border-color:#a9c7f5; box-shadow:0 10px 24px rgba(25,50,90,.08); }
         .ag-action-icon { width:40px; height:40px; display:grid; place-items:center; border-radius:12px; background:var(--ag-sky); font-size:1.15rem; }
-        #ag .card { border-color:var(--ag-line); border-radius:16px; box-shadow:0 5px 18px rgba(25,50,90,.045); }
+        #ag .card { border-color:var(--ag-line); border-radius:18px; box-shadow:0 8px 24px rgba(25,50,90,.055); }
+        #ag .table thead th { color:var(--amial-primary-dark); background:#eef3ff; white-space:nowrap; }
+        #ag .form-control,#ag .form-select { min-height:42px; border-radius:10px; border-color:var(--ag-line); }
+        #ag .form-control:focus,#ag .form-select:focus { border-color:var(--ag-blue); box-shadow:0 0 0 .2rem rgba(5,51,145,.10); }
+        #ag .btn { border-radius:10px; font-weight:600; }
         .money { font-variant-numeric:tabular-nums; }
         /* الرصيدان بلونَي العلامة — النقدُ ذهبُها والإلكترونيُّ أزرقُها. */
         .cash { color:var(--amial-cash); } .emoney { color:var(--amial-emoney); }

@@ -104,6 +104,7 @@
             text-align: center;
         }
     </style>
+    @include('receipts.partials.professional-a4-styles')
 </head>
 <body>
 <div class="top-rule"></div>
@@ -200,6 +201,7 @@
 </table>
 
 <div class="notice">هذا السند صادر آلياً من سجل مالي مكتمل ولا يحتاج إلى ختم أو توقيع. الطباعة أو إعادة الطباعة لا تنشئ معاملة جديدة.</div>
+<div class="document-security-note">تحقق من تطابق رقم السند والمبلغ والحالة قبل الاعتماد. رمز QR مخصص للتحقق ولا يتضمن رصيد المحفظة أو رمز PIN أو بيانات دخول.</div>
 <div class="footer">أميال باي - مستند مالي إلكتروني - {{ config('amial.support_site', 'amialpay.com') }}</div>
 </body>
 </html>

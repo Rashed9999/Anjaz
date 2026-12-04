@@ -54,6 +54,7 @@
         .verify-code { color: #0b3f98; font-family: dejavusansmono, monospace; font-size: 10pt; font-weight: bold; }
         .legal { margin-top: 13px; text-align: center; color: #7b8698; font-size: 7.5pt; border-top: 1px solid #e6ebf2; padding-top: 8px; }
     </style>
+    @include('receipts.partials.professional-a4-styles')
 </head>
 <body>
 <div class="top"></div>
@@ -196,6 +197,7 @@
 <div class="legal"><strong>{{ $document['shift_line']['label'] }}:</strong> {{ $document['shift_line']['value'] }}</div>
 @endif
 
+<div class="document-security-note">تحقق من رقم الفاتورة والمبلغ والحالة قبل الاعتماد. رمز QR مخصص للتحقق ولا يتضمن رصيد المحفظة أو بيانات دخول.</div>
 <div class="legal">{{ $document['seller']['footer_note'] }}<br>فاتورة إلكترونية محفوظة في سجلات النشاط وأميال باي. إعادة الطباعة لا تنشئ عملية دفع جديدة.</div>
 </body>
 </html>

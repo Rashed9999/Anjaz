@@ -313,3 +313,65 @@ code {
     padding: .1rem .35rem;
     border-radius: .25rem;
 }
+
+/* AMIAL-WEB-UI-002 — غلاف مهني موحّد للإدارة والبوابات التشغيلية. */
+.admin-main {
+    min-height: 100vh;
+    background:
+        radial-gradient(circle at 92% 3%, rgba(5, 51, 145, .07), transparent 24rem),
+        var(--amial-background);
+}
+
+.admin-main > header {
+    position: sticky;
+    top: .75rem;
+    z-index: 1020;
+    padding: .8rem 1rem;
+    border: 1px solid rgba(229, 231, 235, .9);
+    border-radius: 1rem;
+    background: rgba(255, 255, 255, .92);
+    box-shadow: 0 8px 28px rgba(2, 31, 92, .07);
+    backdrop-filter: blur(14px);
+}
+
+.admin-main > header [data-testid="page-title"] {
+    color: var(--amial-primary-dark);
+    font-size: var(--amial-text-lg);
+    font-weight: 700;
+}
+
+.admin-main .card {
+    border: 1px solid rgba(229, 231, 235, .95);
+    box-shadow: 0 8px 24px rgba(2, 31, 92, .055);
+}
+
+.admin-main .table-responsive {
+    border-radius: var(--amial-radius);
+}
+
+.admin-main .table thead th {
+    color: var(--amial-primary-dark);
+    background: #eef3ff;
+    border-bottom-width: 1px;
+    font-size: var(--amial-text-sm);
+    white-space: nowrap;
+}
+
+.admin-main .form-control,
+.admin-main .form-select {
+    min-height: 42px;
+    border-color: var(--amial-border);
+    border-radius: var(--amial-radius-sm);
+}
+
+.admin-main .form-control:focus,
+.admin-main .form-select:focus {
+    border-color: var(--amial-primary-light);
+    box-shadow: 0 0 0 .2rem rgba(5, 51, 145, .1);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .admin-main .card,
+    .admin-main .btn { transition: transform .16s ease, box-shadow .16s ease; }
+    .admin-main .card:hover { box-shadow: 0 12px 30px rgba(2, 31, 92, .075); }
+}
