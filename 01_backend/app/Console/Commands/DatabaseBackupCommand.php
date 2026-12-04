@@ -142,7 +142,7 @@ class DatabaseBackupCommand extends Command
         // `AMIAL_BACKUP_REMOTE` يبقى على نسخةٍ محلّيّةٍ صالحة، **ويُرفع
         // عطلٌ يقول ذلك** فلا يُقرأ الصمتُ أماناً. (القاعدة السابعة.)
         // ══════════════════════════════════════════════════════════════
-        $this->shipOffsite($outFile);
+        $offsiteOk = $this->shipOffsite($outFile);
 
         // 6) Cleanup retention policy
         if (!$this->option('no-cleanup')) {
@@ -150,7 +150,7 @@ class DatabaseBackupCommand extends Command
             if ($deleted > 0) $this->info("🗑  حُذف {$deleted} backup قديم");
         }
 
-        return 0;
+        return $offsiteOk ? 0 : 1;
     }
 
     /**
@@ -246,7 +246,7 @@ class DatabaseBackupCommand extends Command
      * **ولا يُسقَط النسخُ بفشل الشحن:** النسخةُ المحلّيّةُ سليمةٌ ومحقَّقة،
      * وفشلُ الرفع يُرفَع عطلاً ويُقال — ولا يُلغي ما نجح.
      */
-    private function shipOffsite(string $file): void
+    private function shipOffsite(string $file): bool
     {
         $remote = trim((string) env('AMIAL_BACKUP_REMOTE', ''));
 
@@ -260,7 +260,7 @@ class DatabaseBackupCommand extends Command
                 . '(وجهةُ rclone) — وقرصٌ واحدٌ يُفقِد الأصلَ والنسخةَ معاً.',
             );
 
-            return;
+            return true;
         }
 
         exec('command -v rclone 2>/dev/null', $probe, $hasRclone);
@@ -275,32 +275,21 @@ class DatabaseBackupCommand extends Command
                 . '**فالوجهةُ تُوهم بنسخةٍ بعيدةٍ لا وجودَ لها.**',
             );
 
-            return;
+            return false;
         }
 
-        foreach ([$file, $file . '.sha256'] as $one) {
-            if (! is_file($one)) {
-                continue;
-            }
-
-            exec('rclone copy ' . escapeshellarg($one) . ' '
-                . escapeshellarg($remote) . ' 2>&1', $out, $rc);
-
-            if ($rc !== 0) {
-                $this->error('⛔ فشل الشحن: ' . implode(' ', array_slice($out, -3)));
-
-                $this->raiseOps(
-                    'backup.offsite.failed',
-                    'فشل شحنُ النسخة خارج الخادم',
-                    'النسخةُ المحلّيّةُ سليمةٌ ومحقَّقة، **ولا نسخةَ بعيدةً '
-                    . 'لهذه الليلة**: ' . implode(' ', array_slice($out, -3)),
-                );
-
-                return;
-            }
+        $script = base_path('scripts/upload-backup-pair.sh');
+        exec('sh ' . escapeshellarg($script) . ' ' . escapeshellarg($file) . ' '
+            . escapeshellarg($remote) . ' >/dev/null 2>&1', $output, $status);
+        if ($status !== 0) {
+            $this->error('تعذّر شحن الأرشيف وبصمته إلى المخزن الخارجي.');
+            $this->raiseOps('backup.offsite.failed', 'فشل شحن النسخة خارج الخادم',
+                'راجع اتصال المخزن وصلاحياته وتوافر ملف البصمة. النسخة المحلية محفوظة.');
+            return false;
         }
 
-        $this->info('☁️  شُحنت النسخةُ إلى ' . $remote);
+        $this->info('اكتمل شحن الأرشيف وبصمته إلى المخزن الخارجي.');
+        return true;
     }
 
     /** يرفع عطلاً ولا يُسقط الأمر — فالأثرُ أهمُّ من التبليغ. */
