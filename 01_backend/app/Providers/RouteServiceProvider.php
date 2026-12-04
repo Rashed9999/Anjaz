@@ -107,6 +107,23 @@ class RouteServiceProvider extends ServiceProvider
             ]));
         });
 
+        // AMIAL-THROTTLE-SCOPE-001: عدّاد مستقلّ لكل مسار حسّاس (المفتاح = اسم المحدِّد + المستخدم)،
+        // حتى لا تستهلك طلباتُ الشاشات الأخرى حصّةَ «إرسال رمز التحقق».
+        foreach ([
+            'customer-otp-request' => 5,
+            'customer-otp-verify' => 10,
+            'customer-pin-verify' => 10,
+            'customer-pin-change' => 6,
+        ] as $name => $perMinute) {
+            RateLimiter::for($name, function (Request $request) use ($name, $perMinute) {
+                $who = $request->user()?->getAuthIdentifier();
+
+                return Limit::perMinute($perMinute)->by(
+                    $name.':'.($who !== null ? 'u'.$who : 'ip'.$request->ip())
+                );
+            });
+        }
+
         RateLimiter::for('api', function (Request $request) {
             $user = optional($request->user())->id;
 

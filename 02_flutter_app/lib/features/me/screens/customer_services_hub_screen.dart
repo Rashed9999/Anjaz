@@ -169,8 +169,6 @@ class _CustomerServicesHubScreenState
                   child: ListView(
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
                     children: [
-                      _servicesHero(tier, services.length),
-                      const SizedBox(height: 14),
                       _tierBanner(tier),
                       const SizedBox(height: 18),
                       ...services.map(
@@ -186,93 +184,6 @@ class _CustomerServicesHubScreenState
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  /// AMIAL-CUSTOMER-UI-003 — مدخل مالي واضح مستوحى من كثافة المرجع
-  /// المرفق، مع الاحتفاظ بهوية أميال وعدم تقليد ألوان منتج آخر.
-  Widget _servicesHero(int tier, int servicesCount) {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topRight,
-          end: Alignment.bottomLeft,
-          colors: [AmialColors.primaryDark, AmialColors.primary],
-        ),
-        borderRadius: BorderRadius.circular(22),
-        boxShadow: [
-          BoxShadow(
-            color: AmialColors.primary.withValues(alpha: 0.18),
-            blurRadius: 24,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 54,
-            height: 54,
-            decoration: BoxDecoration(
-              color: AmialColors.yellow,
-              borderRadius: BorderRadius.circular(17),
-            ),
-            child: const Icon(
-              Icons.account_balance_wallet_rounded,
-              color: AmialColors.primaryDark,
-              size: 27,
-            ),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'مركز الخدمات المالية',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  '$servicesCount خدمات · مستوى التوثيق $tier',
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.78),
-                    fontSize: 11.5,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
-            ),
-            child: const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.lock_outline_rounded, color: Colors.white, size: 14),
-                SizedBox(width: 5),
-                Text(
-                  'آمن',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -423,18 +334,18 @@ class _CustomerServicesHubScreenState
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Flexible(
-                        child: Text(
+                      Text(
                           service.title,
                           style: const TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w800,
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
                       _tierChip(service.requiredTier, unlocked),
                     ],
                   ),
@@ -442,7 +353,7 @@ class _CustomerServicesHubScreenState
                   Text(
                     service.subtitle,
                     style: const TextStyle(
-                      fontSize: 11.5,
+                      fontSize: 13,
                       height: 1.45,
                       color: AmialColors.textSecondary,
                     ),
@@ -477,7 +388,7 @@ class _CustomerServicesHubScreenState
             ? 'متاح'
             : CustomerVerificationLevel.labelFor(requiredTier),
         style: TextStyle(
-          fontSize: 10,
+          fontSize: 13,
           fontWeight: FontWeight.w700,
           color: unlocked
               ? AmialColors.primary

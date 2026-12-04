@@ -8,6 +8,7 @@ import 'package:amial_pay/features/kyc_verification/screens/customer_verificatio
 import 'package:amial_pay/features/kyc_verification/widgets/yemen_residence_picker.dart';
 import 'package:amial_pay/features/setting/controllers/profile_screen_controller.dart';
 import 'package:amial_pay/helper/custom_snackbar_helper.dart';
+import 'package:amial_pay/theme/amial_colors.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
@@ -86,7 +87,7 @@ class _CompleteMyAccountScreenState extends State<CompleteMyAccountScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF6F8FB),
+      backgroundColor: context.amialBg,
       appBar: AppBar(title: const Text('إكمال حسابي')),
       body: GetBuilder<VerificationCenterController>(
         builder: (controller) {
@@ -338,10 +339,10 @@ class _CompleteMyAccountScreenState extends State<CompleteMyAccountScreen> {
                 options.firstWhereOrNull((e) => '${e['code']}' == _evidenceType);
             return Text(
               '${selected?['description'] ?? ''}',
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 11.5,
                 height: 1.4,
-                color: Color(0xFF667386),
+                color: context.amialTextSecondary,
               ),
             );
           }),
@@ -550,7 +551,9 @@ class _CompleteMyAccountScreenState extends State<CompleteMyAccountScreen> {
           Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
-              color: const Color(0xFFFFF7E8),
+              color: context.amialIsDark
+                  ? const Color(0xFF3A3220)
+                  : const Color(0xFFFFF7E8),
               borderRadius: BorderRadius.circular(10),
             ),
             child: Column(
@@ -765,9 +768,9 @@ class _CompleteMyAccountScreenState extends State<CompleteMyAccountScreen> {
   }) => Container(
         padding: const EdgeInsets.all(15),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: context.amialSurface,
           borderRadius: BorderRadius.circular(17),
-          border: Border.all(color: const Color(0xFFE0E5EC)),
+          border: Border.all(color: context.amialBorderColor),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -779,11 +782,11 @@ class _CompleteMyAccountScreenState extends State<CompleteMyAccountScreen> {
                   width: 34,
                   height: 34,
                   alignment: Alignment.center,
-                  decoration: const BoxDecoration(color: Color(0xFFE9F0F9), shape: BoxShape.circle),
+                  decoration: BoxDecoration(color: context.amialAccent.withValues(alpha: 0.14), shape: BoxShape.circle),
                   child: Text('$number', style: const TextStyle(fontWeight: FontWeight.w800)),
                 ),
                 const SizedBox(width: 9),
-                Icon(icon, color: const Color(0xFF315F95), size: 22),
+                Icon(icon, color: context.amialAccent, size: 22),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Column(
@@ -791,7 +794,7 @@ class _CompleteMyAccountScreenState extends State<CompleteMyAccountScreen> {
                     children: [
                       Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
                       const SizedBox(height: 3),
-                      Text(subtitle, style: const TextStyle(fontSize: 11.8, height: 1.45, color: Color(0xFF657184))),
+                      Text(subtitle, style: TextStyle(fontSize: 11.8, height: 1.45, color: context.amialTextSecondary)),
                     ],
                   ),
                 ),
@@ -831,13 +834,18 @@ class _CompleteMyAccountScreenState extends State<CompleteMyAccountScreen> {
   Widget _completedCard(VerificationCenterController controller) => Container(
         padding: const EdgeInsets.all(15),
         decoration: BoxDecoration(
-          color: const Color(0xFFEAF7EF),
+          color: context.amialIsDark
+              ? const Color(0xFF1F3327)
+              : const Color(0xFFEAF7EF),
           borderRadius: BorderRadius.circular(15),
-          border: Border.all(color: const Color(0xFFC7E6D2)),
+          border: Border.all(
+              color: context.amialIsDark
+                  ? const Color(0xFF2F5A40)
+                  : const Color(0xFFC7E6D2)),
         ),
         child: const Row(
           children: [
-            Icon(Icons.verified_outlined, color: Color(0xFF177848)),
+            Icon(Icons.verified_outlined, color: Color(0xFF2FA866)),
             SizedBox(width: 9),
             Expanded(
               child: Text(

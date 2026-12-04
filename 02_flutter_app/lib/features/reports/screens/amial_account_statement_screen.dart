@@ -86,18 +86,28 @@ class _AmialAccountStatementScreenState
   }
 
   Future<void> _pickRange() async {
+    // AMIAL-STATEMENT-PICKER-001: تواريخ بلا وقت (تجنّب assert حدود الفترة)،
+    // وثيمة المنتقي ترث السمة الحاليّة بدل فرض `ColorScheme.light` فوق الوضع المظلم.
+    final today = DateUtils.dateOnly(DateTime.now());
     final picked = await showDateRangePicker(
       context: context,
-      firstDate: DateTime.now().subtract(const Duration(days: 366)),
-      lastDate: DateTime.now(),
-      initialDateRange: DateTimeRange(start: _from, end: _to),
-      locale: const Locale('ar'),
-      builder: (ctx, child) => Theme(
-        data: Theme.of(ctx).copyWith(
-          colorScheme: const ColorScheme.light(primary: AmialColors.primary),
-        ),
-        child: child!,
+      firstDate: today.subtract(const Duration(days: 366)),
+      lastDate: today,
+      initialDateRange: DateTimeRange(
+        start: DateUtils.dateOnly(_from),
+        end: DateUtils.dateOnly(_to),
       ),
+      builder: (ctx, child) {
+        final theme = Theme.of(ctx);
+        return Theme(
+          data: theme.copyWith(
+            colorScheme: theme.colorScheme.copyWith(
+              primary: ctx.amialAccent,
+            ),
+          ),
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
     );
     if (picked == null || !mounted) return;
     setState(() {
@@ -168,7 +178,7 @@ class _AmialAccountStatementScreenState
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AmialColors.background,
+      backgroundColor: context.amialBg,
       body: SafeArea(
         child: Column(children: [
           AmialScreenHeader(
@@ -197,20 +207,20 @@ class _AmialAccountStatementScreenState
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: context.amialSurface,
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: AmialColors.border),
+            border: Border.all(color: context.amialBorderColor),
           ),
           child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            const Icon(Icons.calendar_today_rounded,
-                size: 14, color: AmialColors.primary),
+            Icon(Icons.calendar_today_rounded,
+                size: 14, color: context.amialAccent),
             const SizedBox(width: 8),
             Text('${_d(_from)}  —  ${_d(_to)}',
                 textDirection: TextDirection.ltr,
-                style: const TextStyle(
+                style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
-                    color: Color(0xFF1A2433))),
+                    color: context.amialText)),
           ]),
         ),
       ),
@@ -225,30 +235,30 @@ class _AmialAccountStatementScreenState
     if (_error.isNotEmpty) {
       return Center(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Icon(Icons.cloud_off_rounded,
-              size: 40, color: AmialColors.textMuted),
+          Icon(Icons.cloud_off_rounded,
+              size: 40, color: context.amialTextMuted),
           const SizedBox(height: 10),
           Text(_error,
-              style: const TextStyle(color: AmialColors.textSecondary)),
+              style: TextStyle(color: context.amialTextSecondary)),
           const SizedBox(height: 10),
           TextButton(onPressed: _load, child: const Text('إعادة المحاولة')),
         ]),
       );
     }
     if (_rows.isEmpty) {
-      return const Center(
+      return Center(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Icon(Icons.receipt_long_outlined,
-              size: 44, color: AmialColors.textMuted),
-          SizedBox(height: 10),
+              size: 44, color: context.amialTextMuted),
+          const SizedBox(height: 10),
           Text('لا توجد حركات في هذه الفترة',
               style: TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.bold,
-                  color: Color(0xFF1A2433))),
-          SizedBox(height: 4),
+                  color: context.amialText)),
+          const SizedBox(height: 4),
           Text('غيّر الفترة من زرّ التاريخ أعلاه',
-              style: TextStyle(fontSize: 12, color: AmialColors.textSecondary)),
+              style: TextStyle(fontSize: 12, color: context.amialTextSecondary)),
         ]),
       );
     }
@@ -263,9 +273,9 @@ class _AmialAccountStatementScreenState
             color: AmialColors.yellow.withValues(alpha: 0.18),
             borderRadius: BorderRadius.circular(10),
           ),
-          child: const Text(
+          child: Text(
             'الفترة تحوي حركات أكثر مما يُعرض — صدّر الكشف PDF للقائمة الكاملة',
-            style: TextStyle(fontSize: 11.5, color: Color(0xFF1A2433)),
+            style: TextStyle(fontSize: 11.5, color: context.amialText),
           ),
         ),
       Expanded(
@@ -290,9 +300,9 @@ class _AmialAccountStatementScreenState
   Widget _table() {
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: context.amialSurface,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFDDE2EA)),
+        border: Border.all(color: context.amialBorderColor),
       ),
       child: Column(children: [
         _headerRow(),
@@ -347,13 +357,14 @@ class _AmialAccountStatementScreenState
             {Color? color, FontWeight w = FontWeight.w500, double size = 11}) =>
         Text(t,
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: size, fontWeight: w, color: color));
+            style: TextStyle(
+                fontSize: size, fontWeight: w, color: color ?? context.amialText));
 
     return Container(
       decoration: BoxDecoration(
-        color: index.isEven ? Colors.white : const Color(0xFFF7F9FC),
-        border: const Border(
-            top: BorderSide(color: Color(0xFFECEFF4), width: 1)),
+        color: index.isEven ? context.amialSurface : context.amialSurfaceAlt,
+        border: Border(
+            top: BorderSide(color: context.amialBorderColor, width: 1)),
       ),
       // ══════════════════════════════════════════════════════════════
       // AMIAL-STATEMENT-UI-001 — **الكشفُ لا يُرسَم، والملفُّ يُنزَّل.**
@@ -388,8 +399,8 @@ class _AmialAccountStatementScreenState
         cell(txt('${r['type_label'] ?? ''}', w: FontWeight.w600), _wType),
         cell(
           Text('${r['statement'] ?? ''}',
-              style: const TextStyle(
-                  fontSize: 10.5, height: 1.5, color: Color(0xFF3A4557))),
+              style: TextStyle(
+                  fontSize: 10.5, height: 1.5, color: context.amialTextSecondary)),
           _wStatement,
           align: Alignment.centerRight,
         ),
@@ -397,19 +408,19 @@ class _AmialAccountStatementScreenState
           debit > 0
               ? txt(AmialMoney.yer('$debit'),
                   color: AmialColors.red, w: FontWeight.bold)
-              : txt('—', color: AmialColors.textMuted),
+              : txt('—', color: context.amialTextMuted),
           _wAmount,
         ),
         cell(
           credit > 0
               ? txt(AmialMoney.yer('$credit'),
                   color: const Color(0xFF16A34A), w: FontWeight.bold)
-              : txt('—', color: AmialColors.textMuted),
+              : txt('—', color: context.amialTextMuted),
           _wAmount,
         ),
         cell(
           txt(AmialMoney.yer('${r['balance'] ?? 0}'),
-              w: FontWeight.bold, color: AmialColors.primary),
+              w: FontWeight.bold, color: context.amialAccent),
           _wBalance,
         ),
         ]),
@@ -422,8 +433,8 @@ class _AmialAccountStatementScreenState
     Widget item(String label, String value, Color color) => Expanded(
           child: Column(children: [
             Text(label,
-                style: const TextStyle(
-                    fontSize: 10, color: AmialColors.textSecondary)),
+                style: TextStyle(
+                    fontSize: 10, color: context.amialTextSecondary)),
             const SizedBox(height: 2),
             Text(AmialMoney.yer(value),
                 maxLines: 1,
@@ -435,15 +446,15 @@ class _AmialAccountStatementScreenState
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        border: Border(top: BorderSide(color: Color(0xFFE6E9EF))),
+      decoration: BoxDecoration(
+        color: context.amialSurface,
+        border: Border(top: BorderSide(color: context.amialBorderColor)),
       ),
       child: Row(children: [
-        item('افتتاحي', _openingBalance, AmialColors.textSecondary),
+        item('افتتاحي', _openingBalance, context.amialTextSecondary),
         item('مدين', _totalDebit, AmialColors.red),
         item('دائن', _totalCredit, const Color(0xFF16A34A)),
-        item('ختامي', _closingBalance, AmialColors.primary),
+        item('ختامي', _closingBalance, context.amialAccent),
       ]),
     );
   }

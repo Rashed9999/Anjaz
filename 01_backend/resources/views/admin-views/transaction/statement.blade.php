@@ -33,7 +33,7 @@
     <div class="top-rule"></div>
     <div class="head">
         <table class="head-table"><tr>
-            <td><div class="head-brand">{{ \App\CentralLogics\Helpers::get_business_settings('business_name') ?? 'أميال باي' }}</div><div class="meta">مستند مالي إلكتروني موثّق</div></td>
+            <td><div class="head-brand">{{ \App\CentralLogics\Helpers::get_business_settings('business_name') ?? 'أميال باي' }}</div><div class="meta">مستند مالي إلكتروني</div></td>
             <td class="head-title"><h2>كشف المعاملات</h2><div class="meta">تاريخ الإصدار <span dir="ltr">{{ date('Y-m-d H:i') }}</span></div></td>
         </tr></table>
     </div>
@@ -48,7 +48,6 @@
         <tr>
             <td>إجمالي المدين<strong class="num debit">{{ \App\CentralLogics\Helpers::set_symbol($totalDebit) }}</strong></td>
             <td>إجمالي الدائن<strong class="num credit">{{ \App\CentralLogics\Helpers::set_symbol($totalCredit) }}</strong></td>
-            <td>صافي الحركة<strong class="num">{{ \App\CentralLogics\Helpers::set_symbol($totalCredit - $totalDebit) }}</strong></td>
         </tr>
     </table>
 

@@ -23,9 +23,9 @@
     }
     .meta td { border-color: #d8e0ed !important; }
     .status {
-        color: #0f7a46 !important;
-        background: #e3f3e5 !important;
-        border-color: #b7ddc3 !important;
+        color: #172033 !important;
+        background: #f7f9fc !important;
+        border-color: #d8e0ed !important;
     }
     .amount-card {
         border: 1px solid #d8e0ed !important;

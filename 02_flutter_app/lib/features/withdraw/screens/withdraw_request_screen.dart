@@ -16,7 +16,6 @@ import 'package:amial_pay/helper/arabic_digits_input_formatter.dart';
 import 'package:amial_pay/helper/payment_feedback.dart';
 import 'package:amial_pay/common/widgets/amial_button.dart';
 import 'package:amial_pay/common/widgets/amial_quick_amounts.dart';
-import 'package:amial_pay/features/coverage/widgets/service_coverage_card.dart';
 
 /// AMIAL-CUSTOMER-WITHDRAW-001 — شاشة «سحب الأموال» (تصميم أميال):
 /// بطاقة الرصيد المتاح + المبلغ + مبالغ سريعة + طريقة السحب (وكيل/بنك)
@@ -118,7 +117,7 @@ class _WithdrawRequestScreenState extends State<WithdrawRequestScreen> {
   Widget build(BuildContext context) {
     final entered = double.tryParse(_amountCtrl.text.trim()) ?? 0;
     return Scaffold(
-      backgroundColor: AmialColors.background,
+      backgroundColor: context.amialBg,
       appBar: AppBar(
         title: const Text('سحب الأموال'),
         actions: [
@@ -155,29 +154,29 @@ class _WithdrawRequestScreenState extends State<WithdrawRequestScreen> {
             ),
             const SizedBox(height: 20),
 
-            const ServiceCoverageCard(
-              capability: 'cash_out',
-              serviceLabel: 'السحب عبر وكيل',
-            ),
+            // AMIAL-WITHDRAW-NO-ZONE-001: سياسة المناطق أُلغيت، فلا بطاقة تغطية
+            // ولا حجب بالمحافظة هنا (والخادم لم يعد يفرض amial.zone على الطلب).
 
             // ====== المبلغ ======
-            const Text('مبلغ السحب',
+            Text('مبلغ السحب',
                 style: TextStyle(
-                    fontSize: 14, color: Colors.grey, fontWeight: FontWeight.w500),
+                    fontSize: 14,
+                    color: context.amialTextSecondary,
+                    fontWeight: FontWeight.w500),
                 textAlign: TextAlign.right),
             const SizedBox(height: 8),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: context.amialSurface,
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.grey.shade300),
+                border: Border.all(color: context.amialBorderColor),
               ),
               child: Row(children: [
-                const Text('ر.ي',
+                Text('ر.ي',
                     style: TextStyle(
                         fontSize: 16,
-                        color: Colors.grey,
+                        color: context.amialTextSecondary,
                         fontWeight: FontWeight.bold)),
                 const SizedBox(width: 12),
                 Expanded(
@@ -191,14 +190,14 @@ class _WithdrawRequestScreenState extends State<WithdrawRequestScreen> {
                       const ArabicDigitsNormalizingFormatter(),
                       FilteringTextInputFormatter.digitsOnly,
                     ],
-                    style: const TextStyle(
+                    style: TextStyle(
                         fontSize: 28,
                         fontWeight: FontWeight.bold,
-                        color: AmialColors.primary),
-                    decoration: const InputDecoration(
+                        color: context.amialAccent),
+                    decoration: InputDecoration(
                       border: InputBorder.none,
                       hintText: '0',
-                      hintStyle: TextStyle(color: Colors.grey),
+                      hintStyle: TextStyle(color: context.amialTextMuted),
                     ),
                     onChanged: (_) => setState(() {}),
                   ),
@@ -215,10 +214,12 @@ class _WithdrawRequestScreenState extends State<WithdrawRequestScreen> {
               children: _quickAmounts
                   .map((a) => ActionChip(
                         label: Text('${AmialMoney.fmt(a)} ر.ي',
-                            style: const TextStyle(fontWeight: FontWeight.bold)),
-                        backgroundColor: Colors.white,
+                            style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: context.amialText)),
+                        backgroundColor: context.amialSurface,
                         side: BorderSide(
-                            color: AmialColors.primary.withValues(alpha: 0.3)),
+                            color: context.amialAccent.withValues(alpha: 0.3)),
                         onPressed: () => _setQuick(a),
                       ))
                   .toList(),
@@ -226,9 +227,11 @@ class _WithdrawRequestScreenState extends State<WithdrawRequestScreen> {
             const SizedBox(height: 16),
 
             // ====== طريقة السحب ======
-            const Text('طريقة السحب',
+            Text('طريقة السحب',
                 style: TextStyle(
-                    fontSize: 14, color: Colors.grey, fontWeight: FontWeight.w500),
+                    fontSize: 14,
+                    color: context.amialTextSecondary,
+                    fontWeight: FontWeight.w500),
                 textAlign: TextAlign.right),
             const SizedBox(height: 8),
             Row(children: [
@@ -255,15 +258,17 @@ class _WithdrawRequestScreenState extends State<WithdrawRequestScreen> {
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: context.amialSurface,
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Column(children: [
-                const Align(
+                Align(
                   alignment: Alignment.centerRight,
                   child: Text('ملخص العملية',
-                      style:
-                          TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                      style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 14,
+                          color: context.amialText)),
                 ),
                 const SizedBox(height: 10),
                 _summaryRow('المبلغ المسحوب', AmialMoney.yer(entered)),
@@ -311,7 +316,7 @@ class _WithdrawRequestScreenState extends State<WithdrawRequestScreen> {
                     'معاملاتك مؤمّنة بالكامل. السحب عبر الوكيل فوري — '
                     'يكون الطلب صالحاً 45 دقيقة ويحجز المبلغ من رصيدك خلالها.',
                     style: TextStyle(
-                        fontSize: 12, color: Colors.grey.shade800, height: 1.5),
+                        fontSize: 12, color: context.amialText, height: 1.5),
                   ),
                 ),
               ]),
@@ -348,28 +353,28 @@ class _WithdrawRequestScreenState extends State<WithdrawRequestScreen> {
         decoration: BoxDecoration(
           color: selected
               ? AmialColors.yellow.withValues(alpha: 0.25)
-              : Colors.white,
+              : context.amialSurface,
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
-            color: selected ? AmialColors.yellowDark : AmialColors.border,
+            color: selected ? AmialColors.yellowDark : context.amialBorderColor,
             width: selected ? 1.5 : 1,
           ),
         ),
         child: Column(children: [
           Icon(icon,
               size: 26,
-              color: comingSoon ? AmialColors.textMuted : AmialColors.primary),
+              color: comingSoon ? context.amialTextMuted : context.amialAccent),
           const SizedBox(height: 6),
           Text(label,
               style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
                   color: comingSoon
-                      ? AmialColors.textMuted
-                      : AmialColors.primary)),
+                      ? context.amialTextMuted
+                      : context.amialAccent)),
           if (comingSoon)
-            const Text('قريباً',
-                style: TextStyle(fontSize: 10, color: AmialColors.textMuted)),
+            Text('قريباً',
+                style: TextStyle(fontSize: 10, color: context.amialTextMuted)),
         ]),
       ),
     );
@@ -382,9 +387,9 @@ class _WithdrawRequestScreenState extends State<WithdrawRequestScreen> {
           style: TextStyle(
               fontSize: small ? 12 : 14,
               fontWeight: FontWeight.w600,
-              color: valueColor ?? AmialColors.primary)),
+              color: valueColor ?? context.amialAccent)),
       Text(label,
-          style: const TextStyle(fontSize: 13, color: AmialColors.textSecondary)),
+          style: TextStyle(fontSize: 13, color: context.amialTextSecondary)),
     ]);
   }
 }

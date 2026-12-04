@@ -128,9 +128,9 @@
         @else
             <div class="tab-pane fade show active" id="ag-overview">
                 <div class="card ag-hero mb-3"><div class="card-body p-4 d-flex align-items-center gap-3 flex-wrap">
-                    <div><div class="small opacity-75 mb-1">مركز التشغيل اليومي</div>
-                        <h3 class="mb-1">مرحباً، {{ $staffName }}</h3>
-                        <div class="opacity-75">أرصدة حقيقية، حركة اليوم، وما يحتاج قرارك في مكان واحد.</div></div>
+                    <div>
+                        <h3 class="mb-1">مركز التشغيل اليومي</h3>
+                        <div class="opacity-75">أرصدة الفروع وحركة النقد وطلبات اليوم</div></div>
                     <div class="ms-auto d-flex gap-2 flex-wrap">
                         <button class="btn btn-light" data-ag-goto="#ag-workspace">راجع المتابعة</button>
                         <button class="btn btn-warning" data-ag-goto="#ag-till">إدارة السيولة</button>
@@ -202,7 +202,7 @@
                                 <input class="form-control" id="br-email" type="email" dir="ltr" maxlength="255" required>
                                 <div class="form-text">بريد مستقل للحساب، يوثّقه صاحبه من إعدادات التطبيق.</div></div>
                             <div class="mb-2"><label class="form-label">كلمة سرّ الفرع (٨ أحرف فأكثر)</label>
-                                <input class="form-control" id="br-pass" dir="ltr"></div>
+                                <input class="form-control" id="br-pass" type="password" autocomplete="new-password" dir="ltr"></div>
                             <div class="alert alert-info small py-2 mb-0">
                                 هذا حسابُ دخولٍ للفرع نفسه. وموظّفوه يُعيَّنون بعد ذلك من تبويب «الموظّفون»،
                                 ولكلٍّ منهم رمزُه وكلمةُ سرّه.
