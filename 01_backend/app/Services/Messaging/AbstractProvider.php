@@ -148,7 +148,7 @@ abstract class AbstractProvider implements MessageProvider
         try {
             return $call() ? $this->ok($to) : $this->fail($to, 'المزوّد ردّ برفض');
         } catch (\Throwable $e) {
-            return $this->fail($to, 'TRANSPORT_EXCEPTION');
+            return $this->fail($to, $this->channel() === 'sms' ? 'TRANSPORT_EXCEPTION' : $e->getMessage());
         }
     }
 }
