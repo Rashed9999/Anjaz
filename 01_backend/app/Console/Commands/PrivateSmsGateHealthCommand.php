@@ -50,6 +50,6 @@ class PrivateSmsGateHealthCommand extends Command
                 ->update(['delivery_status' => $state, 'updated_at' => now()]);
         }
         $this->line(json_encode(['checked' => $rows->count(), 'updated' => $updated], JSON_THROW_ON_ERROR));
-        return self::SUCCESS;
+        return $health['state'] === 'active_reported' ? self::SUCCESS : self::FAILURE;
     }
 }
