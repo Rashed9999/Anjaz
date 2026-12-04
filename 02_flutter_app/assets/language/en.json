@@ -1342,5 +1342,22 @@
   "sms_otp_inbox_hint": "Enter the 6-digit code sent by SMS to @phone (valid for @seconds seconds).",
   "sms_otp_sent_notice": "Verification code sent via SMS to your phone number.",
   "sms_otp_code_digits": "Enter the 4 to 6 digit verification code",
-  "sms_otp_change_method": "Change phone or recovery method"
+  "sms_otp_change_method": "Change phone or recovery method",
+  "residence_evidence_electricity_bill": "Electricity bill",
+  "residence_evidence_electricity_bill_desc": "A recent electricity bill showing your name and current residential address.",
+  "residence_evidence_water_bill": "Water bill",
+  "residence_evidence_water_bill_desc": "A recent water bill showing your name and current residential address.",
+  "residence_evidence_phone_bill": "Phone bill",
+  "residence_evidence_phone_bill_desc": "A recent phone bill showing your name and current residential address.",
+  "residence_evidence_lease_contract": "Lease contract in account holder's name",
+  "residence_evidence_lease_contract_desc": "A contract specifying the account holder and current residence.",
+  "residence_evidence_home_internet_contract": "Home internet / service contract",
+  "residence_evidence_home_internet_contract_desc": "A home service contract in the customer's name and home address.",
+  "residence_evidence_government_doc": "Government / local residence document",
+  "residence_evidence_government_doc_desc": "An official document linking the account holder to the residential address.",
+  "residence_district_load_failed": "Could not load districts for this governorate",
+  "residence_district_select_gov_first_helper": "Select your residence governorate first to view its districts.",
+  "residence_district_select_helper": "Select the district belonging to the chosen governorate.",
+  "residence_district_select_gov_first": "Select governorate first",
+  "residence_district_retry": "Retry"
 }

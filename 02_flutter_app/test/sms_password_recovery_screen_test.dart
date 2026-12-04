@@ -2,10 +2,11 @@ import 'package:amial_pay/data/api/api_client.dart';
 import 'package:amial_pay/features/forget_pin/screens/forget_pin_screen.dart';
 import 'package:amial_pay/util/app_constants.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 
-class _SmsRecoveryFakeApiClient implements ApiClient {
+class _SmsRecoveryFakeApiClient extends GetxService implements ApiClient {
   final List<Map<String, dynamic>> calls = [];
 
   @override
@@ -72,7 +73,19 @@ class _SmsRecoveryFakeApiClient implements ApiClient {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  tearDown(Get.reset);
+  const secureStorageChannel =
+      MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
+
+  setUp(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(secureStorageChannel, (_) async => null);
+  });
+
+  tearDown(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(secureStorageChannel, null);
+    Get.reset();
+  });
 
   testWidgets('استعادة كلمة المرور تبدأ برقم الهاتف (SMS) وتكمل المسار حتى النجاح',
       (tester) async {
@@ -94,9 +107,10 @@ void main() {
     expect(find.byKey(const Key('recovery-email-field')), findsNothing);
     expect(find.text('771234567'), findsOneWidget);
 
-    // الخطوة 1: طلب رمز SMS
+    // الخطوة 1: طلب رمز SMS (لا نستعمل pumpAndSettle لأن مؤقت إعادة الإرسال الدوري يعمل 60 ثانية)
     await tester.tap(find.byKey(const Key('recovery-send-btn')));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
 
     expect(api.calls.length, 1);
     expect(api.calls[0]['method'], 'POST');
@@ -107,7 +121,8 @@ void main() {
     expect(find.byKey(const Key('recovery-otp-field')), findsOneWidget);
     await tester.enterText(find.byKey(const Key('recovery-otp-field')), '654321');
     await tester.tap(find.byKey(const Key('recovery-verify-btn')));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
 
     expect(api.calls.length, 2);
     expect(api.calls[1]['uri'], AppConstants.customerForgetPassVerification);
@@ -124,7 +139,9 @@ void main() {
       'Amial#2026Pass',
     );
     await tester.tap(find.byKey(const Key('recovery-finish-btn')));
-    await tester.pumpAndSettle();
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
 
     expect(api.calls.length, 3);
     expect(api.calls[2]['method'], 'PUT');

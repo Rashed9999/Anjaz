@@ -14,13 +14,53 @@ class VerificationCenterController extends GetxController implements GetxService
   Map<String, dynamic> _completion = <String, dynamic>{};
   bool _isLoading = false;
   bool _isActionLoading = false;
+  static List<Map<String, dynamic>> get defaultResidenceOptions => [
+        {
+          'code': 'electricity_bill',
+          'label': 'residence_evidence_electricity_bill'.tr,
+          'strength': 'strong',
+          'description': 'residence_evidence_electricity_bill_desc'.tr,
+        },
+        {
+          'code': 'water_bill',
+          'label': 'residence_evidence_water_bill'.tr,
+          'strength': 'strong',
+          'description': 'residence_evidence_water_bill_desc'.tr,
+        },
+        {
+          'code': 'phone_bill',
+          'label': 'residence_evidence_phone_bill'.tr,
+          'strength': 'strong',
+          'description': 'residence_evidence_phone_bill_desc'.tr,
+        },
+        {
+          'code': 'lease_contract',
+          'label': 'residence_evidence_lease_contract'.tr,
+          'strength': 'strong',
+          'description': 'residence_evidence_lease_contract_desc'.tr,
+        },
+        {
+          'code': 'home_internet_contract',
+          'label': 'residence_evidence_home_internet_contract'.tr,
+          'strength': 'strong',
+          'description': 'residence_evidence_home_internet_contract_desc'.tr,
+        },
+        {
+          'code': 'government_residence_document',
+          'label': 'residence_evidence_government_doc'.tr,
+          'strength': 'strong',
+          'description': 'residence_evidence_government_doc_desc'.tr,
+        },
+      ];
+
   List<Map<String, dynamic>> _residenceOptions = const [];
 
   Map<String, dynamic>? get data => _data;
   Map<String, dynamic> get completion => _completion;
   bool get isLoading => _isLoading;
   bool get isActionLoading => _isActionLoading;
-  List<Map<String, dynamic>> get residenceOptions => _residenceOptions;
+  List<Map<String, dynamic>> get residenceOptions =>
+      _residenceOptions.isNotEmpty ? _residenceOptions : defaultResidenceOptions;
 
   List<Map<String, dynamic>> get verificationDocuments =>
       _optionList(_data?['verification_documents']);

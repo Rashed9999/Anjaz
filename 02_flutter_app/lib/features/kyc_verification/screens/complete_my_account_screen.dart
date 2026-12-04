@@ -318,6 +318,7 @@ class _CompleteMyAccountScreenState extends State<CompleteMyAccountScreen> {
         const SizedBox(height: 10),
         DropdownButtonFormField<String>(
           value: _evidenceType,
+          isExpanded: true,
           decoration: const InputDecoration(
             labelText: 'نوع دليل السكن',
             border: OutlineInputBorder(),

@@ -79,7 +79,8 @@ class ServiceCoverageGovernorateTest extends TestCase
 
         $this->assertStringNotContainsString('_coverageBanner', $homeSrc);
         $this->assertStringNotContainsString('Geolocator.requestPermission()', $homeSrc);
-        $this->assertStringContainsString('ServiceCoverageCard', $withdrawSrc);
+        // AMIAL-WITHDRAW-NO-ZONE-001: سياسة المناطق أُلغيت عن شاشة السحب فلا بطاقة تغطية فيها.
+        $this->assertStringNotContainsString('ServiceCoverageCard', $withdrawSrc);
         $this->assertStringContainsString('coverage_use_current', $cardSrc);
         $this->assertStringContainsString('coverage_current_only_notice', $cardSrc);
     }

@@ -1,6 +1,10 @@
+import 'dart:convert';
+
 import 'package:amial_pay/data/api/api_client.dart';
 import 'package:amial_pay/features/auth/widgets/governorate_picker.dart';
+import 'package:amial_pay/theme/amial_colors.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 
 class YemenResidenceSelection {
@@ -25,6 +29,10 @@ class YemenResidenceSelection {
 /// عنوان العميل المنظم يقتصر على:
 /// محافظة -> مديرية.
 /// اسم الحي/المنطقة والعنوان التفصيلي يكتبهما العميل نصياً في الشاشة.
+///
+/// يجلب المديريات من الخادم أولاً، ويسقط تلقائياً على الملف المضمّن
+/// (`assets/data/yemen_regions_compact.json`) عند تعذّر الاتصال حتى تظهر
+/// قائمة المديريات فور اختيار أي محافظة بلا توقّف.
 class YemenResidencePicker extends StatefulWidget {
   final ValueChanged<YemenResidenceSelection> onChanged;
   final bool enabled;
@@ -40,28 +48,67 @@ class YemenResidencePicker extends StatefulWidget {
 }
 
 class _YemenResidencePickerState extends State<YemenResidencePicker> {
+  static Map<String, dynamic>? _bundledRegionsCache;
+
   String? _governorate;
   int? _districtId;
   List<Map<String, dynamic>> _districts = const [];
   bool _loadingDistricts = false;
+  String? _loadError;
 
-  ApiClient get _api => Get.find<ApiClient>();
+  Future<List<Map<String, dynamic>>> _loadBundledDistricts(
+      String governorate) async {
+    try {
+      if (_bundledRegionsCache == null) {
+        final rawJson =
+            await rootBundle.loadString('assets/data/yemen_regions_compact.json');
+        final decoded = jsonDecode(rawJson);
+        if (decoded is Map<String, dynamic>) {
+          _bundledRegionsCache = decoded;
+        }
+      }
+      final govs = _bundledRegionsCache?['governorates'];
+      if (govs is! Map) return const [];
+      final gov = govs[governorate];
+      if (gov is! Map) return const [];
+      final raw = gov['districts'];
+      if (raw is! List) return const [];
+
+      return raw
+          .whereType<Map>()
+          .map((d) => <String, dynamic>{
+                'id': _asInt(d['id']),
+                'name_ar': d['ar']?.toString() ?? d['name_ar']?.toString() ?? '—',
+                'name_en': d['en']?.toString() ?? d['name_en']?.toString() ?? '',
+              })
+          .where((d) => _asInt(d['id']) > 0)
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
 
   Future<List<Map<String, dynamic>>> _loadDistricts(String governorate) async {
-    final response = await _api.getData(
-      '/api/v1/amial/geo/yemen/districts?governorate=$governorate',
-    );
-    if (response.statusCode != 200 || response.body is! Map) {
-      throw Exception('district_lookup_failed');
+    try {
+      if (Get.isRegistered<ApiClient>()) {
+        final response = await Get.find<ApiClient>().getData(
+          '/api/v1/amial/geo/yemen/districts?governorate=$governorate',
+        );
+        if (response.statusCode == 200 && response.body is Map) {
+          final raw = response.body['data'];
+          if (raw is List && raw.isNotEmpty) {
+            return raw
+                .whereType<Map>()
+                .map((e) => Map<String, dynamic>.from(e))
+                .toList();
+          }
+        }
+      }
+    } catch (_) {
+      // نسقط على الملف المضمّن أدناه.
     }
 
-    final raw = response.body['data'];
-    if (raw is! List) return const [];
-
-    return raw
-        .whereType<Map>()
-        .map((e) => Map<String, dynamic>.from(e))
-        .toList();
+    return _loadBundledDistricts(governorate);
   }
 
   void _emit() {
@@ -87,6 +134,7 @@ class _YemenResidencePickerState extends State<YemenResidencePicker> {
       _governorate = value;
       _districtId = null;
       _districts = const [];
+      _loadError = null;
       _loadingDistricts = value != null;
     });
     _emit();
@@ -95,10 +143,22 @@ class _YemenResidencePickerState extends State<YemenResidencePicker> {
 
     try {
       final rows = await _loadDistricts(value);
-      if (!mounted) return;
-      setState(() => _districts = rows);
+      if (!mounted || _governorate != value) return;
+      setState(() {
+        _districts = rows;
+        _loadError =
+            rows.isEmpty ? 'residence_district_load_failed'.tr : null;
+      });
+    } catch (_) {
+      if (!mounted || _governorate != value) return;
+      setState(() {
+        _districts = const [];
+        _loadError = 'residence_district_load_failed'.tr;
+      });
     } finally {
-      if (mounted) setState(() => _loadingDistricts = false);
+      if (mounted && _governorate == value) {
+        setState(() => _loadingDistricts = false);
+      }
     }
   }
 
@@ -110,21 +170,23 @@ class _YemenResidencePickerState extends State<YemenResidencePicker> {
   @override
   Widget build(BuildContext context) {
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         GovernoratePicker(
           label: 'محافظة السكن الحالية',
           value: _governorate,
           helper:
               'اختر مكان إقامتك الفعلي. المحافظة غير المدعومة لا تمنع التسجيل أو التوثيق.',
-          onChanged: widget.enabled ? (value) { _selectGovernorate(value); } : null,
+          onChanged:
+              widget.enabled ? (value) => _selectGovernorate(value) : null,
         ),
-        const SizedBox(height: 10),
-        _districtDropdown(),
+        const SizedBox(height: 4),
+        _districtDropdown(context),
       ],
     );
   }
 
-  Widget _districtDropdown() {
+  Widget _districtDropdown(BuildContext context) {
     if (_loadingDistricts) {
       return const InputDecorator(
         decoration: InputDecoration(
@@ -145,14 +207,44 @@ class _YemenResidencePickerState extends State<YemenResidencePicker> {
       );
     }
 
+    if (_loadError != null && _governorate != null) {
+      return InputDecorator(
+        decoration: const InputDecoration(
+          labelText: 'المديرية *',
+          border: OutlineInputBorder(),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                _loadError!,
+                style: TextStyle(color: context.amialTextSecondary, fontSize: 13),
+              ),
+            ),
+            TextButton(
+              onPressed: () => _selectGovernorate(_governorate),
+              child: Text('residence_district_retry'.tr),
+            ),
+          ],
+        ),
+      );
+    }
+
     return DropdownButtonFormField<int>(
+      key: ValueKey('residence-district-${_governorate ?? 'none'}'),
       value: _districtId,
       isExpanded: true,
-      decoration: const InputDecoration(
+      style: TextStyle(fontSize: 14, color: context.amialText),
+      decoration: InputDecoration(
         labelText: 'المديرية *',
-        border: OutlineInputBorder(),
+        helperText: _governorate == null
+            ? 'residence_district_select_gov_first_helper'.tr
+            : 'residence_district_select_helper'.tr,
+        border: const OutlineInputBorder(),
       ),
-      hint: const Text('اختر المديرية'),
+      hint: Text(_governorate == null
+          ? 'residence_district_select_gov_first'.tr
+          : 'اختر المديرية'),
       items: _districts
           .map(
             (item) => DropdownMenuItem<int>(
@@ -161,7 +253,7 @@ class _YemenResidencePickerState extends State<YemenResidencePicker> {
             ),
           )
           .toList(),
-      onChanged: widget.enabled && _governorate != null
+      onChanged: widget.enabled && _governorate != null && _districts.isNotEmpty
           ? _selectDistrict
           : null,
     );
