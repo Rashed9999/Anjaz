@@ -232,6 +232,17 @@ class PinBruteForceGuardTest extends TestCase
                 if (preg_match('~(\d+)~', $mm[2], $n) && (int) $n[1] <= 10) {
                     $limited = true;
                 }
+
+                // AMIAL-THROTTLE-SCOPE-001: محدِّدٌ مسمّى (`throttle:customer-pin-change`)
+                // — يُقرأ سقفه الفعليّ من المسجَّل في RateLimiter لا من اسمه.
+                $named = \Illuminate\Support\Facades\RateLimiter::limiter($mm[2]);
+                if ($named !== null) {
+                    $limit = $named(\Illuminate\Http\Request::create('/'));
+                    $limit = is_array($limit) ? ($limit[0] ?? null) : $limit;
+                    if ($limit !== null && (int) $limit->maxAttempts <= 10) {
+                        $limited = true;
+                    }
+                }
             }
 
             $found[$r->uri()] = $limited;

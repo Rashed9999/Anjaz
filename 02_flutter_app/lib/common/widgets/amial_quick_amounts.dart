@@ -45,8 +45,8 @@ class AmialQuickAmounts extends StatelessWidget {
           ),
           child: Text(
             AmialMoney.fmt(v),
-            style: const TextStyle(
-              color: AmialColors.primary,
+            style: TextStyle(
+              color: context.amialAccent,
               fontWeight: FontWeight.w600,
               fontSize: 13,
             ),

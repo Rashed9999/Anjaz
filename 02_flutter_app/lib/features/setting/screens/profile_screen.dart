@@ -230,14 +230,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       onTap: () => Get.to(()=> const OutgoingRequestsScreen()),
                     ),
 
-                  if(transactionTableModelList.isNotEmpty) CustomInkWellWidget(
+                  // AMIAL-LIMITS-V2-001: الحدود من حالة التوثيق (الخادم) لا من جداول 6cash القديمة.
+                  CustomInkWellWidget(
                     child: widget.MenuItem(
                       image: Images.transactionLimitProfile,
                       title: 'transaction_limit'.tr,
                     ),
-                    onTap: () => Get.to(()=> TransactionLimitScreen(
-                      transactionTableModelList: transactionTableModelList,
-                    )),
+                    onTap: () => Get.to(()=> const TransactionLimitScreen()),
                   ),
 
                   // AMIAL-ACCOUNT-SECURITY-001 — **كلمةُ المرور لم يكن لها

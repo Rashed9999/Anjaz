@@ -1342,8 +1342,9 @@ Route::middleware(['auth:api', 'trackLastActiveAt', 'amial.pos-device'])->group(
 
     // -------- AMIAL-CUSTOMER-WITHDRAW-001 — السحب المبدوء من العميل --------
     Route::prefix('withdraw')->name('amial.withdraw.')->middleware('amial.idempotency')->group(function () {
+        // AMIAL-WITHDRAW-NO-ZONE-001: سياسة المناطق أُلغيت — طلب السحب لا يُحجب جغرافياً.
         Route::post('/request', [\App\Http\Controllers\Api\V1\Amial\CustomerWithdrawController::class, 'request'])
-            ->middleware(['amial.terms', 'amial.zone:cash_out', 'amial.idempotency', 'amial.rate-limit:withdraw_req,20,1'])
+            ->middleware(['amial.terms', 'amial.idempotency', 'amial.rate-limit:withdraw_req,20,1'])
             ->name('request');
         Route::get('/mine', [\App\Http\Controllers\Api\V1\Amial\CustomerWithdrawController::class, 'mine'])->name('mine');
         Route::post('/{id}/cancel', [\App\Http\Controllers\Api\V1\Amial\CustomerWithdrawController::class, 'cancel'])->name('cancel');
