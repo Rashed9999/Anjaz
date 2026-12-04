@@ -41,7 +41,7 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
   Future<void> _refresh() async {
     setState(() => _scanning = true);
     // أذونات أندرويد 12+
-    await [Permission.bluetoothConnect, Permission.bluetoothScan].request();
+    await Permission.bluetoothConnect.request();
     final on = await _svc.bluetoothEnabled();
     final list = on ? await _svc.pairedPrinters() : <BluetoothInfo>[];
     if (!mounted) return;

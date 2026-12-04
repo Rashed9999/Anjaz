@@ -71,7 +71,7 @@ class BusinessAmlTest extends TestCase
         $this->wallet($rich->id, '200000');
         Passport::actingAs($rich, [], 'api');
 
-        $this->postJson('/api/v1/amial/withdraw/request', ['amount' => '60000'])->assertStatus(403); // MAX_SINGLE_TX_HARD
+        $this->postJson('/api/v1/amial/withdraw/request', ['amount' => '60000'], ['Idempotency-Key' => (string) \Illuminate\Support\Str::ulid()])->assertStatus(403); // MAX_SINGLE_TX_HARD
         $this->assertSame(0, WithdrawalRequest::count());
     }
 

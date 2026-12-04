@@ -109,7 +109,7 @@ class MerchantCashOutTest extends TestCase
     public function the_customer_withdraw_door_is_closed_to_merchant_accounts(): void
     {
         Passport::actingAs($this->merchant, [], 'api');
-        $this->postJson('/api/v1/amial/withdraw/request', ['amount' => '100000'])->assertStatus(422);
+        $this->postJson('/api/v1/amial/withdraw/request', ['amount' => '100000'], ['Idempotency-Key' => (string) \Illuminate\Support\Str::ulid()])->assertStatus(422);
         $this->assertSame(0, WithdrawalRequest::count());
     }
 

@@ -174,7 +174,7 @@ class AgentControlsAndGovernanceFixTest extends TestCase
             ->postJson(route('agent.counter.deposit'), [
                 'customer_id' => $customerB->id,
                 'amount' => '50000',
-            ])->assertStatus(422)->assertJsonPath('needs_approval', true);
+            ], ['Idempotency-Key' => (string) \Illuminate\Support\Str::uuid()])->assertStatus(422)->assertJsonPath('needs_approval', true);
         $this->assertSame(AgentTellerRequest::STATUS_APPROVED, $req->fresh()->status);
 
         // ولا تُستهلك إذا فشلت العملية (رصيد الفرع لا يكفي مؤقتاً).
@@ -183,7 +183,7 @@ class AgentControlsAndGovernanceFixTest extends TestCase
             ->postJson(route('agent.counter.deposit'), [
                 'customer_id' => $customerA->id,
                 'amount' => '50000',
-            ])->assertStatus(422);
+            ], ['Idempotency-Key' => (string) \Illuminate\Support\Str::uuid()])->assertStatus(422);
         $this->assertSame(AgentTellerRequest::STATUS_APPROVED, $req->fresh()->status);
         $this->assertNull($req->fresh()->used_at);
 
@@ -193,7 +193,7 @@ class AgentControlsAndGovernanceFixTest extends TestCase
             ->postJson(route('agent.counter.deposit'), [
                 'customer_id' => $customerA->id,
                 'amount' => '50000',
-            ])->assertOk();
+            ], ['Idempotency-Key' => (string) \Illuminate\Support\Str::uuid()])->assertOk();
         $this->assertSame(AgentTellerRequest::STATUS_USED, $req->fresh()->status);
         $this->assertNotNull($req->fresh()->used_at);
     }

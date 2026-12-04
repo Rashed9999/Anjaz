@@ -84,7 +84,7 @@ class AppConstants {
   static const String checkCustomerUri = '/api/v1/check-customer';
   static const String checkAgentUri = '/api/v1/check-agent';
   static const String wonRequestedMoney = '/api/v1/customer/get-own-requested-money';
-  static const String customerRemove = '/api/v1/customer/remove-account';
+  static const String customerRemove = '/api/v1/customer/account-deletion-requests';
   static const String updateKycInformation = '/api/v1/customer/update-kyc-information';
   static const String withdrawMethodList = '/api/v1/customer/withdrawal-methods';
   static const String withdrawRequest = '/api/v1/customer/withdraw';

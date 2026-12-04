@@ -24,6 +24,27 @@ class EncryptedFileStorageTest extends TestCase
         $this->storage = new EncryptedFileStorage();
     }
 
+    public function test_document_authentication_rejects_changed_content(): void
+    {
+        $path = $this->storage->encryptAndStore(__FILE__, 'kyc');
+        $disk = Storage::disk('local');
+        $bytes = $disk->get($path);
+        $bytes[-1] = chr(ord($bytes[-1]) ^ 1);
+        $disk->put($path, $bytes);
+
+        $this->expectException(\RuntimeException::class);
+        $this->storage->decryptToBinary($path);
+    }
+
+    public function test_previously_stored_documents_remain_readable(): void
+    {
+        $iv = random_bytes(16);
+        $key = base64_decode(config('amial.encryption.pii_key'));
+        $cipher = openssl_encrypt('existing document', 'aes-256-ctr', $key, OPENSSL_RAW_DATA, $iv);
+        Storage::disk('local')->put('kyc/existing.enc', "\x01" . $iv . $cipher);
+        $this->assertSame('existing document', $this->storage->decryptToBinary('kyc/existing.enc'));
+    }
+
     /** @test */
     public function it_encrypts_file_and_decrypts_back()
     {

@@ -21,7 +21,7 @@ return [
 
     // AMIAL-SEC-CORS-001 — لا `*` في الإنتاج. تطبيقُ الجوال لا يخضع لـCORS أصلاً (طلباتٌ أصليّة)،
     // فالمسموح هنا نطاقاتُ الويب الرسميّة وحدَها: CORS_ALLOWED_ORIGINS (مفصولةٌ بفواصل) وإلا APP_URL.
-    'allowed_origins' => array_values(array_filter(array_map('trim', explode(',', (string) env('CORS_ALLOWED_ORIGINS', env('APP_URL', '')))))),
+    'allowed_origins' => array_values(array_filter(array_map('trim', explode(',', (string) env('CORS_ALLOWED_ORIGINS', env('APP_URL', '')))), static fn (string $origin): bool => $origin !== '' && !str_contains($origin, '*'))),
 
     'allowed_origins_patterns' => [],
 

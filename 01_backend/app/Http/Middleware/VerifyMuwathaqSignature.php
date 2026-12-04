@@ -77,14 +77,13 @@ class VerifyMuwathaqSignature
         $tokenHash = hash('sha256', $timestamp . ':' . $signature);
         $scope = strtoupper($request->getMethod()) . ':' . $this->resourceScope($request->getPathInfo());
         $scopeKey = 'muwathaq_v1_scope:' . $tokenHash;
-        $pinnedScope = Cache::get($scopeKey);
-
-        if ($pinnedScope !== null && $pinnedScope !== $scope) {
-            return $this->error('MUWATHAQ_SIGNATURE_SCOPE_MISMATCH', 401);
-        }
-
-        if ($pinnedScope === null) {
-            Cache::put($scopeKey, $scope, $ttl);
+        if (!Cache::add($scopeKey, $scope, $ttl)) {
+            if (Cache::get($scopeKey) !== $scope) {
+                return $this->error('MUWATHAQ_SIGNATURE_SCOPE_MISMATCH', 401);
+            }
+            if (!in_array($request->getMethod(), ['GET', 'HEAD'], true)) {
+                return $this->error('MUWATHAQ_SIGNATURE_REPLAYED', 409);
+            }
         }
 
         return $next($request);

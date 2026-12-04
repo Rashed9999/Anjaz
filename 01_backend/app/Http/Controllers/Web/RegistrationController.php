@@ -171,12 +171,9 @@ class RegistrationController extends Controller
         $data = json_decode($jsonData, true);
 
         $phone = $data['country_code'] . $data['phone'];
-        $verify = app(\App\Services\Otp\PhoneVerificationCode::class)->find((string) $phone, (string) $request->otp);
+        $verify = app(\App\Services\Otp\PhoneVerificationCode::class)->verify((string) $phone, (string) $request->otp);
 
-        if (isset($verify)) {
-            $verify->delete();
-            app(\App\Services\Otp\PhoneVerificationCode::class)->consume((string) $phone);
-
+        if ($verify['state'] === 'verified') {
             $user = $this->user;
             $user->f_name = $data['f_name'];
             $user->l_name = $data['l_name'];

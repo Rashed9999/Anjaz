@@ -831,10 +831,12 @@ class AgentPortalController extends Controller
             return $this->error('إنشاء الفروع من حساب الشركة الأمّ وحده', 403);
         }
 
-        $request->validate([
+        $fields = $request->validate([
             'name' => 'required|string|max:120',
             'code' => 'required|string|max:24',
-            'phone' => 'required|string',
+            'phone' => 'required|string|max:32',
+            'lat' => 'sometimes|nullable|numeric|between:-90,90',
+            'lng' => 'sometimes|nullable|numeric|between:-180,180',
             'email' => 'required|email|max:255',
             'password' => 'required|string|min:8',
             'city' => 'sometimes|nullable|string|max:80',
@@ -842,7 +844,7 @@ class AgentPortalController extends Controller
         ]);
 
         try {
-            $branch = $this->branches->create($this->companyUser($request), $request->all());
+            $branch = $this->branches->create($this->companyUser($request), $fields);
         } catch (DomainException $e) {
             return $this->error($e->getMessage(), 422);
         }

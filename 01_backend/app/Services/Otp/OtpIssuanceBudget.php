@@ -16,7 +16,7 @@ final class OtpIssuanceBudget
 {
     public const TTL_SECONDS = 300;
     public const RESEND_SECONDS = 60;
-    public const MAX_ATTEMPTS = 5;
+    public const MAX_ATTEMPTS = 3;
     public const BURST_LIMIT = 3;
     public const BURST_MINUTES = 15;
     public const BLOCK_MINUTES = 30;

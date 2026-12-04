@@ -27,7 +27,7 @@ android {
     defaultConfig {
         applicationId = "amialpay.com"
         minSdk = 21  // AMIAL-BRANDING-001: ثابت 21 لـ secure storage + adaptive icons
-        targetSdk = flutter.targetSdkVersion
+        targetSdk = maxOf(36, flutter.targetSdkVersion)
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         multiDexEnabled = true

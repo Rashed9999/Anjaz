@@ -7,36 +7,11 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use RuntimeException;
 
-/**
- * AMIAL-PII-ENCRYPTION-001 (v1.3)
- *
- * EncryptedFileStorage — تشفير الملفات (KYC docs, نزاعات attachments) at rest.
- *
- * **الاستراتيجية:**
- *   - يستخدم AES-256-CTR (streaming - يدعم ملفات كبيرة)
- *   - كل ملف له random IV (محفوظ في أول 16 byte)
- *   - أسماء الملفات obfuscated (لا تكشف عن المحتوى)
- *
- * **الاستخدام:**
- *   $path = $storage->encryptAndStore($uploadedFile, 'kyc/identity_card');
- *   // → 'kyc/identity_card/01HXX5.enc'
- *
- *   $tempFile = $storage->decryptToTemp($path);
- *   // → '/tmp/decrypted_xyz.tmp' — استخدم ثم احذف
- *
- *   $storage->delete($path);
- *
- * **مهم للأداء:**
- *   - لا تفك تشفير ملف لكل request
- *   - استخدم streaming response عند العرض في admin
- *   - audit log كل عملية decrypt
- */
+/** Encrypt new identity documents with authenticated encryption; read older CTR files in place. */
 class EncryptedFileStorage
 {
-    private const CIPHER = 'aes-256-ctr';
-    private const IV_LENGTH = 16;
-    private const VERSION_BYTE = "\x01"; // version 1
-    private const HEADER_LENGTH = 17; // VERSION_BYTE + IV (16 bytes)
+    private const GCM_NONCE_BYTES = 12;
+    private const GCM_TAG_BYTES = 16;
 
     private readonly string $key;
 
@@ -71,58 +46,18 @@ class EncryptedFileStorage
             throw new RuntimeException("Source file not found: {$sourcePath}");
         }
 
-        // اسم عشوائي + extension
-        $randomName = (string) Str::ulid();
-        $targetPath = trim($directory, '/') . "/{$randomName}.enc";
-
-        $iv = random_bytes(self::IV_LENGTH);
-
-        // افتح المصدر والـ target
-        $sourceHandle = fopen($sourcePath, 'rb');
-        if (!$sourceHandle) {
-            throw new RuntimeException('Cannot open source file');
+        $targetPath = trim($directory, '/') . '/' . Str::ulid() . '.v2.enc';
+        $plaintext = file_get_contents($sourcePath);
+        if ($plaintext === false) {
+            throw new RuntimeException('Cannot read source file');
         }
 
-        $tempPath = tempnam(sys_get_temp_dir(), 'amial_enc_');
-        $targetHandle = fopen($tempPath, 'wb');
-        if (!$targetHandle) {
-            fclose($sourceHandle);
-            throw new RuntimeException('Cannot create encrypted temp file');
+        $nonce = random_bytes(self::GCM_NONCE_BYTES);
+        $ciphertext = openssl_encrypt($plaintext, 'aes-256-gcm', $this->documentKey(),
+            OPENSSL_RAW_DATA, $nonce, $tag, $targetPath, self::GCM_TAG_BYTES);
+        if ($ciphertext === false || !Storage::disk($disk)->put($targetPath, "\x02" . $nonce . $tag . $ciphertext)) {
+            throw new RuntimeException('Could not store encrypted document');
         }
-
-        // اكتب header: version byte + IV
-        fwrite($targetHandle, self::VERSION_BYTE);
-        fwrite($targetHandle, $iv);
-
-        // CTR mode: نشفر بـ blocks. AES-CTR لا يحتاج padding.
-        // للبساطة والصحة، نقرأ كل الملف ونشفره دفعة واحدة.
-        // (للملفات > 100MB، نحتاج streaming حقيقي — تركها للـ optimization مستقبلاً)
-        $plaintext = stream_get_contents($sourceHandle);
-        fclose($sourceHandle);
-
-        $encrypted = openssl_encrypt(
-            $plaintext,
-            self::CIPHER,
-            $this->key,
-            OPENSSL_RAW_DATA,
-            $iv,
-        );
-
-        if ($encrypted === false) {
-            fclose($targetHandle);
-            @unlink($tempPath);
-            throw new RuntimeException('Encryption failed: ' . openssl_error_string());
-        }
-
-        fwrite($targetHandle, $encrypted);
-        fclose($targetHandle);
-
-        // ارفع للـ disk
-        $diskStorage = Storage::disk($disk);
-        $contents = file_get_contents($tempPath);
-        $diskStorage->put($targetPath, $contents);
-
-        @unlink($tempPath);
 
         return $targetPath;
     }
@@ -138,32 +73,38 @@ class EncryptedFileStorage
         }
 
         $encrypted = $diskStorage->get($path);
-        if (strlen($encrypted) < self::HEADER_LENGTH + 1) {
-            throw new RuntimeException('Encrypted file too short or corrupted');
+        if (!is_string($encrypted)) {
+            throw new RuntimeException('Could not read encrypted document');
         }
 
-        // قراءة header
-        $version = $encrypted[0];
-        if ($version !== self::VERSION_BYTE) {
-            throw new RuntimeException('Unsupported encrypted file version');
+        // Select the format from the recorded path to prevent a header downgrade.
+        if (str_ends_with($path, '.v2.enc')) {
+            $header = 1 + self::GCM_NONCE_BYTES + self::GCM_TAG_BYTES;
+            if (strlen($encrypted) < $header || $encrypted[0] !== "\x02") {
+                throw new RuntimeException('Invalid authenticated document header');
+            }
+            $nonce = substr($encrypted, 1, self::GCM_NONCE_BYTES);
+            $tag = substr($encrypted, 1 + self::GCM_NONCE_BYTES, self::GCM_TAG_BYTES);
+            $plaintext = openssl_decrypt(substr($encrypted, $header), 'aes-256-gcm',
+                $this->documentKey(), OPENSSL_RAW_DATA, $nonce, $tag, $path);
+        } else {
+            if (strlen($encrypted) < 17 || $encrypted[0] !== "\x01") {
+                throw new RuntimeException('Invalid legacy document header');
+            }
+            $plaintext = openssl_decrypt(substr($encrypted, 17), 'aes-256-ctr',
+                $this->key, OPENSSL_RAW_DATA, substr($encrypted, 1, 16));
         }
-
-        $iv = substr($encrypted, 1, self::IV_LENGTH);
-        $ciphertext = substr($encrypted, self::HEADER_LENGTH);
-
-        $plaintext = openssl_decrypt(
-            $ciphertext,
-            self::CIPHER,
-            $this->key,
-            OPENSSL_RAW_DATA,
-            $iv,
-        );
 
         if ($plaintext === false) {
             throw new RuntimeException('File decryption failed');
         }
 
         return $plaintext;
+    }
+
+    private function documentKey(): string
+    {
+        return hash_hkdf('sha256', $this->key, 32, 'amial-document-gcm-v2');
     }
 
     /**

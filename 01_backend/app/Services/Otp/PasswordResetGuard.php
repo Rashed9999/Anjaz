@@ -15,10 +15,20 @@ use Illuminate\Support\Facades\DB;
  */
 class PasswordResetGuard
 {
-    public const TTL_SECONDS = 600;
-    public const MAX_FAILS = 5;
+    public const TTL_SECONDS = OtpIssuanceBudget::TTL_SECONDS;
+    public const MAX_FAILS = OtpIssuanceBudget::MAX_ATTEMPTS;
 
     public function consume(string $phone, string $otp): bool
+    {
+        return $this->check($phone, $otp, true);
+    }
+
+    public function verify(string $phone, string $otp): bool
+    {
+        return $this->check($phone, $otp, false);
+    }
+
+    private function check(string $phone, string $otp, bool $consume): bool
     {
         // الرقم يصل بصيغٍ عدّة (+967… · 967… · 00967… · 7…) فيُبحث بكلّها، وإلا رُفض رمزٌ صحيح أو أفلت عدّاد المحاولات.
         $variants = Phone::variants($phone);
@@ -26,7 +36,7 @@ class PasswordResetGuard
             return false;
         }
 
-        return DB::transaction(function () use ($variants, $otp): bool {
+        return DB::transaction(function () use ($variants, $otp, $consume): bool {
             $row = DB::table('password_resets')->whereIn('phone', $variants)->orderByDesc('created_at')->lockForUpdate()->first();
             if ($row === null) {
                 return false;
@@ -48,7 +58,9 @@ class PasswordResetGuard
 
                 return false;
             }
-            DB::table('password_resets')->whereIn('phone', $variants)->delete();
+            if ($consume) {
+                DB::table('password_resets')->whereIn('phone', $variants)->delete();
+            }
 
             return true;
         });

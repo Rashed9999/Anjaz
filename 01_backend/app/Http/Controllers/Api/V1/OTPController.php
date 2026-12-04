@@ -124,69 +124,36 @@ class OTPController extends Controller
         }
 
         $phone = $request->user()->phone;
-        $maxHits = (int) (Helpers::get_business_settings('maximum_otp_hit') ?? 5);
-        $blockSeconds = (int) (Helpers::get_business_settings('temporary_block_time') ?? 600);
-        $lifetime = (int) config('amial.otp.lifetime_seconds', 600);
-
-        $row = $this->phoneVerification
-            ->whereIn('phone', \App\Support\Phone::variants($phone))->first();
-
-        if (!$row) {
-            return response()->json(['errors' => [[
-                'code' => 'otp', 'message' => 'لم يُطلب رمزُ تحقّقٍ لهذا الرقم'
-            ]]], 404);
-        }
-
-        if ($row->is_temp_blocked && $row->temp_block_time
-            && Carbon::parse($row->temp_block_time)->diffInSeconds() < $blockSeconds) {
-            $left = $blockSeconds - Carbon::parse($row->temp_block_time)->diffInSeconds();
-            return response()->json(['errors' => [[
-                'code' => 'otp_block_time',
-                'message' => 'تجاوزت عدد المحاولات. حاول بعد ' . Helpers::timeHumanReadableFormat($left)
-            ]]], 403);
-        }
-
-        if ($row->is_temp_blocked) {
-            $row->update(['otp_hit_count' => 0, 'is_temp_blocked' => 0, 'temp_block_time' => null]);
-            $row->refresh();
-        }
-
-        if ($row->created_at && Carbon::parse($row->created_at)->diffInSeconds() > $lifetime) {
-            $row->delete();
-            return response()->json(['errors' => [[
-                'code' => 'otp_expired', 'message' => 'انتهت صلاحية الرمز — اطلب رمزاً جديداً'
-            ]]], 410);
-        }
-
-        if (app(\App\Services\Otp\PhoneVerificationCode::class)->matches($row, (string) $request['otp'])) {
-            $user = $request->user();
-
-            DB::transaction(function () use ($row, $user) {
-                $account = \App\Models\User::query()->lockForUpdate()->findOrFail($user->id);
-                $account->is_phone_verified = 1;
-                // إثبات ملكية الهاتف خطوة مستقلة؛ لا يمنح الفئة الأولى
-                // حتى يعتمد المراجع إثبات السكن التشغيلي.
-                $account->save();
-                $row->delete();
-
-                // إغلاقُ الصفّ المركزي أيضاً: رمزٌ واحدٌ لا يُستهلك مرّتين
-                // ولو وصل الطلب مرّتين متزامنتين.
-                app(\App\Services\Otp\PhoneVerificationCode::class)->consume((string) $account->phone);
-
-                app(\App\Services\AuditService::class)->record([
-                    'actor_type' => 'customer',
-                    'actor_user_id' => (int) $account->id,
-                    'subject_type' => 'user',
-                    'subject_id' => (string) $account->id,
-                    'action' => 'PHONE_OWNERSHIP_VERIFIED',
-                    'decision_code' => 'PHONE_OTP_VERIFIED',
-                    'severity' => 'info',
-                    'context' => [
-                        'phone_verified' => true,
-                        'verification_state' => 'customer_unverified_until_residence',
-                    ],
-                ]);
-            });
+        $user = $request->user();
+        return DB::transaction(function () use ($request, $phone, $user) {
+            $result = app(\App\Services\Otp\PhoneVerificationCode::class)->verify($phone, (string) $request->input('otp'));
+            if ($result['state'] !== 'verified') {
+                [$status, $code, $message] = match ($result['state']) {
+                    'missing' => [404, 'otp', 'لم يُطلب رمز تحقق لهذا الرقم'],
+                    'expired' => [410, 'otp_expired', 'انتهت صلاحية الرمز — اطلب رمزاً جديداً'],
+                    'locked' => [403, 'otp_block_time', 'استُنفدت محاولات هذا الرمز — اطلب رمزاً جديداً'],
+                    default => [404, 'otp', 'الرمز غير صحيح — بقيت ' . $result['remaining'] . ' محاولة'],
+                };
+                return response()->json(['errors' => [['code' => $code, 'message' => $message]]], $status);
+            }
+            $account = \App\Models\User::query()->lockForUpdate()->findOrFail($user->id);
+            $account->is_phone_verified = 1;
+            // إثبات ملكية الهاتف خطوة مستقلة؛ لا يمنح الفئة الأولى
+            // حتى يعتمد المراجع إثبات السكن التشغيلي.
+            $account->save();
+            app(\App\Services\AuditService::class)->record([
+                'actor_type' => 'customer',
+                'actor_user_id' => (int) $account->id,
+                'subject_type' => 'user',
+                'subject_id' => (string) $account->id,
+                'action' => 'PHONE_OWNERSHIP_VERIFIED',
+                'decision_code' => 'PHONE_OTP_VERIFIED',
+                'severity' => 'info',
+                'context' => [
+                    'phone_verified' => true,
+                    'verification_state' => 'customer_unverified_until_residence',
+                ],
+            ]);
 
             return response()->json([
                 'message' => 'تم التحقّق من ملكية رقم الهاتف',
@@ -195,24 +162,6 @@ class OTPController extends Controller
                 'verification_label' => 'عميل غير موثق',
                 'next_step' => 'verify_residence',
             ], 200);
-        }
-
-        $hits = (int) $row->otp_hit_count + 1;
-        if ($hits >= $maxHits) {
-            $row->update([
-                'otp_hit_count' => $hits,
-                'is_temp_blocked' => 1,
-                'temp_block_time' => now(),
-            ]);
-            return response()->json(['errors' => [[
-                'code' => 'otp_block_time',
-                'message' => 'تجاوزت عدد المحاولات. حاول بعد ' . Helpers::timeHumanReadableFormat($blockSeconds)
-            ]]], 403);
-        }
-
-        $row->update(['otp_hit_count' => $hits]);
-        return response()->json(['errors' => [[
-            'code' => 'otp', 'message' => 'الرمز غير صحيح — بقيت ' . ($maxHits - $hits) . ' محاولة'
-        ]]], 404);
+        }, 3);
     }
 }

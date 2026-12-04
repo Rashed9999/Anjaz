@@ -58,10 +58,13 @@ Route::group(['prefix' => 'agent', 'as' => 'agent.'], function () {
 // يُنسى تحديثُه فيُشير مسارٌ إلى قالبٍ آخر بلا خطأٍ ظاهر.
 // ══════════════════════════════════════════════════════════════════
 foreach (['home', 'personal', 'business', 'exchange', 'about',
-          'security', 'faq', 'contact', 'terms', 'privacy'] as $page) {
+          'security', 'faq', 'contact', 'terms', 'privacy', 'delete-account'] as $page) {
     Route::view($page === 'home' ? '/' : "/{$page}", "site.{$page}")
         ->name("site.{$page}");
 }
+
+Route::post('/delete-account', \App\Http\Controllers\Web\AccountDeletionRequestController::class)
+    ->middleware('throttle:5,10')->name('site.delete-account.submit');
 
 // AMIAL-UNIFIED-WEB-LOGIN-001 — بابٌ واحد يفتح على مسار صاحبه.
 // والبابان القديمان يبقيان: التطبيق والاختبارات وروابط الناس تعتمد عليهما.

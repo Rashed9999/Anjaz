@@ -47,6 +47,8 @@ class _CustomPasswordFieldWidgetState extends State<CustomPasswordFieldWidget> {
     return TextField(
       controller: widget.controller,
       focusNode: widget.focusNode,
+      autocorrect: widget.isPassword != true,
+      enableSuggestions: widget.isPassword != true,
       obscureText: widget.isPassword! ? _obscureText : false,
       cursorColor: Theme.of(context).textTheme.titleLarge!.color,
       textAlign: widget.textAlign,

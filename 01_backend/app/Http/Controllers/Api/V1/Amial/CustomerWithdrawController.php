@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1\Amial;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\CustomerWithdrawalRequest;
 use App\Models\AgentProfile;
 use App\Models\User;
 use App\Models\WithdrawalRequest;
@@ -30,14 +31,8 @@ class CustomerWithdrawController extends Controller
 
     // ---- جهة العميل ----
 
-    public function request(Request $request): JsonResponse
+    public function request(CustomerWithdrawalRequest $request): JsonResponse
     {
-        $v = Validator::make($request->all(), [
-            'amount' => 'required|numeric|min:0.01',
-            'pin' => 'sometimes|nullable|string|digits_between:4,6',
-        ]);
-        if ($v->fails()) return $this->validationError($v);
-
         $user = $request->user();
         if ((int) $user->type === MERCHANT_TYPE) {
             return $this->error('WITHDRAW_REQUEST_FAILED', 'حساب التاجر يسحب من «سحب نقدي عبر وكيل» في لوحة التاجر.', 422);
@@ -85,6 +80,10 @@ class CustomerWithdrawController extends Controller
         } catch (\App\Exceptions\AmlHeldException $e) {
             return new JsonResponse($e->toApiArray(), 202);
         } catch (\InvalidArgumentException | \RuntimeException $e) {
+            if ($e instanceof \PDOException) {
+                // Database exceptions can include SQL bindings containing private data.
+                return $this->error('WITHDRAW_UNAVAILABLE', 'تعذرت معالجة العملية الآن', 503);
+            }
             return $this->error('WITHDRAW_REQUEST_FAILED', $e->getMessage(), 422);
         }
 
@@ -127,6 +126,10 @@ class CustomerWithdrawController extends Controller
         } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $e) {
             return $this->error('NOT_FOUND', 'العملية غير موجودة', 404);
         } catch (\RuntimeException $e) {
+            if ($e instanceof \PDOException) {
+                // Database exceptions can include SQL bindings containing private data.
+                return $this->error('WITHDRAW_UNAVAILABLE', 'تعذرت معالجة العملية الآن', 503);
+            }
             return $this->error('CANCEL_FAILED', $e->getMessage(), 422);
         }
         return $this->ok(['status' => $req->status], 'WITHDRAW_CANCELLED', 'تم إلغاء العملية وفكّ الحجز');
@@ -191,6 +194,10 @@ class CustomerWithdrawController extends Controller
                 (string) $request->input('identifier', ''),
             );
         } catch (\RuntimeException $e) {
+            if ($e instanceof \PDOException) {
+                // Database exceptions can include SQL bindings containing private data.
+                return $this->error('WITHDRAW_UNAVAILABLE', 'تعذرت معالجة العملية الآن', 503);
+            }
             return $this->error('WITHDRAW_EXECUTE_FAILED', $e->getMessage(), 422);
         }
 

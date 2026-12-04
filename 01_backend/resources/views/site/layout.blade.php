@@ -98,14 +98,15 @@
             <div>© {{ date('Y') }} أميال باي — جميع الحقوق محفوظة</div>
             <div>
                 <a href="{{ route('site.terms') }}" style="display:inline">الشروط</a> ·
-                <a href="{{ route('site.privacy') }}" style="display:inline">الخصوصيّة</a>
+                <a href="{{ route('site.privacy') }}" style="display:inline">الخصوصيّة</a> ·
+                <a href="{{ route('site.delete-account') }}" style="display:inline">طلب حذف الحساب</a>
             </div>
         </div>
     </div>
 </footer>
 
 {{-- سطرٌ واحد: فتح القائمة على الهاتف. ولا إطار من شبكةٍ خارجيّة لأجله. --}}
-<script>
+<script nonce="{{ request()->attributes->get('csp_nonce') }}">
     (function () {
         var btn = document.querySelector('[data-nav-toggle]');
         var nav = document.getElementById('site-nav');

@@ -246,7 +246,7 @@ class AgentLifecycleChainTest extends TestCase
 
         $dep = $this->postJson(route('agent.counter.deposit'), [
             'customer_id' => $customer->id, 'amount' => '50000',
-        ])->assertOk();
+        ], ['Idempotency-Key' => (string) \Illuminate\Support\Str::uuid()])->assertOk();
 
         // ══ ٩ ══ كلّ شيءٍ مسجَّل ═══════════════════════════════════════
         $this->assertSame('50000.0000',

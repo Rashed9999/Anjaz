@@ -9,19 +9,15 @@ import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
-/**
- * AMIAL-SEC-CAPTURE-001 — منع تصوير الشاشة على الشاشات الحسّاسة.
- *
- * FLAG_SECURE يمنع لقطة الشاشة وتسجيل الشاشة، ويُخفي محتوى النافذة من قائمة
- * التطبيقات الأخيرة. ضابط قياسي في تطبيقات المحافظ والبنوك.
- *
- * لا نُفعّله على مستوى التطبيق كلّه — يبقى المستخدم قادراً على تصوير إيصالاته
- * ومشاركتها. تُفعّله الشاشة الحسّاسة عند دخولها وتُطفئه عند خروجها عبر هذه
- * القناة.
- */
+/** Financial screens share one Flutter window, including transient routes and dialogs. */
 class MainActivity : FlutterFragmentActivity() {
-
     private val secureChannel = "amial_pay/secure_screen"
+
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        super.onCreate(savedInstanceState)
+        if (android.os.Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
+    }
 
     /**
      * AMIAL-PAY-SOUND-001 — نغمتا «تمّ الدفع» و«فشل الدفع».
@@ -229,18 +225,8 @@ class MainActivity : FlutterFragmentActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, secureChannel)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
-                    "enable" -> {
-                        runOnUiThread {
-                            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                        }
-                        result.success(true)
-                    }
-                    "disable" -> {
-                        runOnUiThread {
-                            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                        }
-                        result.success(true)
-                    }
+                    // Older screens still notify us as they enter and leave.
+                    "enable", "disable" -> result.success(true)
                     else -> result.notImplemented()
                 }
             }

@@ -68,10 +68,21 @@ class MuwathaqTierUpgradeTest extends TestCase
             'context' => ['reviewer_reference' => 'rev-b', 'proposer_reference' => 'rev-a', 'verified_identity' => true],
         ], $over), JSON_THROW_ON_ERROR);
         $ts = (string) time();
+        $nonce = bin2hex(random_bytes(16));
+        $path = '/api/v1/internal/muwathaq/applications/'.$req->request_ulid.'/decision';
+        $canonical = \App\Http\Middleware\VerifyMuwathaqSignature::canonical(
+            $ts,
+            $nonce,
+            'POST',
+            $path,
+            '',
+            $body,
+        );
 
-        return $this->call('POST', '/api/v1/internal/muwathaq/applications/'.$req->request_ulid.'/decision', [], [], [], [
+        return $this->call('POST', $path, [], [], [], [
             'CONTENT_TYPE' => 'application/json', 'HTTP_X_MUWATHAQ_TIMESTAMP' => $ts,
-            'HTTP_X_MUWATHAQ_SIGNATURE' => hash_hmac('sha256', $ts.'.'.$body, (string) $secret),
+            'HTTP_X_MUWATHAQ_NONCE' => $nonce,
+            'HTTP_X_MUWATHAQ_SIGNATURE' => hash_hmac('sha256', $canonical, (string) $secret),
         ], $body);
     }
 

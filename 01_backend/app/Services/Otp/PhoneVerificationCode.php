@@ -168,52 +168,42 @@ final class PhoneVerificationCode
         ];
     }
 
-    /** هل يطابق الرمزُ المُدخل هذا الصف؟ ويُمسح السرُّ بعد المطابقة. */
-    public function matches(?object $row, string $code): bool
+    /** Verify and consume the most recently issued code across phone spellings. */
+    public function verify(string $phone, string $code): array
     {
-        if (! $row) {
-            return false;
-        }
-
-        $code = trim($code);
-        if ($code === '') {
-            return false;
-        }
-
-        $hash = (string) ($row->code_hash ?? '');
-        if ($hash !== '') {
-            return Hash::check($code, $hash);
-        }
-
-        $legacy = (string) ($row->otp ?? '');
-        if ($legacy !== '' && hash_equals($legacy, $code)) {
-            // صفٌّ كُتب قبل الهجرة: يُقبل مرّةً واحدةً ثم لا يبقى صريحاً.
-            DB::table('phone_verifications')->where('id', $row->id)->update([
-                'otp' => null,
-                'code_hash' => null,
-                'updated_at' => now(),
-            ]);
-            $row->otp = null;
-
-            return true;
-        }
-
-        return false;
-    }
-
-    /** الصفُّ الذي يطابق الرقم والرمز، أو `null`. */
-    public function find(string $phone, string $code): ?object
-    {
-        $rows = \App\Models\PhoneVerification::query()
-            ->whereIn('phone', Phone::variants($phone))
-            ->get();
-
-        foreach ($rows as $row) {
-            if ($this->matches($row, $code)) {
-                return $row;
+        return DB::transaction(function () use ($phone, $code) {
+            $variants = Phone::variants($phone);
+            $rows = DB::table('phone_verifications')->whereIn('phone', $variants)
+                ->orderByDesc('created_at')->orderByDesc('id')->lockForUpdate()->get();
+            $row = $rows->first();
+            if (!$row) {
+                return ['state' => 'missing'];
             }
-        }
+            $records = DB::table('phone_verifications')->whereIn('id', $rows->pluck('id'));
+            if (!$row->created_at || now()->subSeconds(OtpIssuanceBudget::TTL_SECONDS)->gte($row->created_at)) {
+                $records->delete();
+                return ['state' => 'expired'];
+            }
+            if ($row->is_temp_blocked || $row->otp_hit_count >= OtpIssuanceBudget::MAX_ATTEMPTS) {
+                return ['state' => 'locked'];
+            }
+            $hash = (string) ($row->code_hash ?? '');
+            $matches = $hash !== '' ? Hash::check($code, $hash)
+                : ($code !== '' && hash_equals((string) $row->otp, $code));
+            if (!$matches) {
+                $hits = $row->otp_hit_count + 1;
+                $locked = $hits >= OtpIssuanceBudget::MAX_ATTEMPTS;
+                $changes = ['otp_hit_count' => $hits, 'updated_at' => now()];
+                if ($locked) {
+                    $changes += ['otp' => null, 'code_hash' => null, 'is_temp_blocked' => 1, 'temp_block_time' => now()];
+                }
+                $records->update($changes);
+                return ['state' => $locked ? 'locked' : 'invalid', 'remaining' => OtpIssuanceBudget::MAX_ATTEMPTS - $hits];
+            }
 
-        return null;
+            $records->delete();
+            $this->consume($phone);
+            return ['state' => 'verified'];
+        }, 3);
     }
 }

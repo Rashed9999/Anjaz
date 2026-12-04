@@ -109,7 +109,9 @@ class _UnifiedLoginScreenState extends State<UnifiedLoginScreen> {
     super.initState();
     _readDeviceActivation();
     SecureScreen.enable();
-    _lastLogin = UnifiedAuthController.readLastLogin();
+    UnifiedAuthController.readLastLogin().then((login) {
+      if (mounted) setState(() => _lastLogin = login);
+    });
     final last = UnifiedAuthController.readLastUser();
     if (last != null) {
       _lastUser = last;
@@ -189,26 +191,28 @@ class _UnifiedLoginScreenState extends State<UnifiedLoginScreen> {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     final controller = Get.find<UnifiedAuthController>();
     var ok = false;
+    final password = _passwordCtrl.text;
+    _passwordCtrl.clear();
 
     switch (_kind) {
       case AccountKind.customer:
         ok = await controller.loginCustomer(
           nationalId: '',
           phone: _phoneCtrl.text.trim(),
-          password: _passwordCtrl.text,
+          password: password,
         );
         break;
       case AccountKind.merchant:
         ok = await controller.loginMerchant(
           merchantNumber: _merchantNumCtrl.text.trim(),
           phone: _phoneCtrl.text.trim(),
-          password: _passwordCtrl.text,
+          password: password,
         );
         break;
       case AccountKind.pos:
         ok = await controller.loginPos(
           employeeCode: _posNumCtrl.text.trim(),
-          password: _passwordCtrl.text,
+          password: password,
         );
         break;
     }
@@ -880,6 +884,8 @@ class _UnifiedLoginScreenState extends State<UnifiedLoginScreen> {
     return TextFormField(
       controller: controller,
       keyboardType: keyboardType,
+      autocorrect: controller != _passwordCtrl,
+      enableSuggestions: controller != _passwordCtrl,
       obscureText: obscureText,
       inputFormatters: inputFormatters,
       onFieldSubmitted: onSubmitted,

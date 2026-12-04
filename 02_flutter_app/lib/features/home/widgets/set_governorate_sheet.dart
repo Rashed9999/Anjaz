@@ -75,7 +75,7 @@ class _SetGovernorateSheetState extends State<SetGovernorateSheet> {
 
       final position = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.medium,
+          accuracy: LocationAccuracy.low,
           timeLimit: Duration(seconds: 20),
         ),
       );

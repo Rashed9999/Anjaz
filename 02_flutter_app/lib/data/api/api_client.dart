@@ -1,5 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
+import 'package:crypto/crypto.dart';
 import 'package:amial_pay/data/api/pos_device_identity.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
@@ -58,6 +60,9 @@ class ApiClient extends GetxService {
   }
 
    void updateHeader(String token) {
+     if (_mainHeaders?['Authorization'] != 'Bearer $token') {
+       _inFlightKeys.clear();
+     }
      _mainHeaders = {
        'Content-Type': 'application/json; charset=UTF-8',
        'Accept': 'application/json',
@@ -240,6 +245,10 @@ class ApiClient extends GetxService {
   /// وجسده — تحمل المفتاح نفسَه، فيراها الخادمُ إعادةً لا عمليّةً ثانية.
   final Map<String, String> _inFlightKeys = {};
 
+  final Hmac _requestIdentityMac = Hmac(sha256,
+      List<int>.generate(32, (_) => _identityRandom.nextInt(256)));
+  static final Random _identityRandom = Random.secure();
+
   /// هويّةُ الطلب: عنوانُه وجسدُه. فطلبان مختلفا الجسد عمليّتان مختلفتان
   /// ولو تشابه عنوانُهما.
   String _autoIdentity(String uri, dynamic body) {
@@ -249,7 +258,7 @@ class ApiClient extends GetxService {
     } catch (_) {
       payload = body.toString();
     }
-    return '$uri|$payload';
+    return _requestIdentityMac.convert(utf8.encode(jsonEncode([uri, payload]))).toString();
   }
 
   static bool hasDefinitiveOutcome(Response response) {

@@ -161,7 +161,7 @@ class AgentSettlementEngineTest extends TestCase
 
         $this->actingAs($this->teller, 'agent_staff')
             ->postJson(route('agent.counter.deposit'),
-                ['customer_id' => $customer->id, 'amount' => '60000'])->assertOk();
+                ['customer_id' => $customer->id, 'amount' => '60000'], ['Idempotency-Key' => (string) \Illuminate\Support\Str::uuid()])->assertOk();
 
         $p = $this->engine()->position($this->company);
 

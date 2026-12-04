@@ -26,7 +26,7 @@ class PasswordResetController extends Controller
     public function resetPasswordRequest(Request $request): JsonResponse
     {
         $validator = Validator::make($request->all(), [
-            'phone' => 'required',
+            'phone' => 'required|string|max:24',
         ]);
 
         if ($validator->fails()) {
@@ -110,81 +110,16 @@ class PasswordResetController extends Controller
     public function verifyToken(Request $request): JsonResponse
     {
         $validator = Validator::make($request->all(), [
-            'phone' => 'required',
-            'otp' => 'required',
+            'phone' => 'required|string|max:24',
+            'otp' => 'required|digits_between:4,8',
         ]);
 
         if ($validator->fails()) {
             return response()->json(['errors' => Helpers::error_processor($validator)], 403);
         }
 
-        $maxOtpHit = Helpers::get_business_settings('maximum_otp_hit') ?? 5;
-        $maxOtpHitTime = Helpers::get_business_settings('otp_resend_time') ?? 60;
-        $tempBlockTime = Helpers::get_business_settings('temporary_block_time') ?? 600;
-
-        // AMIAL-SEC-RESET-HASH-002 — البصمةُ وحدَها، لا النصّ الصريح. كانت
-        // هذه المقارنةُ تقبل الرمزَ الخام أيضاً (توافقاً مؤقّتاً مع صفوفٍ
-        // قديمة لم يبقَ منها شيءٌ حيٌّ اليوم — انظر PasswordResetGuard).
-        $data = DB::table('password_resets')->where('phone', $request->phone)
-            ->where('token', \App\Services\Otp\PasswordResetGuard::digest((string) $request['otp']))->first();
-
-        if (isset($data)) {
-
-            if(isset($data->temp_block_time ) && Carbon::parse($data->temp_block_time)->DiffInSeconds() <= $tempBlockTime){
-                $time = $tempBlockTime - Carbon::parse($data->temp_block_time)->DiffInSeconds();
-
-                return response()->json(['errors' => [
-                    ['code' => 'otp_block_time', 'message' => translate('please_try_again_after_') . Helpers::timeHumanReadableFormat($time)]
-                ]], 403);
-            }
-
-            return response()->json(['message' => "OTP found, you can proceed"], 200);
-        }
-        else{
-            $verificationData=  DB::table('password_resets')->where(['phone' => $request->phone])->first();
-
-            if(isset($verificationData)){
-                $time = $tempBlockTime - Carbon::parse($verificationData->temp_block_time)->DiffInSeconds();
-
-                if(isset($verificationData->temp_block_time ) && Carbon::parse($verificationData->temp_block_time)->DiffInSeconds() <= $tempBlockTime){
-                    $time= $tempBlockTime - Carbon::parse($verificationData->temp_block_time)->DiffInSeconds();
-
-                    return response()->json(['errors' => [
-                        ['code' => 'otp_block_time', 'message' => translate('please_try_again_after_') . Helpers::timeHumanReadableFormat($time)]
-                    ]], 403);
-                }
-
-                if($verificationData->is_temp_blocked == 1 && Carbon::parse($verificationData->created_at)->DiffInSeconds() >= $tempBlockTime){
-                    DB::table('password_resets')->updateOrInsert(['phone' => $request['phone']],
-                        [
-                            'otp_hit_count' => 0,
-                            'is_temp_blocked' => 0,
-                            'temp_block_time' => null,
-                            'created_at' => now(),
-                        ]);
-                }
-
-                if($verificationData->otp_hit_count >= $maxOtpHit &&  Carbon::parse($verificationData->created_at)->DiffInSeconds() < $maxOtpHitTime &&  $verificationData->is_temp_blocked == 0){
-
-                    DB::table('password_resets')->updateOrInsert(['phone' => $request['phone']],
-                        [
-                            'is_temp_blocked' => 1,
-                            'temp_block_time' => now(),
-                            'created_at' => now(),
-                        ]);
-
-                    return response()->json(['errors' => [
-                        ['code' => 'otp_block_time', 'message' => translate('Too_many_attempts. Please_try_again_after_'). Helpers::timeHumanReadableFormat($time)]
-                    ]], 403);
-                }
-            }
-
-            DB::table('password_resets')->updateOrInsert(['phone' => $request['phone']],
-                [
-                    'otp_hit_count' => DB::raw('otp_hit_count + 1'),
-                    'created_at' => now(),
-                    'temp_block_time' => null,
-                ]);
+        if (app(\App\Services\Otp\PasswordResetGuard::class)->verify((string) $request->phone, (string) $request->otp)) {
+            return response()->json(['message' => 'OTP found, you can proceed']);
         }
 
         return response()->json(['errors' => [
@@ -195,8 +130,8 @@ class PasswordResetController extends Controller
     public function resetPasswordSubmit(Request $request): JsonResponse
     {
         $validator = Validator::make($request->all(), [
-            'phone' => 'required',
-            'otp' => 'required',
+            'phone' => 'required|string|max:24',
+            'otp' => 'required|digits_between:4,8',
             'password' => 'required',
             'confirm_password' => 'required',
         ]);

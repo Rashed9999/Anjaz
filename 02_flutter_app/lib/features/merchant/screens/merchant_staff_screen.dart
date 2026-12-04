@@ -98,7 +98,7 @@ class _MerchantStaffScreenState extends State<MerchantStaffScreen> {
               TextField(controller: employeeCodeCtrl, decoration: const InputDecoration(
                   labelText: 'رمز الموظف', hintText: 'EMP-01', border: OutlineInputBorder())),
               const SizedBox(height: 10),
-              TextField(controller: passCtrl, obscureText: true, decoration: const InputDecoration(
+              TextField(controller: passCtrl, autocorrect: false, enableSuggestions: false, obscureText: true, decoration: const InputDecoration(
                   labelText: 'كلمة مرور الموظف', border: OutlineInputBorder())),
               const SizedBox(height: 14),
 

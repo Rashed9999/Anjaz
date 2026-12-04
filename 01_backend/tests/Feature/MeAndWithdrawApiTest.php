@@ -116,6 +116,30 @@ class MeAndWithdrawApiTest extends TestCase
         $this->assertCount(1, $r->json('meta.requests'));
     }
 
+    public function test_another_customer_cannot_cancel_a_withdrawal(): void
+    {
+        Passport::actingAs($this->customer);
+        $id = $this->postJson('/api/v1/amial/withdraw/request', ['amount' => '2000'],
+            ['Idempotency-Key' => (string) Str::ulid()])->assertOk()->json('meta.request_id');
+        Passport::actingAs(User::factory()->create(['type' => 2, 'zone_code' => 'SOUTH']));
+        $this->postJson("/api/v1/amial/withdraw/{$id}/cancel")->assertNotFound();
+        $this->assertDatabaseHas('withdrawal_requests', ['id' => $id, 'status' => 'pending']);
+    }
+
+    public function test_retry_cannot_reserve_twice_and_a_new_intent_cannot_spend_the_hold(): void
+    {
+        Passport::actingAs($this->customer);
+        $url = '/api/v1/amial/withdraw/request';
+        EMoney::where('user_id', $this->customer->id)->update(['current_balance' => '3000.0000']);
+        $data = ['amount' => '2000'];
+        $this->postJson($url, $data)->assertStatus(400);
+        $key = ['Idempotency-Key' => (string) Str::ulid()];
+        $first = $this->postJson($url, $data, $key)->assertOk()->json('meta.request_id');
+        $this->postJson($url, $data, $key)->assertOk()->assertJsonPath('meta.request_id', $first);
+        $this->postJson($url, $data, ['Idempotency-Key' => (string) Str::ulid()])->assertStatus(402);
+        $this->assertDatabaseCount('withdrawal_requests', 1);
+    }
+
     /** @test */
     public function withdraw_cancel_releases_hold(): void
     {

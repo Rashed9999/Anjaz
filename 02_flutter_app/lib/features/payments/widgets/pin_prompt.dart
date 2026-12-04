@@ -28,7 +28,7 @@ Future<String?> askPin(BuildContext context, {String? title, String? subtitle}) 
           TextField(
             controller: ctrl,
             autofocus: true,
-            obscureText: true,
+            autocorrect: false, enableSuggestions: false, obscureText: true,
             keyboardType: TextInputType.number,
             maxLength: 4,
             textAlign: TextAlign.center,
