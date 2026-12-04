@@ -30,9 +30,11 @@ class PiiAccessAuditService
         string $fieldName,
         string $accessType = 'view',
         ?string $accessReason = null,
+        bool $requireRecorded = false,
     ): void {
+        $recorded = false;
         try {
-            DB::table('pii_access_logs')->insert([
+            $recorded = DB::table('pii_access_logs')->insert([
                 'actor_user_id' => $actorUserId,
                 'subject_type' => $subjectType,
                 'subject_id' => $subjectId,
@@ -89,7 +91,13 @@ class PiiAccessAuditService
                 'actor' => $actorUserId,
                 'field' => $fieldName,
             ]);
-            // لا نرمي exception — الـ access نفسه لا يجب أن يفشل
+            if ($requireRecorded && ! $recorded) {
+                throw new \DomainException('VAULT_AUDIT_UNAVAILABLE: لا يمكن إتاحة الوثيقة دون تسجيل الوصول.', 0, $e);
+            }
+            // Preserve existing best-effort behavior for non-vault callers.
+        }
+        if ($requireRecorded && ! $recorded) {
+            throw new \DomainException('VAULT_AUDIT_UNAVAILABLE: لا يمكن إتاحة الوثيقة دون تسجيل الوصول.');
         }
     }
 
