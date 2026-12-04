@@ -56,9 +56,10 @@ class VaultArchiveSearchService
             actorUserId: (int) $actor->id,
             subjectType: 'vault_search',
             subjectId: 0,
-            fieldName: 'vault:search:' . mb_substr($q, 0, 48),
+            fieldName: 'vault:search',
             accessType: 'search',
             accessReason: 'بحث موحّد في الأرشيف المصرفي',
+            requireRecorded: true,
         );
 
         // 1) الحسابات (العملاء والوكلاء فقط — التجار خارج نطاق المرحلة الحالية)
