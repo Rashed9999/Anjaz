@@ -100,11 +100,19 @@ final class OpeningPhoneOtpService
 
         // Transport outside the transaction; no OTP, phone, or credential is logged.
         // False can mean an unconfirmed asynchronous send, not a definitive failure.
-        $sent = $provider->sendOtp($identifier, $code);
+        $result = $provider->sendTrackedOtp($identifier, $code);
+        $sent = in_array($result['state'], ['sent', 'delivered'], true);
+        // Persist the provider reference, but never overwrite a challenge
+        // which was consumed, locked or superseded during transport.
         DB::table('otp_challenges')->where('challenge_id', $id)->update([
-            'delivery_status' => $sent ? 'sent' : 'unknown',
-            'updated_at' => now(),
+            'provider_message_id' => $result['message_id'],
         ]);
+        DB::table('otp_challenges')->where('challenge_id', $id)
+            ->whereNull('consumed_at')->whereNull('verified_at')
+            ->where('delivery_status', 'pending')->update([
+                'delivery_status' => $result['state'],
+                'updated_at' => now(),
+            ]);
 
         return [
             'challenge_id' => $id,
