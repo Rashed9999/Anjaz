@@ -3,13 +3,13 @@
 namespace Tests\Feature;
 
 use App\Services\Messaging\SmsOperationsJournal;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class SmsOperationsJournalTest extends TestCase
 {
-    use DatabaseMigrations;
+    use DatabaseTruncation;
 
     public function test_journal_is_opt_in_and_contains_no_raw_reference_or_message(): void
     {
