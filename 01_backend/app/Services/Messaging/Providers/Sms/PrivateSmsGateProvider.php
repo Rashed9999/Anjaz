@@ -30,7 +30,12 @@ final class PrivateSmsGateProvider extends AbstractProvider
         $c = (array) config('services.smsgate', []);
         $base = rtrim((string) ($c['base_url'] ?? ''), '/');
 
+        $parts = parse_url($base);
         return ($c['enabled'] ?? false) === true
+            && is_array($parts) && ! empty($parts['host'])
+            && ! isset($parts['user']) && ! isset($parts['pass'])
+            && ! isset($parts['query']) && ! isset($parts['fragment'])
+            && strtolower($parts['host']) !== 'api.sms-gate.app'
             && filter_var($base, FILTER_VALIDATE_URL) !== false
             && str_starts_with($base, 'https://')
             && (string) ($c['username'] ?? '') !== ''
