@@ -3,13 +3,16 @@
 namespace Tests\Feature;
 
 use App\Services\Messaging\SmsOperationsJournal;
-use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class SmsOperationsJournalTest extends TestCase
 {
-    use RefreshDatabase;
+    use DatabaseTruncation;
+
+    // Journal writes require autocommit. Preserve the migration-seeded platform tables.
+    protected array $tablesToTruncate = ['sms_operations_events'];
 
     public function test_journal_is_opt_in_and_contains_no_raw_reference_or_message(): void
     {
