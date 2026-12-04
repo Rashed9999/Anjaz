@@ -299,8 +299,10 @@ class ApprovalService
                 ->where('id', $exportId)
                 ->update([
                     'approval_request_id' => $req->id,
-                    'status' => 'ready',
-                    'completed_at' => now(),
+                    // Approval is not file generation. Keep pending until a real
+                    // sealed artifact is produced by a dedicated export worker.
+                    'status' => 'pending',
+                    'error_message' => 'Approved; archive export generation is not yet available.',
                     'updated_at' => now(),
                 ]);
         }
