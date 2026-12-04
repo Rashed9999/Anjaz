@@ -24,7 +24,7 @@ class AccountClosureService
         $blockers = [];
 
         // 1) فحص جميع محافظ العملات في e_money (وليس أول صف فقط عبر first()).
-        $wallets = EMoney::where('user_id', $customer->id)->get();
+        $wallets = EMoney::anyCurrency()->where('user_id', $customer->id)->get();
         foreach ($wallets as $wallet) {
             $currency = strtoupper(trim((string) ($wallet->currency ?? 'YER'))) ?: 'YER';
             foreach ([
@@ -129,7 +129,7 @@ class AccountClosureService
 
         DB::transaction(function () use ($customer, $trimmedReason, $actorUserId): void {
             $lockedCustomer = User::query()->lockForUpdate()->findOrFail($customer->id);
-            EMoney::where('user_id', $lockedCustomer->id)->lockForUpdate()->get();
+            EMoney::anyCurrency()->where('user_id', $lockedCustomer->id)->lockForUpdate()->get();
 
             $check = $this->preflight($lockedCustomer);
             if (! $check['allowed']) {
