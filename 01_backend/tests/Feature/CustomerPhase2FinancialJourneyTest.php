@@ -915,4 +915,179 @@ class CustomerPhase2FinancialJourneyTest extends TestCase
         fwrite(STDOUT, "CYCLE50 RESULT cash_paid={$cashPaid} platform={$platform} agent={$commission} volume={$volume} difference=0.0000\n");
     }
 
+    #[Test]
+    public function five_customers_each_deposit_twenty_thousand_and_complete_ten_transfers_before_withdrawal(): void
+    {
+        // Isolated test database only. Load the shipped v1 tariff, not a
+        // manually calculated fee supplied to a transaction or production data.
+        FeeScheme::whereIn('code', ['SEND_MONEY', 'CASH_OUT', 'AGENT_DEPOSIT'])->delete();
+        $this->seed(\Database\Seeders\FeeSchemeSeeder::class);
+        // The actual counter deposit looks up AGENT_DEPOSIT/agent, not CASH_IN.
+        // Explicitly configure the zero deposit assumed in this experiment.
+        FeeScheme::create([
+            'code' => 'AGENT_DEPOSIT', 'zone_code' => 'SOUTH', 'applies_to' => 'agent',
+            'fee_type' => 'fixed', 'percent_rate' => '0', 'fixed_amount' => '0',
+            'agent_commission_percent' => '0', 'agent_commission_fixed' => '0',
+            'bearer' => 'sender', 'version' => 1, 'is_active' => true,
+            'effective_from' => now()->subMinute(),
+        ]);
+
+        $admin = User::factory()->create(['type' => ADMIN_TYPE, 'role' => 'super_admin', 'is_active' => 1, 'zone_code' => 'SOUTH']);
+        EMoney::updateOrCreate(['user_id' => $admin->id], ['current_balance' => '0', 'zone_code' => 'SOUTH']);
+        $company = User::factory()->create(['type' => AGENT_TYPE, 'role' => 'agent', 'is_active' => 1, 'zone_code' => 'SOUTH']);
+        $branchUser = User::factory()->create(['type' => AGENT_TYPE, 'role' => 'agent', 'is_active' => 1, 'zone_code' => 'SOUTH']);
+        foreach ([$company, $branchUser] as $agent) {
+            EMoney::updateOrCreate(['user_id' => $agent->id], ['current_balance' => '0', 'zone_code' => 'SOUTH']);
+        }
+        config(['amial.branch_working_hours.timezone' => 'Asia/Aden']);
+        $branch = AgentBranch::create([
+            'agent_user_id' => $company->id, 'branch_user_id' => $branchUser->id,
+            'name' => 'فرع اختبار التداول', 'code' => 'CYCLE-5X10', 'city' => 'عدن',
+            'is_active' => true,
+            'working_hours' => array_fill_keys(['sun','mon','tue','wed','thu','fri','sat'], ['open' => '00:00', 'close' => '23:59']),
+        ]);
+        $branch->till()->create(['cash_on_hand' => '0', 'max_cash_on_hand' => '1000000', 'min_cash_alert' => '0']);
+        app(AgentNetworkService::class)->adminCreditAgent($company, '250000.0000', $admin);
+        app(AgentBranchService::class)->fundBranch($branch, $company, '150000.0000', 'Test branch float');
+        $openingFloat = $this->walletBalance($branchUser);
+
+        $staffService = app(\App\Services\AgentStaffService::class);
+        $hq = $staffService->ensureHeadOfficeAccount($company, 'fixture-hq-2026');
+        $teller = $staffService->hire($hq, [
+            'name' => 'Test teller', 'role' => \App\Models\Agent\AgentStaff::ROLE_TELLER,
+            'branch_id' => $branch->id, 'password' => 'fixture-teller-2026',
+        ]);
+        $shift = app(\App\Services\AgentShiftService::class)->open($teller, '0');
+
+        // 50 verified fixture customers, five separate rings of ten;
+        // each ring returns to its own original depositor. No limits or security checks are disabled.
+        $users = [];
+        $accounts = [];
+        $pinHash = Hash::make('739582');
+        for ($i = 0; $i < 50; $i++) {
+            $users[$i] = $this->makeVerifiedCustomer([
+                'phone' => '+96777'.str_pad((string) (8000000 + $i), 7, '0', STR_PAD_LEFT),
+                'email' => 'cycle5x10-'.$i.'@example.test',
+                'kyc_tier' => 3,
+                'transaction_pin' => $pinHash, 'transaction_pin_set_at' => now(),
+            ]);
+            $accounts[$i] = app(\App\Services\AccountNumberService::class)->assign($users[$i]);
+        }
+
+        // All five deposits are made before any of the rings starts.
+        for ($group = 0; $group < 5; $group++) {
+            $start = $group * 10;
+            $this->actingAs($teller, 'agent_staff');
+            $deposit = $this->postJson(route('agent.counter.deposit'), [
+                'customer_id' => $users[$start]->id, 'amount' => '20000.0000',
+            ], ['Idempotency-Key' => (string) Str::ulid()]);
+            $this->assertSame(200, $deposit->status(), (string) $deposit->json('message'));
+            $this->assertSame('20000.0000', $this->walletBalance($users[$start]));
+        }
+        $this->assertSame('100000.0000', MoneyService::normalize((string) $shift->fresh()->cash_on_hand));
+
+        $engine = app(\App\Services\FeeService::class);
+        $feeBalance = fn () => MoneyService::normalize((string) \App\Models\Ledger\LedgerAccount::where('account_code', 'PLATFORM_FEE')->value('current_balance'));
+        $openingFeeBalance = $feeBalance();
+        $volume = '0.0000';
+
+        // Search integer 1/10000 YER units for the largest affordable
+        // principal, using the actual engine for every fee quote.
+        $maxAffordable = function (string $available, string $code) use ($engine): string {
+            $lo = 0;
+            $hi = (int) bcmul($available, '10000', 0);
+            while ($lo < $hi) {
+                $mid = intdiv($lo + $hi + 1, 2);
+                $amount = bcdiv((string) $mid, '10000', 4);
+                $quote = $engine->calculate($code, $amount, ['zone_code' => 'SOUTH', 'applies_to' => 'customer']);
+                if (MoneyService::compare($quote['total_debit'], $available) <= 0) $lo = $mid;
+                else $hi = $mid - 1;
+            }
+            return bcdiv((string) $lo, '10000', 4);
+        };
+
+        for ($group = 0; $group < 5; $group++) {
+            $start = $group * 10;
+            $balance = $this->walletBalance($users[$start]);
+            $feeBefore = $feeBalance();
+            $cashBefore = MoneyService::normalize((string) $shift->fresh()->cash_on_hand);
+            $floatBefore = $this->walletBalance($branchUser);
+            $volumeBefore = $volume;
+            $this->assertSame('20000.0000', $balance);
+            for ($i = $start; $i < $start + 10; $i++) {
+                $next = $start + (($i - $start + 1) % 10);
+                $amount = $maxAffordable($balance, 'SEND_MONEY');
+                Passport::actingAs($users[$i]->fresh(), [], 'api');
+                $verify = $this->postJson('/api/v1/amial/transfer/verify-recipient', [
+                    'phone' => $accounts[$next], 'amount' => $amount,
+                ])->assertOk();
+                $this->assertSame($users[$next]->id, $verify->json('meta.recipient_id'));
+                $this->assertSame($balance, (string) $verify->json('meta.fee_quote.total_debit'));
+
+                $init = $this->postJson('/api/v1/amial/transfer/initiate', [
+                    'recipient_id' => $users[$next]->id,
+                    'verification_token' => $verify->json('meta.verification_token'),
+                    'amount' => $amount, 'pin' => '739582',
+                ], ['Idempotency-Key' => (string) Str::ulid()])->assertOk();
+                $ulid = (string) $init->json('meta.transfer_ulid');
+                $this->travel((int) $init->json('meta.seconds_remaining') + 2)->seconds();
+                $this->getJson("/api/v1/amial/transfer/{$ulid}/status")->assertOk()->assertJsonPath('meta.status', 'completed');
+
+                $this->assertSame('0.0000', $this->walletBalance($users[$i]), 'Sender after transfer '.($i+1));
+                $this->assertSame($amount, $this->walletBalance($users[$next]), 'Recipient after transfer '.($i+1));
+                $volume = MoneyService::add($volume, $amount);
+                $balance = $amount;
+                fwrite(STDOUT, sprintf("CYCLE5X10 group=%d transfer=%02d received=%s cumulative_fee=%s\n", $group + 1, $i - $start + 1, $balance, MoneyService::sub('20000', $balance)));
+            }
+
+            $this->assertSame('19026.9594', $this->walletBalance($users[$start]));
+            $this->assertSame('973.0406', MoneyService::sub($feeBalance(), $feeBefore));
+            $cash = $maxAffordable($balance, 'CASH_OUT');
+            Passport::actingAs($users[$start]->fresh(), [], 'api');
+            $request = $this->postJson('/api/v1/amial/withdraw/request', [
+                'amount' => $cash, 'pin' => '739582',
+            ], ['Idempotency-Key' => (string) Str::ulid()])->assertOk();
+            $this->assertSame('0.0000', $this->walletBalance($users[$start]));
+
+            // Actual agent web cash-out code route (not the direct legacy withdrawal).
+            $this->actingAs($teller->fresh(), 'agent_staff');
+            $response = $this->postJson(route('agent.counter.withdrawal.execute'), [
+                'op_code' => (string) $request->json('meta.op_code'),
+            ], ['Idempotency-Key' => (string) Str::ulid()]);
+            $this->assertSame(200, $response->status(), (string) $response->json('message'));
+
+            $this->assertSame('0.0000', $this->walletHeld($users[$start]));
+            $paid = MoneyService::sub($cashBefore, (string) $shift->fresh()->cash_on_hand);
+            $earned = MoneyService::sub($feeBalance(), $feeBefore);
+            $agentEarned = MoneyService::sub(MoneyService::sub($this->walletBalance($branchUser), $floatBefore), $paid);
+            $this->assertSame('18885.3196', $paid);
+            $this->assertSame('1058.0245', $earned);
+            $this->assertSame('56.6559', $agentEarned);
+            $this->assertSame('194608.2405', MoneyService::sub($volume, $volumeBefore));
+            $this->assertSame('20000.0000', MoneyService::add(MoneyService::add($paid, $earned), $agentEarned));
+            fwrite(STDOUT, "CYCLE5X10 group=".($group+1)." cash_paid={$paid} platform={$earned} agent={$agentEarned} difference=0.0000\n");
+        }
+
+        foreach ($users as $user) {
+            $this->assertSame('0.0000', $this->walletBalance($user));
+            $this->assertSame('0.0000', $this->walletHeld($user));
+        }
+        $this->assertSame('973041.2025', $volume);
+        $platform = MoneyService::sub($feeBalance(), $openingFeeBalance);
+        $cashRemaining = MoneyService::normalize((string) $shift->fresh()->cash_on_hand);
+        $cashPaid = MoneyService::sub('100000', $cashRemaining);
+        // Agent profit = change in electronic float + change in physical cash.
+        $commission = MoneyService::add(MoneyService::sub($this->walletBalance($branchUser), $openingFloat), $cashRemaining);
+        $this->assertSame('94426.5980', $cashPaid);
+        $this->assertSame('5290.1225', $platform);
+        $this->assertSame('283.2795', $commission);
+        $this->assertSame('100000.0000', MoneyService::add(MoneyService::add($cashPaid, $platform), $commission));
+
+        $this->assertSame(
+            MoneyService::normalize((string) LedgerEntryLine::where('direction', 'debit')->sum('amount')),
+            MoneyService::normalize((string) LedgerEntryLine::where('direction', 'credit')->sum('amount')),
+        );
+        fwrite(STDOUT, "CYCLE5X10 RESULT cash_paid={$cashPaid} platform={$platform} agent={$commission} volume={$volume} difference=0.0000\n");
+    }
+
 }
