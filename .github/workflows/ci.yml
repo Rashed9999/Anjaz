@@ -194,6 +194,14 @@ jobs:
         working-directory: 01_backend
         run: php artisan test --compact tests/Feature/E2E/CustomerMoneyLifecycleE2ETest.php
 
+      - name: تجربة 100000 ريال عبر 50 تحويلا وإيداع وسحب الوكيل
+        working-directory: 01_backend
+        run: php artisan test --compact tests/Feature/CustomerPhase2FinancialJourneyTest.php --filter=one_hundred_thousand_yer_circulates_fifty_times_and_is_withdrawn_at_the_agent_counter
+
+      - name: تجربة خمسة عملاء — 20000 ريال و10 تحويلات لكل عميل
+        working-directory: 01_backend
+        run: php artisan test --compact tests/Feature/CustomerPhase2FinancialJourneyTest.php --filter=five_customers_each_deposit_twenty_thousand_and_complete_ten_transfers_before_withdrawal
+
       - name: تحقق شاشتي الرسوم وسجل التدقيق ضد 500
         working-directory: 01_backend
         run: php artisan test --compact tests/Feature/FeeCentreScreensGuardTest.php tests/Feature/AuditScreenArabicAndFiltersTest.php
