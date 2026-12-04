@@ -179,4 +179,43 @@ class DigitalVaultServiceTest extends TestCase
         $this->assertNotNull($cert, 'إغلاق الحساب يجب أن يودع شهادة إغلاق مختومة في الخزنة تلقائياً');
         $this->assertTrue($vault->verifyIntegrity($cert)['valid']);
     }
+    public function test_document_download_fails_closed_when_audit_cannot_be_recorded(): void
+    {
+        Storage::fake('private');
+        $vault = app(DigitalVaultService::class);
+        $doc = $vault->depositContent(
+            category: 'receipt', titleAr: 'إيصال اختبار',
+            subjectType: 'user', subjectId: 12,
+            sourceType: 'receipt', sourceId: 'audit-fail',
+            rawBytes: 'PRIVATE-CONTENT',
+        );
+        $this->expectException(DomainException::class);
+        $this->expectExceptionMessage('VAULT_AUDIT_UNAVAILABLE');
+        // Actor 0 cannot satisfy the audit foreign key.
+        $vault->readContent($doc, 0, 'اختبار منع التنزيل غير المسجل');
+    }
+
+    public function test_raw_database_writes_cannot_mutate_or_delete_sealed_document(): void
+    {
+        Storage::fake('private');
+        $doc = app(DigitalVaultService::class)->depositContent(
+            category: 'receipt', titleAr: 'إيصال اختبار',
+            subjectType: 'user', subjectId: 12,
+            sourceType: 'receipt', sourceId: 'raw-write',
+            rawBytes: 'SEALED-CONTENT',
+        );
+        foreach ([
+            fn () => \Illuminate\Support\Facades\DB::table('archive_documents')->where('id', $doc->id)->update(['sha256_hash' => str_repeat('0', 64)]),
+            fn () => \Illuminate\Support\Facades\DB::table('archive_documents')->where('id', $doc->id)->delete(),
+        ] as $attempt) {
+            try {
+                $attempt();
+                $this->fail('Direct DML must not bypass archive protection');
+            } catch (\Illuminate\Database\QueryException $e) {
+                $this->assertStringContainsString('VAULT_DOCUMENT_IMMUTABLE', $e->getMessage());
+            }
+        }
+        $this->assertDatabaseHas('archive_documents', ['id' => $doc->id, 'sha256_hash' => $doc->sha256_hash]);
+    }
+
 }
