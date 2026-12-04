@@ -180,6 +180,8 @@ class AuditVocabulary
         'TERMS_VERSION_PUBLISHED' => ['نُشرت نسخةٌ من الشروط', 'compliance'],
         'ACCOUNT_CLOSED_SYSTEMATICALLY' => ['أُغلق الحسابُ نظاميّاً بعد التسوية', 'compliance'],
         'VAULT_DOCUMENT_DEPOSITED' => ['أُودعت وثيقةٌ في الخزنة الرقميّة', 'compliance'],
+        'VAULT_LEGAL_HOLD_ACTIVATED' => ['فُعّل تجميدٌ قانونيٌّ في الأرشيف', 'compliance'],
+        'VAULT_LEGAL_HOLD_RELEASED' => ['رُفع التجميدُ القانونيُّ في الأرشيف', 'compliance'],
 
         // ── الاعتماد والتشغيل ───────────────────────────────────────
         'APPROVAL_REQUESTED' => ['طُلب اعتماد', 'ops'],

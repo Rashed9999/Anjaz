@@ -28,6 +28,9 @@ class ApprovalRequest extends Model
         'treasury_issuance',
         'profit_distribution',
         'profit_distribution_paid',
+        'vault_legal_hold_place',
+        'vault_legal_hold_release',
+        'vault_export',
     ];
 
     protected $fillable = [

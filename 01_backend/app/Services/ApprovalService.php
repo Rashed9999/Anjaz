@@ -165,6 +165,16 @@ class ApprovalService
                 'decided_at' => now(),
             ]);
 
+            if ($req->action_type === 'vault_legal_hold_place' && Schema::hasTable('archive_legal_holds')) {
+                $holdId = (int) ($req->payload['hold_id'] ?? 0);
+                if ($holdId > 0) {
+                    DB::table('archive_legal_holds')
+                        ->where('id', $holdId)
+                        ->where('status', 'pending_approval')
+                        ->update(['status' => 'rejected', 'updated_at' => now()]);
+                }
+            }
+
             $this->audit->record([
                 'actor_type' => 'admin',
                 'actor_user_id' => $checker->id,
@@ -268,7 +278,31 @@ class ApprovalService
                     ]);
                 }
             }),
+
+            'vault_legal_hold_place' => app(\App\Services\Vault\VaultLegalHoldService::class)
+                ->activateFromApproval($req, $checker),
+
+            'vault_legal_hold_release' => app(\App\Services\Vault\VaultLegalHoldService::class)
+                ->releaseFromApproval($req, $checker),
+
+            'vault_export' => $this->approveVaultExport($req),
+
             default => throw new \InvalidArgumentException("منفّذ غير معروف: {$req->action_type}"),
         };
+    }
+
+    private function approveVaultExport(ApprovalRequest $req): void
+    {
+        $exportId = (int) ($req->payload['export_id'] ?? 0);
+        if ($exportId > 0 && Schema::hasTable('report_exports')) {
+            DB::table('report_exports')
+                ->where('id', $exportId)
+                ->update([
+                    'approval_request_id' => $req->id,
+                    'status' => 'ready',
+                    'completed_at' => now(),
+                    'updated_at' => now(),
+                ]);
+        }
     }
 }

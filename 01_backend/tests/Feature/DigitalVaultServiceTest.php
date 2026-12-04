@@ -165,6 +165,9 @@ class DigitalVaultServiceTest extends TestCase
             'held_balance' => '0.0000',
             'pending_balance' => '0.0000',
         ]);
+        \Illuminate\Support\Facades\DB::table('ledger_accounts')
+            ->where('owner_user_id', $customer->id)
+            ->update(['current_balance' => '0.0000']);
 
         app(AccountClosureService::class)->close($customer, 'إغلاق نظامي موثّق بالخزنة', $admin->id);
 
