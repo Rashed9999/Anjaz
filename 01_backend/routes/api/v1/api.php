@@ -49,6 +49,12 @@ Route::middleware(['throttle:100,1'])->group(function () {
                 Route::delete('remove-account', [CustomerAuthController::class, 'removeAccount']);
                 Route::put('update-kyc-information', [CustomerAuthController::class, 'updateKycInformation']);
 
+                // AMIAL-THROTTLE-SCOPE-001 — الحدودُ أدناه محدودةٌ بمحدِّدات مسمّاة
+                // (RouteServiceProvider): مفتاح `throttle:N,M` الرقمي في لارافل هو
+                // معرّف المستخدم وحده، فكانت كلُّ الطلبات المحدودة للمستخدم تُحسب
+                // على عدّاد واحد، وتجاوزَ «إرسال رمز التحقق» (٥/د) بعد فتح الشاشة
+                // فقط ⇒ «تجاوزت عدد المحاولات» من أول نقرة.
+                //
                 // AMIAL-OTP-BRUTEFORCE-001 — **حدٌّ خاصٌّ لا العامّ.**
                 //
                 // كان المساران تحت `throttle:100,1` العامّ: مئةُ محاولةٍ
@@ -56,9 +62,9 @@ Route::middleware(['throttle:100,1'])->group(function () {
                 // (١٠٠٠٠ احتمال) في ساعةٍ ونصف. والعدّادُ في الجدول
                 // يحمي رقماً واحداً، وهذا يحمي من يجرّب أرقاماً كثيرة.
                 Route::post('check-otp', [OTPController::class, 'checkOtp'])
-                    ->middleware('throttle:5,1');
+                    ->middleware('throttle:customer-otp-request');
                 Route::post('verify-otp', [OTPController::class, 'verifyOtp'])
-                    ->middleware('throttle:10,1');
+                    ->middleware('throttle:customer-otp-verify');
 
                 // ══════════════════════════════════════════════════
                 // AMIAL-PIN-BRUTEFORCE-001 — **حدٌّ على بابَي الرمز.**
@@ -72,9 +78,9 @@ Route::middleware(['throttle:100,1'])->group(function () {
                 // من جلسةٍ واحدة. (الدرسُ نفسُه في `EscalatingLockoutGuardTest`.)
                 // ══════════════════════════════════════════════════
                 Route::post('verify-pin', [CustomerAuthController::class, 'verifyPin'])
-                    ->middleware('throttle:10,1');
+                    ->middleware('throttle:customer-pin-verify');
                 Route::post('change-pin', [CustomerAuthController::class, 'changePin'])
-                    ->middleware('throttle:6,1');
+                    ->middleware('throttle:customer-pin-change');
 
                 Route::put( 'update-profile', [CustomerAuthController::class, 'updateProfile']);
                 Route::post('update-two-factor', [CustomerAuthController::class, 'updateTwoFactor']);

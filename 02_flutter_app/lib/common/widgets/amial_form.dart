@@ -335,10 +335,10 @@ class AmialScreenHeader extends StatelessWidget {
           ),
           const Spacer(),
           Text(title,
-              style: const TextStyle(
+              style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.bold,
-                  color: Color(0xFF1A2433))),
+                  color: context.amialText)),
           const Spacer(),
           ...actions,
         ],
@@ -361,7 +361,7 @@ class _SquareButton extends StatelessWidget {
         width: 46,
         height: 46,
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: context.amialSurface,
           borderRadius: BorderRadius.circular(16),
           boxShadow: [
             BoxShadow(
@@ -370,7 +370,7 @@ class _SquareButton extends StatelessWidget {
                 offset: const Offset(0, 2)),
           ],
         ),
-        child: Icon(icon, size: 18, color: const Color(0xFF1A2433)),
+        child: Icon(icon, size: 18, color: context.amialText),
       ),
     );
   }

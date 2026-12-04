@@ -105,3 +105,23 @@ class AmialColors {
   /// يستخدم في ThemeData لتوليد material 3 palette
   static const Color seedColor = primary;
 }
+
+/// AMIAL-DARK-001 — ألوانٌ تتبع السمةَ الحاليّة (فاتحة/داكنة).
+///
+/// ثوابتُ `AmialColors` فاتحةٌ دائماً، فكانت الشاشاتُ التي تقرؤها مباشرةً تبقى
+/// بيضاء في الوضع المظلم بينما «حسابي» داكنة. استعملْ هذه بدل
+/// `AmialColors.background/cardSurface/textPrimary` و`Colors.white` للأسطح.
+extension AmialThemeColors on BuildContext {
+  bool get amialIsDark => Theme.of(this).brightness == Brightness.dark;
+
+  Color get amialBg => amialIsDark ? const Color(0xFF1B1B1F) : AmialColors.background;
+  Color get amialSurface => amialIsDark ? const Color(0xFF29292D) : AmialColors.cardSurface;
+  Color get amialSurfaceAlt => amialIsDark ? const Color(0xFF232327) : const Color(0xFFF7F9FC);
+  Color get amialBorderColor => amialIsDark ? const Color(0xFF3A3A40) : AmialColors.border;
+  Color get amialText => amialIsDark ? Colors.white : AmialColors.textPrimary;
+  Color get amialTextSecondary => amialIsDark ? Colors.white70 : AmialColors.textSecondary;
+  Color get amialTextMuted => amialIsDark ? Colors.white54 : AmialColors.textMuted;
+
+  /// الأزرق الأساسي يُفتَّح في المظلم ليُقرأ على الخلفيّة الداكنة.
+  Color get amialAccent => amialIsDark ? const Color(0xFF7BA4F7) : AmialColors.primary;
+}
