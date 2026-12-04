@@ -48,6 +48,7 @@ class FinancialTimeMachineService
                 fieldName: 'vault:time_machine:' . $targetAt->toIso8601String(),
                 accessType: 'view',
                 accessReason: $accessReason ?: 'استعلام آلة الزمن المالية',
+                requireRecorded: true,
             );
         }
 
