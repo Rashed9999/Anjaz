@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:amial_pay/theme/amial_colors.dart';
 
 /// AMIAL-NUMPAD-001 — لوحة أرقام بنمط تصاميم أميال (26/29/30):
 /// أزرار 1-9 و0 ومسح، تكتب في [controller] مباشرة (مع حدّ أقصى اختياري).
@@ -93,7 +94,7 @@ class _AmialNumpadState extends State<AmialNumpad> {
       child: Padding(
         padding: const EdgeInsets.all(5),
         child: Material(
-          color: Colors.white,
+          color: context.amialSurface,
           borderRadius: BorderRadius.circular(12),
           child: InkWell(
             borderRadius: BorderRadius.circular(12),
@@ -103,10 +104,10 @@ class _AmialNumpadState extends State<AmialNumpad> {
               child: Center(
                 child: child ??
                     Text(label,
-                        style: const TextStyle(
+                        style: TextStyle(
                             fontSize: 22,
                             fontWeight: FontWeight.w600,
-                            color: Color(0xFF053391))),
+                            color: context.amialAccent)),
               ),
             ),
           ),
