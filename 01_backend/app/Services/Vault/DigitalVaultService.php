@@ -326,11 +326,16 @@ class DigitalVaultService
      */
     public function readContent(ArchiveDocument $document, int $actorUserId, string $accessReason): array
     {
-        $integrity = $this->verifyIntegrity($document);
-        if (! $integrity['valid']) {
-            throw new DomainException(
-                'VAULT_INTEGRITY_VIOLATION: فشلت مطابقة البصمة الرقمية للوثيقة (' . $integrity['reason'] . ').'
-            );
+        // Hash exactly the bytes returned, not a second read of a mutable path.
+        $disk = Storage::disk($document->storage_disk);
+        if (! $disk->exists($document->storage_path)) {
+            throw new DomainException('VAULT_INTEGRITY_VIOLATION: الوثيقة غير موجودة.');
+        }
+        $bytes = $disk->get($document->storage_path);
+        if (! is_string($bytes)
+            || ! hash_equals($document->sha256_hash, hash('sha256', $bytes))
+            || strlen($bytes) !== (int) $document->byte_size) {
+            throw new DomainException('VAULT_INTEGRITY_VIOLATION: فشلت مطابقة البصمة الرقمية للوثيقة.');
         }
 
         $this->piiAudit->logAccess(
@@ -340,10 +345,11 @@ class DigitalVaultService
             fieldName: 'vault:' . $document->document_category . ':' . $document->confidentiality,
             accessType: 'download',
             accessReason: $accessReason,
+            requireRecorded: true,
         );
 
         return [
-            'content' => (string) Storage::disk($document->storage_disk)->get($document->storage_path),
+            'content' => $bytes,
             'mime_type' => $document->mime_type,
             'vault_ulid' => $document->vault_ulid,
             'sha256_hash' => $document->sha256_hash,
