@@ -154,6 +154,9 @@ class VaultP0CascadeAndClosureTest extends TestCase
             'held_balance' => '0.0000',
             'pending_balance' => '0.0000',
         ]);
+        DB::table('ledger_accounts')->where('owner_user_id', $buyer->id)->update([
+            'current_balance' => '0.0000',
+        ]);
 
         $spId = DB::table('safe_payments')->insertGetId([
             'payment_ulid' => (string) Str::ulid(),

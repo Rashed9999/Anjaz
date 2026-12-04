@@ -565,6 +565,9 @@ class CustomerCenterTest extends TestCase
         EMoney::where('user_id', $this->customer->id)->update([
             'current_balance' => '0', 'held_balance' => '0', 'pending_balance' => '0',
         ]);
+        DB::table('ledger_accounts')->where('owner_user_id', $this->customer->id)->update([
+            'current_balance' => '0',
+        ]);
         $out = app(CustomerActionService::class)->run(
             $this->customer, $this->staff, 'close', 'طلب العميل إغلاق حسابه نهائياً',
         );
