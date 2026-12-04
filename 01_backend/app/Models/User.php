@@ -364,7 +364,8 @@ class User extends Authenticatable
     public function platformRoles()
     {
         return $this->belongsToMany(
-            \App\Models\Role::class, 'admin_user_roles', 'user_id', 'role_id');
+            \App\Models\Role::class, 'admin_user_roles', 'user_id', 'role_id')
+            ->whereNull('roles.merchant_user_id');
     }
 
     /**
@@ -376,6 +377,10 @@ class User extends Authenticatable
      */
     public function hasPlatformPermission(string $code): bool
     {
+        if ($this->type === null || (int) $this->type !== ADMIN_TYPE || !(bool) $this->is_active) {
+            return false;
+        }
+
         if (!isset($this->cachedPlatformPermissions)) {
             // الحساب الذي اختيرت له تبويبات عمل يستخدمها حصراً؛ لا تعود
             // أدوار قديمة واسعة لتفتح شيئاً لم يُعلّم له في «قراءة/كتابة».
