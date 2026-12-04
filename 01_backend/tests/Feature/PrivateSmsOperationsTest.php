@@ -32,7 +32,7 @@ class PrivateSmsOperationsTest extends TestCase
         $registry = Mockery::mock(ProviderRegistry::class)->makePartial();
         $registry->shouldReceive('enabledFor')->once()->with('sms')
             ->andReturn([app(PrivateSmsGateProvider::class), $fallback]);
-        $this->assertSame('unknown', $registry->sendOtp('777123456', '123456'));
+        $this->assertSame('unknown', $registry->sendOtp('sms', '777123456', '123456'));
         Http::assertSentCount(2);
     }
 
