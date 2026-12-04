@@ -1342,5 +1342,22 @@
   "sms_otp_inbox_hint": "أدخل الرمز المكوّن من 6 أرقام المرسل برسالة SMS إلى @phone (صالح لمدة @seconds ثانية).",
   "sms_otp_sent_notice": "تم إرسال رمز التحقق برسالة SMS إلى رقم هاتفك.",
   "sms_otp_code_digits": "أدخل رمز التحقق المكوّن من 4 إلى 6 أرقام",
-  "sms_otp_change_method": "تغيير الرقم أو طريقة الاستعادة"
+  "sms_otp_change_method": "تغيير الرقم أو طريقة الاستعادة",
+  "residence_evidence_electricity_bill": "فاتورة كهرباء",
+  "residence_evidence_electricity_bill_desc": "فاتورة كهرباء حديثة توضّح الاسم وعنوان السكن الحالي.",
+  "residence_evidence_water_bill": "فاتورة مياه",
+  "residence_evidence_water_bill_desc": "فاتورة مياه حديثة توضّح الاسم وعنوان السكن الحالي.",
+  "residence_evidence_phone_bill": "فاتورة هاتف",
+  "residence_evidence_phone_bill_desc": "فاتورة هاتف حديثة توضّح الاسم وعنوان السكن الحالي.",
+  "residence_evidence_lease_contract": "عقد إيجار باسم صاحب الحساب",
+  "residence_evidence_lease_contract_desc": "عقد يحدد صاحب الحساب ومحل السكن الحالي.",
+  "residence_evidence_home_internet_contract": "عقد إنترنت/خدمة منزلية",
+  "residence_evidence_home_internet_contract_desc": "عقد خدمة منزلية باسم العميل وعنوان المنزل.",
+  "residence_evidence_government_doc": "مستند حكومي/محلي يثبت السكن",
+  "residence_evidence_government_doc_desc": "وثيقة رسمية تربط صاحب الحساب بعنوان الإقامة.",
+  "residence_district_load_failed": "تعذّر تحميل مديريات هذه المحافظة",
+  "residence_district_select_gov_first_helper": "اختر محافظة السكن أولاً لتظهر المديريات التابعة لها.",
+  "residence_district_select_helper": "اختر المديرية التابعة للمحافظة المختارة.",
+  "residence_district_select_gov_first": "اختر المحافظة أولاً",
+  "residence_district_retry": "إعادة المحاولة"
 }

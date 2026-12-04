@@ -27,6 +27,18 @@ class ResidenceVerificationService
 
     /** @var array<string,array{label:string,strength:string,description:string}> */
     public const EVIDENCE_TYPES = [
+        'electricity_bill' => [
+            'label' => 'فاتورة كهرباء', 'strength' => 'strong',
+            'description' => 'فاتورة كهرباء حديثة توضّح الاسم وعنوان السكن الحالي.',
+        ],
+        'water_bill' => [
+            'label' => 'فاتورة مياه', 'strength' => 'strong',
+            'description' => 'فاتورة مياه حديثة توضّح الاسم وعنوان السكن الحالي.',
+        ],
+        'phone_bill' => [
+            'label' => 'فاتورة هاتف', 'strength' => 'strong',
+            'description' => 'فاتورة هاتف حديثة توضّح الاسم وعنوان السكن الحالي.',
+        ],
         'lease_contract' => [
             'label' => 'عقد إيجار باسم صاحب الحساب', 'strength' => 'strong',
             'description' => 'عقد يحدد صاحب الحساب ومحل السكن الحالي.',

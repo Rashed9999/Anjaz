@@ -151,7 +151,7 @@ class _GovernoratePickerState extends State<GovernoratePicker> {
           );
         }).toList(),
         onChanged: _loading ? null : widget.onChanged,
-        style: const TextStyle(fontSize: 14, color: AmialColors.textPrimary),
+        style: TextStyle(fontSize: 14, color: context.amialText),
       ),
     );
   }
