@@ -210,6 +210,55 @@ class User extends Authenticatable
                 $user->role = $mapped;
             }
         });
+
+        // AMIAL-VAULT-P0-001 — الحذف المنطقي (SoftDelete) مسموح، أما الحذف الفيزيائي
+        // (`forceDelete`) فمحظور لأي حساب له أثر في الدفتر أو المعاملات أو الإيصالات أو التوثيق.
+        static::deleting(function (User $user): void {
+            if (! $user->isForceDeleting()) {
+                return;
+            }
+
+            $uid = (int) $user->getKey();
+            if ($uid <= 0) {
+                return;
+            }
+
+            $checks = [
+                ['transactions', ['user_id', 'from_user_id', 'to_user_id']],
+                ['ledger_accounts', ['owner_user_id']],
+                ['receipts', ['user_id']],
+                ['registration_dossiers', ['user_id']],
+                ['kyc_documents', ['user_id']],
+                ['muwathaq_account_opening_applications', ['user_id']],
+                ['agent_profiles', ['user_id']],
+                ['safe_payments', ['buyer_user_id', 'seller_user_id']],
+            ];
+
+            foreach ($checks as [$table, $columns]) {
+                if (! \Illuminate\Support\Facades\Schema::hasTable($table)) {
+                    continue;
+                }
+                foreach ($columns as $col) {
+                    if (\Illuminate\Support\Facades\Schema::hasColumn($table, $col)
+                        && \Illuminate\Support\Facades\DB::table($table)->where($col, $uid)->exists()) {
+                        throw new \DomainException(
+                            "VAULT_PHYSICAL_DELETE_FORBIDDEN: لا يجوز الحذف الفيزيائي لحساب له سجل في ({$table})؛ استخدم الإغلاق النظامي."
+                        );
+                    }
+                }
+            }
+
+            if (\Illuminate\Support\Facades\Schema::hasTable('archive_legal_holds')
+                && \Illuminate\Support\Facades\DB::table('archive_legal_holds')
+                    ->where('subject_type', 'user')
+                    ->where('subject_id', (string) $uid)
+                    ->where('status', 'active')
+                    ->exists()) {
+                throw new \DomainException(
+                    'VAULT_PHYSICAL_DELETE_FORBIDDEN: الحساب خاضع لتجميد قانوني فعّال في الأرشيف.'
+                );
+            }
+        });
     }
 
     public function getImageFullPathAttribute(): ?string

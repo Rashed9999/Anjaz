@@ -237,7 +237,7 @@ class ApprovalService
                 $req->save();
             }),
 
-            'close_customer' => $this->closures->close($user, $req->reason),
+            'close_customer' => $this->closures->close($user, $req->reason, (int) $checker->id),
 
             'profit_distribution', 'profit_distribution_paid' => app(PlatformProfitDistributionService::class)->execute($req, $checker),
 
