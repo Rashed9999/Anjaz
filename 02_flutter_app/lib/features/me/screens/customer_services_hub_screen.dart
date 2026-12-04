@@ -334,18 +334,18 @@ class _CustomerServicesHubScreenState
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Flexible(
-                        child: Text(
+                      Text(
                           service.title,
                           style: const TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w800,
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
                       _tierChip(service.requiredTier, unlocked),
                     ],
                   ),
@@ -353,7 +353,7 @@ class _CustomerServicesHubScreenState
                   Text(
                     service.subtitle,
                     style: const TextStyle(
-                      fontSize: 11.5,
+                      fontSize: 13,
                       height: 1.45,
                       color: AmialColors.textSecondary,
                     ),
@@ -388,7 +388,7 @@ class _CustomerServicesHubScreenState
             ? 'متاح'
             : CustomerVerificationLevel.labelFor(requiredTier),
         style: TextStyle(
-          fontSize: 10,
+          fontSize: 13,
           fontWeight: FontWeight.w700,
           color: unlocked
               ? AmialColors.primary

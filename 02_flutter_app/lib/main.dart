@@ -6,6 +6,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart' show kDebugMode, debugPrint;
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -169,6 +170,10 @@ class MyApp extends StatelessWidget {
             navigatorKey: Get.key,
             theme: themeController.darkTheme ? dark : light,
             locale: localizeController.locale,
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            supportedLocales: AppConstants.languages.map(
+              (language) => Locale(language.languageCode!, language.countryCode),
+            ),
             translations: Messages(languages: languages),
             fallbackLocale: Locale(AppConstants.languages[0].languageCode!, AppConstants.languages[0].countryCode),
             initialRoute: RouteHelper.getSplashRoute(),
