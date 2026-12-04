@@ -529,7 +529,7 @@
                 <div class="small fw-bold mb-1">سياسات الاحتفاظ النظامي الفعّالة</div>
                 <ul class="small mb-0 ps-3">
                     @foreach(($metrics['retention_policies'] ?? []) as $pol)
-                        <li>{{ $pol->title_ar }} — <strong>{{ $pol->min_retention_years }} سنوات</strong> (حذف تلقائي: لا)</li>
+                        <li>{{ $pol->label_ar }} — <strong>{{ $pol->min_retention_years }} سنوات</strong> (حذف تلقائي: لا)</li>
                     @endforeach
                 </ul>
             </div>
