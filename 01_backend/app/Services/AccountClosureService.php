@@ -174,6 +174,33 @@ class AccountClosureService
                     ],
                 ]);
             }
+
+            // أرشفة شهادة إغلاق مختومة ببصمة SHA-256 في الخزنة الرقمية عند توفرها.
+            if (Schema::hasTable('archive_documents')) {
+                $certificate = json_encode([
+                    'schema' => 'amial.vault.closure_certificate.v1',
+                    'user_id' => (int) $lockedCustomer->id,
+                    'account_number' => $lockedCustomer->account_number ?? null,
+                    'closed_at' => now()->toIso8601String(),
+                    'closed_by_user_id' => $actorUserId,
+                    'reason' => $trimmedReason,
+                    'settled_zero_verified' => true,
+                ], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR);
+
+                app(\App\Services\Vault\DigitalVaultService::class)->depositContent(
+                    category: 'closure_dossier',
+                    titleAr: 'شهادة إغلاق حساب وتسوية شاملة #' . $lockedCustomer->id,
+                    subjectType: 'user',
+                    subjectId: (int) $lockedCustomer->id,
+                    sourceType: 'account_closure',
+                    sourceId: (int) $lockedCustomer->id,
+                    rawBytes: $certificate,
+                    mimeType: 'application/json',
+                    extension: 'json',
+                    confidentiality: 'confidential',
+                    issuedByUserId: $actorUserId,
+                );
+            }
         });
 
         return ['message' => 'أُغلق الحساب بعد اجتياز فحص التسوية', 'context' => ['preflight' => 'passed']];

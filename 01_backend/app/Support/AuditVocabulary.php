@@ -179,6 +179,7 @@ class AuditVocabulary
         'TERMS_ACCEPTED' => ['قُبلت الشروط', 'compliance'],
         'TERMS_VERSION_PUBLISHED' => ['نُشرت نسخةٌ من الشروط', 'compliance'],
         'ACCOUNT_CLOSED_SYSTEMATICALLY' => ['أُغلق الحسابُ نظاميّاً بعد التسوية', 'compliance'],
+        'VAULT_DOCUMENT_DEPOSITED' => ['أُودعت وثيقةٌ في الخزنة الرقميّة', 'compliance'],
 
         // ── الاعتماد والتشغيل ───────────────────────────────────────
         'APPROVAL_REQUESTED' => ['طُلب اعتماد', 'ops'],
