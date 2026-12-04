@@ -66,6 +66,19 @@ return [
             'use_path_style_endpoint' => env('AWS_USE_PATH_STYLE_ENDPOINT', false),
         ],
 
+        // AMIAL-VAULT-001 — قرص S3 اختياري مخصّص للخزنة الرقمية (يدعم R2 / MinIO / AWS S3 Object Lock).
+        's3_vault' => [
+            'driver' => 's3',
+            'key' => env('VAULT_S3_ACCESS_KEY_ID', env('AWS_ACCESS_KEY_ID')),
+            'secret' => env('VAULT_S3_SECRET_ACCESS_KEY', env('AWS_SECRET_ACCESS_KEY')),
+            'region' => env('VAULT_S3_DEFAULT_REGION', env('AWS_DEFAULT_REGION', 'auto')),
+            'bucket' => env('VAULT_S3_BUCKET', env('AWS_BUCKET')),
+            'endpoint' => env('VAULT_S3_ENDPOINT', env('AWS_ENDPOINT')),
+            'use_path_style_endpoint' => env('VAULT_S3_USE_PATH_STYLE_ENDPOINT', false),
+            'visibility' => 'private',
+            'throw' => true,
+        ],
+
     ],
 
     /*

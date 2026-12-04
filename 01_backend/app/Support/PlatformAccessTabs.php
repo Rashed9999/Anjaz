@@ -169,6 +169,17 @@ final class PlatformAccessTabs
                 'write' => [
                     'platform.staff.manage' => 'إنشاء موظّفٍ ومنحُ الصلاحيات',
                 ]],
+
+            'vault' => ['label' => 'الأرشيف المصرفي والخزنة', 'icon' => '🏛️',
+                'read' => [
+                    'platform.vault.view' => 'عرض مركز الأرشيف المصرفي وآلة الزمن ومستكشف الأموال',
+                    'platform.vault.documents.download' => 'تنزيل وثائق الخزنة الرقمية المختومة (يُسجَّل)',
+                ],
+                'write' => [
+                    'platform.vault.legal_hold.request' => 'طلب فرض أو رفع تجميد قانوني على سجل مؤرشف',
+                    'platform.vault.export.request' => 'طلب تصدير حزمة أرشيفية خاضعة للموافقة الثنائية',
+                    'platform.vault.integrity.run' => 'تشغيل جولة فحص سلامة الأرشيف والبصمات الرقمية',
+                ]],
         ];
     }
 
