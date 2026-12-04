@@ -62,7 +62,7 @@ class _ForgetPinScreenState extends State<ForgetPinScreen> {
     SecureScreen.enable();
     final initialPhone = (widget.phoneNumber ?? '').trim();
     if (initialPhone.isNotEmpty) {
-      _phone.text = _normalizeDigits(initialPhone);
+      _phone.text = ArabicDigitsNormalizingFormatter.normalize(initialPhone);
     }
   }
 
@@ -76,21 +76,6 @@ class _ForgetPinScreenState extends State<ForgetPinScreen> {
     _secret.dispose();
     _confirm.dispose();
     super.dispose();
-  }
-
-  String _normalizeDigits(String raw) {
-    const map = {
-      '٠': '0', '١': '1', '٢': '2', '٣': '3', '٤': '4',
-      '٥': '5', '٦': '6', '٧': '7', '٨': '8', '٩': '9',
-      '۰': '0', '۱': '1', '۲': '2', '۳': '3', '۴': '4',
-      '۵': '5', '۶': '6', '۷': '7', '۸': '8', '۹': '9',
-    };
-    final buf = StringBuffer();
-    for (final rune in raw.runes) {
-      final ch = String.fromCharCode(rune);
-      buf.write(map[ch] ?? ch);
-    }
-    return buf.toString();
   }
 
   void _message(String text, {bool error = false}) {
@@ -111,8 +96,9 @@ class _ForgetPinScreenState extends State<ForgetPinScreen> {
   }
 
   String? _validPhone() {
-    final normalized = _normalizeDigits(_phone.text.trim())
-        .replaceAll(RegExp(r'[\s\-()]'), '');
+    final normalized =
+        ArabicDigitsNormalizingFormatter.normalize(_phone.text.trim())
+            .replaceAll(RegExp(r'[\s\-()]'), '');
     if (normalized.isEmpty) return null;
 
     if (normalized.startsWith('+')) {
