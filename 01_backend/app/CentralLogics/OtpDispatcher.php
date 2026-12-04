@@ -40,6 +40,11 @@ class OtpDispatcher
             if ($result === 'success') {
                 return 'success';
             }
+            if ($result === 'unknown') {
+                // Preserve the legacy failure contract, but do not automatically
+                // send the same secret through a second channel.
+                return 'error';
+            }
             // 'not_found' (لا مزوّد مُفعّل لهذه القناة) لا يطغى على خطأ فعلي
             if ($result !== 'not_found') {
                 $last = $result;
