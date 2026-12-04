@@ -266,9 +266,7 @@ class AdminVaultController extends Controller
             if (Schema::hasColumn('report_exports', 'classification')) {
                 $insert['classification'] = 'confidential';
             }
-            if (Schema::hasColumn('report_exports', 'sha256_hash')) {
-                $insert['sha256_hash'] = hash('sha256', $exportUlid . '|' . $paramsJson);
-            }
+            // A request hash is not the hash of an exported file.
 
             $exportId = (int) DB::table('report_exports')->insertGetId($insert);
 
