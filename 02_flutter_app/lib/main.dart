@@ -115,14 +115,14 @@ Future<void> main() async {
   // أيقوناتٍ فاتحة، وشريطُ تنقّلٍ أبيضُ يحتاج داكنة. وتركُه للنظام
   // يجعل الأيقوناتِ تختفي على نصف الأجهزة — أبيضُ على أبيض.
   // ══════════════════════════════════════════════════════════════════
-  SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
-    statusBarColor: Color(0xFF053391),
-    statusBarIconBrightness: Brightness.light,   // أندرويد
-    statusBarBrightness: Brightness.dark,        // iOS
-    systemNavigationBarColor: Color(0xFFFFFFFF),
-    systemNavigationBarIconBrightness: Brightness.dark,
-    systemNavigationBarDividerColor: Color(0xFFE3E6EF),
-  ));
+  // AMIAL-INSETS-002 — **الشريطان شفّافان والتطبيق يرسم تحتهما، ثم نلوّن الحشوتين بأنفسنا.**
+  //
+  // ما سبق (ألوان في styles.xml) لا يبلغ أندرويد 12+ أصلاً: ملفّات values-v31 تُعيد
+  // تعريف `NormalTheme` بلا لونَي الشريطين، ومن أندرويد 15/16 (targetSdk 36) يُلغى
+  // `windowOptOutEdgeToEdgeEnforcement` ويُفرض الرسم تحت الشريطين. فبقي الشريطان
+  // أسودَين والتطبيق مقتطعاً بينهما: «فراغات من الأعلى والأسفل». الحلّ المستقلّ عن
+  // إصدار النظام: وضع edge-to-edge صريح + `_SystemBarsFrame` أدناه.
+  SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
 
   runApp(MyApp(languages: languages));
 
@@ -155,7 +155,7 @@ class MyApp extends StatelessWidget {
               AmialCrashRouteObserver(),
               Get.find<AppResumeState>(),
             ],
-            builder: FlutterSmartDialog.init(),
+            builder: _systemBarsBuilder(FlutterSmartDialog.init()),
             title: AppConstants.appName,
             debugShowCheckedModeBanner: false,
             navigatorKey: Get.key,
@@ -173,6 +173,60 @@ class MyApp extends StatelessWidget {
       },
       );
     },
+    );
+  }
+}
+
+/// يلفّ كلّ الشاشات: يلوّن حشوة شريط الحالة (أزرق العلامة) وحشوة شريط التنقّل
+/// (سطح السمة)، ويزيل الحشوتين العلويّة والسفليّة من `MediaQuery` أسفله حتى لا
+/// تُحسب مرّتين (AppBar/SafeArea). الحشوتان الجانبيّتان لا تُمسّان — انظر
+/// AMIAL-SPLASH-003 أعلاه عن خطر تضييق العرض.
+TransitionBuilder _systemBarsBuilder(TransitionBuilder inner) {
+  return (context, child) => _SystemBarsFrame(child: inner(context, child));
+}
+
+class _SystemBarsFrame extends StatelessWidget {
+  final Widget child;
+  const _SystemBarsFrame({required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final mq = MediaQuery.of(context);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    const statusColor = Color(0xFF053391);
+    final navColor = dark ? const Color(0xFF29292D) : Colors.white;
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: Brightness.light,
+        statusBarBrightness: Brightness.dark,
+        systemNavigationBarColor: Colors.transparent,
+        systemNavigationBarIconBrightness: dark ? Brightness.light : Brightness.dark,
+        systemNavigationBarContrastEnforced: false,
+      ),
+      child: Column(
+        children: [
+          SizedBox(
+            height: mq.padding.top,
+            width: double.infinity,
+            child: const ColoredBox(color: statusColor),
+          ),
+          Expanded(
+            child: MediaQuery.removePadding(
+              context: context,
+              removeTop: true,
+              removeBottom: true,
+              child: child,
+            ),
+          ),
+          SizedBox(
+            height: mq.padding.bottom,
+            width: double.infinity,
+            child: ColoredBox(color: navColor),
+          ),
+        ],
+      ),
     );
   }
 }
