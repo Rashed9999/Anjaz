@@ -146,13 +146,14 @@ class _YemenResidencePickerState extends State<YemenResidencePicker> {
       if (!mounted || _governorate != value) return;
       setState(() {
         _districts = rows;
-        _loadError = rows.isEmpty ? 'تعذّر تحميل مديريات هذه المحافظة' : null;
+        _loadError =
+            rows.isEmpty ? 'residence_district_load_failed'.tr : null;
       });
     } catch (_) {
       if (!mounted || _governorate != value) return;
       setState(() {
         _districts = const [];
-        _loadError = 'تعذّر تحميل مديريات هذه المحافظة';
+        _loadError = 'residence_district_load_failed'.tr;
       });
     } finally {
       if (mounted && _governorate == value) {
@@ -222,7 +223,7 @@ class _YemenResidencePickerState extends State<YemenResidencePicker> {
             ),
             TextButton(
               onPressed: () => _selectGovernorate(_governorate),
-              child: const Text('إعادة المحاولة'),
+              child: Text('residence_district_retry'.tr),
             ),
           ],
         ),
@@ -237,11 +238,13 @@ class _YemenResidencePickerState extends State<YemenResidencePicker> {
       decoration: InputDecoration(
         labelText: 'المديرية *',
         helperText: _governorate == null
-            ? 'اختر محافظة السكن أولاً لتظهر المديريات التابعة لها.'
-            : 'اختر المديرية التابعة للمحافظة المختارة.',
+            ? 'residence_district_select_gov_first_helper'.tr
+            : 'residence_district_select_helper'.tr,
         border: const OutlineInputBorder(),
       ),
-      hint: Text(_governorate == null ? 'اختر المحافظة أولاً' : 'اختر المديرية'),
+      hint: Text(_governorate == null
+          ? 'residence_district_select_gov_first'.tr
+          : 'اختر المديرية'),
       items: _districts
           .map(
             (item) => DropdownMenuItem<int>(

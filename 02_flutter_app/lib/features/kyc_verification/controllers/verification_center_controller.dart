@@ -14,47 +14,46 @@ class VerificationCenterController extends GetxController implements GetxService
   Map<String, dynamic> _completion = <String, dynamic>{};
   bool _isLoading = false;
   bool _isActionLoading = false;
-  static const List<Map<String, dynamic>> defaultResidenceOptions = [
-    {
-      'code': 'electricity_bill',
-      'label': 'فاتورة كهرباء',
-      'strength': 'strong',
-      'description': 'فاتورة كهرباء حديثة توضّح الاسم وعنوان السكن الحالي.',
-    },
-    {
-      'code': 'water_bill',
-      'label': 'فاتورة مياه',
-      'strength': 'strong',
-      'description': 'فاتورة مياه حديثة توضّح الاسم وعنوان السكن الحالي.',
-    },
-    {
-      'code': 'phone_bill',
-      'label': 'فاتورة هاتف',
-      'strength': 'strong',
-      'description': 'فاتورة هاتف حديثة توضّح الاسم وعنوان السكن الحالي.',
-    },
-    {
-      'code': 'lease_contract',
-      'label': 'عقد إيجار باسم صاحب الحساب',
-      'strength': 'strong',
-      'description': 'عقد يحدد صاحب الحساب ومحل السكن الحالي.',
-    },
-    {
-      'code': 'home_internet_contract',
-      'label': 'عقد إنترنت/خدمة منزلية',
-      'strength': 'strong',
-      'description': 'عقد خدمة منزلية باسم العميل وعنوان المنزل.',
-    },
-    {
-      'code': 'government_residence_document',
-      'label': 'مستند حكومي/محلي يثبت السكن',
-      'strength': 'strong',
-      'description': 'وثيقة رسمية تربط صاحب الحساب بعنوان الإقامة.',
-    },
-  ];
+  static List<Map<String, dynamic>> get defaultResidenceOptions => [
+        {
+          'code': 'electricity_bill',
+          'label': 'residence_evidence_electricity_bill'.tr,
+          'strength': 'strong',
+          'description': 'residence_evidence_electricity_bill_desc'.tr,
+        },
+        {
+          'code': 'water_bill',
+          'label': 'residence_evidence_water_bill'.tr,
+          'strength': 'strong',
+          'description': 'residence_evidence_water_bill_desc'.tr,
+        },
+        {
+          'code': 'phone_bill',
+          'label': 'residence_evidence_phone_bill'.tr,
+          'strength': 'strong',
+          'description': 'residence_evidence_phone_bill_desc'.tr,
+        },
+        {
+          'code': 'lease_contract',
+          'label': 'residence_evidence_lease_contract'.tr,
+          'strength': 'strong',
+          'description': 'residence_evidence_lease_contract_desc'.tr,
+        },
+        {
+          'code': 'home_internet_contract',
+          'label': 'residence_evidence_home_internet_contract'.tr,
+          'strength': 'strong',
+          'description': 'residence_evidence_home_internet_contract_desc'.tr,
+        },
+        {
+          'code': 'government_residence_document',
+          'label': 'residence_evidence_government_doc'.tr,
+          'strength': 'strong',
+          'description': 'residence_evidence_government_doc_desc'.tr,
+        },
+      ];
 
-  List<Map<String, dynamic>> _residenceOptions =
-      List<Map<String, dynamic>>.from(defaultResidenceOptions);
+  List<Map<String, dynamic>> _residenceOptions = const [];
 
   Map<String, dynamic>? get data => _data;
   Map<String, dynamic> get completion => _completion;
