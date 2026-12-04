@@ -13,6 +13,9 @@ final class SmsOperationsJournal
         if (! config('messaging.private_sms.journal_enabled', false)) {
             return null;
         }
+        if (DB::transactionLevel() !== 0) {
+            throw new \RuntimeException('SMS_JOURNAL_REQUIRES_COMMITTED_CONTEXT');
+        }
         $id = (string) Str::ulid();
         // If explicitly enabled, require the start record before an external send.
         DB::table('sms_operations_events')->insert([
