@@ -58,9 +58,10 @@
         [
             'title' => 'المال والدفتر',
             'icon' => '📚',
-            'match' => ['admin/amial/ledger*', 'admin/amial/fuel*', 'admin/amial/partner-settlements*', 'admin/amial/fees*', 'admin/amial/verticals*', 'admin/transaction*', 'admin/emoney*', 'admin/expense*'],
+            'match' => ['admin/amial/ledger*', 'admin/amial/vault*', 'admin/amial/fuel*', 'admin/amial/partner-settlements*', 'admin/amial/fees*', 'admin/amial/verticals*', 'admin/transaction*', 'admin/emoney*', 'admin/expense*'],
             'links' => [
                 ['📚 مركز الدفتر (ميزان المراجعة)', route('admin.amial.ledger.page'), 'platform.audit.view'],
+                ['🏛️ الأرشيف المصرفي (AMIAL VAULT)', route('admin.amial.vault.index'), 'platform.vault.view'],
                 // AMIAL-FUEL-VERTICAL-001 — القاعدة ١٢: المسار المسجّل ليس
                 // ظهوراً؛ لا بدّ من رابطٍ يمرّ به المستعمل.
                 ['📊 كشف المعاملات (فلاتر + تصدير)', route('admin.transaction.index'), 'platform.transactions.view'],

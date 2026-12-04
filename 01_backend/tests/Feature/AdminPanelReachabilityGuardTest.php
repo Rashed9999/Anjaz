@@ -61,6 +61,9 @@ class AdminPanelReachabilityGuardTest extends TestCase
 
         'admin.amial.hub.agents' =>
             'شبكة شركات الصرافة تُشرَف عليها من هنا: الفروع وخزائن النقد وحركته',
+
+        'admin.amial.vault.index' =>
+            'مركز الأرشيف المصرفي والخزنة الرقمية (AMIAL VAULT) يوفر آلة الزمن المالية والتجميد القانوني وفحص السلامة',
     ];
 
     /**

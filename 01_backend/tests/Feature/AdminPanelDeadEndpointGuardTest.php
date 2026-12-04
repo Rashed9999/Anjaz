@@ -58,6 +58,7 @@ class AdminPanelDeadEndpointGuardTest extends TestCase
         ],
         'admin/amial/partner-settlements' => 'admin-views/amial/settlements_partners/index.blade.php',
         'admin/amial/ledger' => 'admin-views/amial/ledger/index.blade.php',
+        'admin/amial/vault' => 'admin-views/amial/vault/index.blade.php',
         'admin/amial/hub/agents' => [
             'admin-views/amial/hub/users.blade.php',
             'admin-views/amial/hub/_agent_network_cards.blade.php',

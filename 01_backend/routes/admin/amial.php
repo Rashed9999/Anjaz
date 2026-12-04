@@ -1106,3 +1106,37 @@ Route::prefix('saher')->name('saher.')->group(function () {
 // قراءةٌ محضة: الإشراف رقابةٌ على التنفيذ لا تنفيذ، فلا فعل هنا يُغيّر شيئاً.
 Route::get('/supervision', [SupervisionController::class, 'index'])
     ->middleware('platform:platform.audit.view')->name('supervision.index');
+
+// ============ AMIAL-VAULT-ADMIN-001 — مركز الأرشيف المصرفي والخزنة الرقمية ============
+//
+// فصلٌ صارم بين القراءة والكتابة حفاظاً على ثابت المدقّق (ReadOnlyAuditorTest):
+// - صلاحيتا القراءة والتنزيل على مسارَي GET فقط.
+// - التجميد القانوني والتصدير وفحص السلامة لكلٍّ منها صلاحية كتابة مستقلة على POST فقط.
+Route::prefix('vault')->name('vault.')->group(function () {
+    $vc = \App\Http\Controllers\Admin\AdminVaultController::class;
+
+    Route::get('/', [$vc, 'index'])
+        ->middleware('platform:platform.vault.view')->name('index');
+
+    Route::get('/documents/{ulid}/download', [$vc, 'downloadDocument'])
+        ->where('ulid', '[A-Z0-9]{26}')
+        ->middleware('platform:platform.vault.documents.download')
+        ->name('documents.download');
+
+    Route::post('/legal-holds', [$vc, 'requestLegalHold'])
+        ->middleware('platform:platform.vault.legal_hold.request')
+        ->name('legal-holds.store');
+
+    Route::post('/legal-holds/{id}/release', [$vc, 'requestReleaseLegalHold'])
+        ->where('id', '[0-9]+')
+        ->middleware('platform:platform.vault.legal_hold.request')
+        ->name('legal-holds.release');
+
+    Route::post('/exports', [$vc, 'requestExport'])
+        ->middleware('platform:platform.vault.export.request')
+        ->name('exports.store');
+
+    Route::post('/integrity-run', [$vc, 'runIntegrity'])
+        ->middleware('platform:platform.vault.integrity.run')
+        ->name('integrity.run');
+});
