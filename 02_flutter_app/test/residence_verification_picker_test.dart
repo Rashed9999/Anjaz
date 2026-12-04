@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 
-class _FailingRegionsApiClient implements ApiClient {
+class _FailingRegionsApiClient extends GetxService implements ApiClient {
   @override
   Future<Response> getData(
     String uri, {

@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 
-class _SmsRecoveryFakeApiClient implements ApiClient {
+class _SmsRecoveryFakeApiClient extends GetxService implements ApiClient {
   final List<Map<String, dynamic>> calls = [];
 
   @override
