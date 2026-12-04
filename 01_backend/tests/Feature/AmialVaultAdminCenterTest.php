@@ -137,30 +137,18 @@ class AmialVaultAdminCenterTest extends TestCase
 
         // ترحيل قيد متوازن في الدفتر لاختبار آلة الزمن ومستكشف الأموال من الواجهة
         $ledger = app(LedgerService::class);
-        $walletAcc = $ledger->getOrCreateAccount(
-            'CUST_TM_UI_' . $customer->id,
-            'محفظة عميل اختبار الواجهة',
-            'liability',
-            $customer->id,
-            'YER'
-        );
-        $cashAcc = $ledger->getOrCreateAccount(
-            'PLAT_CASH_UI',
-            'خزينة المنصة',
-            'asset',
-            null,
-            'YER'
-        );
+        $walletAcc = $ledger->getOrCreateUserWallet($customer->id, 'SOUTH', 'YER');
+        $cashAcc = $ledger->getOrCreateSystemAccount('PLAT_CASH_UI', 'asset', 'خزينة المنصة', 'debit', 'YER');
 
-        $entry = $ledger->postBalanced(
+        $entry = $ledger->post(
             sourceType: 'agent_deposit',
             sourceId: 'TX-VAULT-UI-1',
+            description: 'إيداع اختبار الأرشيف',
             lines: [
-                ['account_id' => $cashAcc->id, 'direction' => 'debit', 'amount' => '75000.0000'],
-                ['account_id' => $walletAcc->id, 'direction' => 'credit', 'amount' => '75000.0000'],
+                ['account' => $cashAcc->account_code, 'direction' => 'debit', 'amount' => '75000.0000'],
+                ['account' => $walletAcc->account_code, 'direction' => 'credit', 'amount' => '75000.0000'],
             ],
             idempotencyKey: 'vault-ui-test-1',
-            descriptionAr: 'إيداع اختبار الأرشيف',
         );
 
         // ١. آلة الزمن المالية من الواجهة
