@@ -68,9 +68,13 @@ class MuwathaqWelcomeEmailService
             emailOnlyForActivation: $kind === 'customer',
         );
         $channel = (string) DB::table('otp_challenges')->where('challenge_id', $meta['challenge_id'])->value('channel');
+        $confirmed = $meta['delivery_status'] === 'sent';
         app(AuditService::class)->record([
             'actor_type' => 'system', 'actor_user_id' => null, 'subject_type' => 'user', 'subject_id' => (string) $user->id,
-            'action' => $channel === 'sms' ? 'MUWATHAQ_WELCOME_SMS_SENT' : 'MUWATHAQ_WELCOME_EMAIL_SENT', 'decision_code' => 'SENT', 'severity' => 'info',
+            'action' => $confirmed
+                ? ($channel === 'sms' ? 'MUWATHAQ_WELCOME_SMS_SENT' : 'MUWATHAQ_WELCOME_EMAIL_SENT')
+                : 'MUWATHAQ_WELCOME_SMS_REQUESTED',
+            'decision_code' => $confirmed ? 'SENT' : 'UNCONFIRMED', 'severity' => 'info',
             'context' => ['application_ulid' => $applicationUlid, 'challenge_id' => $meta['challenge_id'], 'channel' => $channel],
         ]);
 
