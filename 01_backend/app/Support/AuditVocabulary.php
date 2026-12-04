@@ -178,6 +178,7 @@ class AuditVocabulary
         'RESIDENCE_CHANGE_REQUESTED' => ['طلبُ تغييرِ الإقامة', 'compliance'],
         'TERMS_ACCEPTED' => ['قُبلت الشروط', 'compliance'],
         'TERMS_VERSION_PUBLISHED' => ['نُشرت نسخةٌ من الشروط', 'compliance'],
+        'ACCOUNT_CLOSED_SYSTEMATICALLY' => ['أُغلق الحسابُ نظاميّاً بعد التسوية', 'compliance'],
 
         // ── الاعتماد والتشغيل ───────────────────────────────────────
         'APPROVAL_REQUESTED' => ['طُلب اعتماد', 'ops'],
