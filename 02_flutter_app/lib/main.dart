@@ -123,6 +123,14 @@ Future<void> main() async {
   // أسودَين والتطبيق مقتطعاً بينهما: «فراغات من الأعلى والأسفل». الحلّ المستقلّ عن
   // إصدار النظام: وضع edge-to-edge صريح + `_SystemBarsFrame` أدناه.
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
+    statusBarColor: Colors.transparent,
+    statusBarIconBrightness: Brightness.light,
+    statusBarBrightness: Brightness.dark,
+    systemNavigationBarColor: Colors.transparent,
+    systemNavigationBarIconBrightness: Brightness.dark,
+    systemNavigationBarContrastEnforced: false,
+  ));
 
   runApp(MyApp(languages: languages));
 
@@ -193,7 +201,7 @@ class _SystemBarsFrame extends StatelessWidget {
   Widget build(BuildContext context) {
     final mq = MediaQuery.of(context);
     final dark = Theme.of(context).brightness == Brightness.dark;
-    const statusColor = Color(0xFF053391);
+    final statusColor = dark ? const Color(0xFF1B1B1F) : const Color(0xFF053391);
     final navColor = dark ? const Color(0xFF29292D) : Colors.white;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
@@ -210,7 +218,7 @@ class _SystemBarsFrame extends StatelessWidget {
           SizedBox(
             height: mq.padding.top,
             width: double.infinity,
-            child: const ColoredBox(color: statusColor),
+            child: ColoredBox(color: statusColor),
           ),
           Expanded(
             child: MediaQuery.removePadding(
