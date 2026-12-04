@@ -1331,5 +1331,16 @@
   "notif_spoken_withdraw_ok": "Withdrawal request submitted",
   "notif_spoken_donation_ok": "Donation completed successfully",
   "notif_spoken_fund_contribute_ok": "Fund contribution completed",
-  "notif_default_body": "You have a new notification from Amial Pay"
+  "notif_default_body": "You have a new notification from Amial Pay",
+  "recovery_channel_sms": "Phone (SMS)",
+  "recovery_channel_email": "Email",
+  "sms_otp_secure_recovery": "Recover Password via SMS",
+  "sms_otp_account_phone": "Registered account phone number",
+  "sms_otp_phone_hint": "77xxxxxxx",
+  "sms_otp_valid_phone": "Enter a valid phone number (9 digits starting with 7 or international format)",
+  "sms_otp_fallback_notice": "We will send a verification code via SMS to your registered number. You can switch to email anytime if SMS is unavailable.",
+  "sms_otp_inbox_hint": "Enter the 6-digit code sent by SMS to @phone (valid for @seconds seconds).",
+  "sms_otp_sent_notice": "Verification code sent via SMS to your phone number.",
+  "sms_otp_code_digits": "Enter the 4 to 6 digit verification code",
+  "sms_otp_change_method": "Change phone or recovery method"
 }

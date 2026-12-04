@@ -1,0 +1,159 @@
+import 'package:amial_pay/data/api/api_client.dart';
+import 'package:amial_pay/features/forget_pin/screens/forget_pin_screen.dart';
+import 'package:amial_pay/util/app_constants.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
+
+class _SmsRecoveryFakeApiClient implements ApiClient {
+  final List<Map<String, dynamic>> calls = [];
+
+  @override
+  Future<Response> postData(
+    String uri,
+    dynamic body, {
+    Map<String, String>? headers,
+    String? idempotencyKey,
+    String? correlationId,
+  }) async {
+    calls.add({
+      'method': 'POST',
+      'uri': uri,
+      'body': body is Map ? Map<String, dynamic>.from(body) : <String, dynamic>{},
+    });
+    if (uri == AppConstants.customerForgetPassOtpUri) {
+      return const Response(
+        statusCode: 200,
+        body: {
+          'success': true,
+          'code': 'OTP_SENT',
+          'message': 'تم إرسال رمز التحقق عبر رسالة SMS إلى رقم هاتفك.',
+          'meta': {'resend_after_seconds': 60, 'expires_in_seconds': 300},
+        },
+      );
+    }
+    if (uri == AppConstants.customerForgetPassVerification) {
+      return const Response(
+        statusCode: 200,
+        body: {'success': true, 'message': 'OTP found, you can proceed'},
+      );
+    }
+    return const Response(statusCode: 404, body: {'success': false});
+  }
+
+  @override
+  Future<Response> putData(
+    String uri,
+    dynamic body, {
+    Map<String, dynamic>? query,
+    String? contentType,
+    Map<String, String>? headers,
+    Function(dynamic)? decoder,
+    Function(double)? uploadProgress,
+  }) async {
+    calls.add({
+      'method': 'PUT',
+      'uri': uri,
+      'body': body is Map ? Map<String, dynamic>.from(body) : <String, dynamic>{},
+    });
+    if (uri == AppConstants.customerForgetPassReset) {
+      return const Response(
+        statusCode: 200,
+        body: {'success': true, 'message': 'Password changed successfully.'},
+      );
+    }
+    return const Response(statusCode: 404, body: {'success': false});
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  tearDown(Get.reset);
+
+  testWidgets('استعادة كلمة المرور تبدأ برقم الهاتف (SMS) وتكمل المسار حتى النجاح',
+      (tester) async {
+    final api = _SmsRecoveryFakeApiClient();
+    Get.put<ApiClient>(api);
+
+    await tester.pumpWidget(
+      const GetMaterialApp(
+        home: ForgetPinScreen(
+          phoneNumber: '771234567',
+          countryCode: '+967',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // الحقل الافتراضي هو رقم الهاتف ومُعبَّأ مسبقاً من شاشة الدخول.
+    expect(find.byKey(const Key('recovery-phone-field')), findsOneWidget);
+    expect(find.byKey(const Key('recovery-email-field')), findsNothing);
+    expect(find.text('771234567'), findsOneWidget);
+
+    // الخطوة 1: طلب رمز SMS
+    await tester.tap(find.byKey(const Key('recovery-send-btn')));
+    await tester.pumpAndSettle();
+
+    expect(api.calls.length, 1);
+    expect(api.calls[0]['method'], 'POST');
+    expect(api.calls[0]['uri'], AppConstants.customerForgetPassOtpUri);
+    expect(api.calls[0]['body']['phone'], '+967771234567');
+
+    // الخطوة 2: إدخال الرمز والتحقق منه
+    expect(find.byKey(const Key('recovery-otp-field')), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('recovery-otp-field')), '654321');
+    await tester.tap(find.byKey(const Key('recovery-verify-btn')));
+    await tester.pumpAndSettle();
+
+    expect(api.calls.length, 2);
+    expect(api.calls[1]['uri'], AppConstants.customerForgetPassVerification);
+    expect(api.calls[1]['body'], {'phone': '+967771234567', 'otp': '654321'});
+
+    // الخطوة 3: تعيين كلمة المرور الجديدة
+    expect(find.byKey(const Key('recovery-secret-field')), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const Key('recovery-secret-field')),
+      'Amial#2026Pass',
+    );
+    await tester.enterText(
+      find.byKey(const Key('recovery-confirm-field')),
+      'Amial#2026Pass',
+    );
+    await tester.tap(find.byKey(const Key('recovery-finish-btn')));
+    await tester.pumpAndSettle();
+
+    expect(api.calls.length, 3);
+    expect(api.calls[2]['method'], 'PUT');
+    expect(api.calls[2]['uri'], AppConstants.customerForgetPassReset);
+    expect(api.calls[2]['body'], {
+      'phone': '+967771234567',
+      'otp': '654321',
+      'password': 'Amial#2026Pass',
+      'confirm_password': 'Amial#2026Pass',
+    });
+
+    // المرحلة 4: بطاقة النجاح
+    expect(find.byIcon(Icons.verified_user_outlined), findsOneWidget);
+  });
+
+  testWidgets('يمكن التبديل إلى البريد الإلكتروني عند الحاجة', (tester) async {
+    Get.put<ApiClient>(_SmsRecoveryFakeApiClient());
+
+    await tester.pumpWidget(
+      const GetMaterialApp(home: ForgetPinScreen()),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('recovery-phone-field')), findsOneWidget);
+
+    await tester.tap(find.text('recovery_channel_email'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('recovery-email-field')), findsOneWidget);
+    expect(find.byKey(const Key('recovery-phone-field')), findsNothing);
+  });
+}

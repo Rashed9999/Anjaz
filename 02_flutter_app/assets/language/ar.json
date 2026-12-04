@@ -1331,5 +1331,16 @@
   "notif_spoken_withdraw_ok": "تم إرسال طلب السحب بنجاح",
   "notif_spoken_donation_ok": "تم التبرع بنجاح",
   "notif_spoken_fund_contribute_ok": "تمت المساهمة في الصندوق بنجاح",
-  "notif_default_body": "لديك إشعار جديد من أميال باي"
+  "notif_default_body": "لديك إشعار جديد من أميال باي",
+  "recovery_channel_sms": "رقم الهاتف (SMS)",
+  "recovery_channel_email": "البريد الإلكتروني",
+  "sms_otp_secure_recovery": "استعادة كلمة المرور عبر SMS",
+  "sms_otp_account_phone": "رقم الهاتف المسجّل في الحساب",
+  "sms_otp_phone_hint": "77xxxxxxx",
+  "sms_otp_valid_phone": "أدخل رقم هاتف صحيحاً (9 أرقام تبدأ بـ 7 أو الرقم الدولي)",
+  "sms_otp_fallback_notice": "سنرسل رمز التحقق برسالة SMS إلى رقمك المسجّل. إن لم تصلك الرسالة يمكنك التبديل إلى البريد الإلكتروني.",
+  "sms_otp_inbox_hint": "أدخل الرمز المكوّن من 6 أرقام المرسل برسالة SMS إلى @phone (صالح لمدة @seconds ثانية).",
+  "sms_otp_sent_notice": "تم إرسال رمز التحقق برسالة SMS إلى رقم هاتفك.",
+  "sms_otp_code_digits": "أدخل رمز التحقق المكوّن من 4 إلى 6 أرقام",
+  "sms_otp_change_method": "تغيير الرقم أو طريقة الاستعادة"
 }
