@@ -99,4 +99,45 @@ class PrivateSmsGateProviderTest extends TestCase
         Http::fake(['*' => Http::response(['state' => 'Pending'], 202)]);
         $this->assertFalse(app(PrivateSmsGateProvider::class)->sendOtp('+967783545525', '735912'));
     }
+
+    public function test_unconfirmed_send_retains_reference_for_read_only_reconciliation(): void
+    {
+        Http::fakeSequence()
+            ->push(['id' => 'tracked-1', 'state' => 'Pending'], 202)
+            ->push(['state' => 'Processed'], 200)
+            ->push(['state' => 'Delivered', 'recipients' => [['phoneNumber' => 'private']]], 200);
+        $provider = app(PrivateSmsGateProvider::class);
+        $this->assertSame(['state' => 'unknown', 'message_id' => 'tracked-1'],
+            $provider->sendTrackedOtp('777123456', '735912'));
+        $this->assertSame('delivered', $provider->trackedMessageState('tracked-1'));
+        $this->assertCount(1, Http::recorded(fn ($request) => $request->method() === 'POST'));
+    }
+
+    public function test_transport_error_is_not_definite_rejection(): void
+    {
+        Http::fake(['*' => Http::response([], 503)]);
+        $this->assertSame(['state' => 'unknown', 'message_id' => null],
+            app(PrivateSmsGateProvider::class)->sendTrackedOtp('777123456', '735912'));
+    }
+
+    public function test_device_probe_is_sanitized_and_never_sends(): void
+    {
+        Http::fake(['*' => Http::response([
+            ['state' => 'Active', 'id' => 'private-device', 'lastSeen' => '2026-12-04T00:00:00Z'],
+            ['state' => 'Inactive', 'id' => 'private-other'],
+        ], 200)]);
+        $result = app(PrivateSmsGateProvider::class)->probeDevices();
+        $this->assertSame(['state' => 'active_reported', 'http_status' => 200, 'devices' => 2, 'active' => 1], $result);
+        Http::assertSent(fn ($request) => $request->method() === 'GET'
+            && $request->url() === 'https://sms.example.test/api/3rdparty/v1/devices');
+        Http::assertSentCount(1);
+    }
+
+    public function test_unsafe_provider_reference_is_not_queried(): void
+    {
+        Http::fake();
+        $this->assertSame('unknown', app(PrivateSmsGateProvider::class)->trackedMessageState('../devices'));
+        Http::assertNothingSent();
+    }
+
 }

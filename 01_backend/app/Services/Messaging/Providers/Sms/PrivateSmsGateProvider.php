@@ -39,27 +39,27 @@ final class PrivateSmsGateProvider extends AbstractProvider
 
     public function sendOtp(string $to, string $otp): bool
     {
+        return in_array($this->sendTrackedOtp($to, $otp)['state'], ['sent', 'delivered'], true);
+    }
+
+    /** @return array{state:string,message_id:?string} */
+    public function sendTrackedOtp(string $to, string $otp): array
+    {
         if (! $this->isEnabled()) {
-            return false;
+            return ['state' => 'failed', 'message_id' => null];
         }
 
         $c = (array) config('services.smsgate', []);
-        $base = rtrim((string) $c['base_url'], '/');
-        $url = $base . '/api/3rdparty/v1/messages';
+        $url = rtrim((string) $c['base_url'], '/') . '/api/3rdparty/v1/messages';
         $canonical = Phone::canonical($to);
-        // This inexpensive local-SIM pilot is for Yemeni mobile numbers only.
-        // Never accidentally route international SMS through a consumer SIM.
         if (preg_match('/^9677[0-9]{8}$/', $canonical) !== 1) {
             Log::warning('smsgate.otp.recipient_out_of_scope');
-            return false;
+            return ['state' => 'failed', 'message_id' => null];
         }
-        $phone = '+' . $canonical;
         $body = [
-            'phoneNumbers' => [$phone],
-            'textMessage' => [
-                'text' => $this->template($c, $otp, 'رمز التحقق من أميال باي: #OTP#'),
-            ],
-            'ttl' => max(60, min(600, (int) ($c['ttl_seconds'] ?? 300))),
+            'phoneNumbers' => ['+' . $canonical],
+            'textMessage' => ['text' => $this->template($c, $otp, 'رمز التحقق من أميال باي: #OTP#')],
+            'ttl' => max(60, min(300, (int) ($c['ttl_seconds'] ?? 300))),
             'withDeliveryReport' => true,
         ];
         $sim = (int) ($c['sim_number'] ?? 0);
@@ -67,67 +67,102 @@ final class PrivateSmsGateProvider extends AbstractProvider
             $body['simNumber'] = $sim;
         }
 
+        $id = null;
         try {
             $response = $this->client($c)->post($url, $body);
             if ($response->status() !== 202) {
                 Log::warning('smsgate.otp.enqueue_rejected', ['http_status' => $response->status()]);
-                return false;
+                // A transport/server error may occur after the message was accepted.
+                return ['state' => in_array($response->status(), [400, 401, 403, 404, 422], true) ? 'failed' : 'unknown', 'message_id' => null];
             }
-
-            $id = $response->json('id');
-            if (! is_string($id) || $id === '' || strlen($id) > 128) {
+            $candidate = $response->json('id');
+            if (! $this->validMessageId($candidate)) {
                 Log::warning('smsgate.otp.missing_message_id');
-                return false;
+                return ['state' => 'unknown', 'message_id' => null];
             }
-
-            // Acknowledgement is not delivery: wait briefly for modem status.
-            $state = (string) $response->json('state', 'Pending');
-            if ($this->isSent($state)) {
-                return true;
+            $id = $candidate;
+            $state = $this->normalizeState($response->json('state'));
+            if ($state !== 'unknown') {
+                return ['state' => $state, 'message_id' => $id];
             }
-            if ($this->isFailed($state)) {
-                return false;
-            }
-
-            // **الاعترافُ ليس تسليماً، والنافذةُ القصيرةُ تُعلن فشلاً كاذباً.**
-            //
-            // القياسُ الحقيقي (2026-11-30): الرسالة وصلت `Sent` بعد ١٠.٣
-            // ثانية، بينما المزوّد عاد `false` بعد ١.١ ثانية — فالمسار
-            // القائم كان يحذف التحدّي ويعلن فشل إرسالٍ نجح. النافذة الآن
-            // تغطّي زمن الجهاز الفعلي، وما زال النجاح لا يُعلَن إلا بدليل.
             $polls = max(1, min(24, (int) ($c['poll_attempts'] ?? 12)));
             for ($attempt = 0; $attempt < $polls; $attempt++) {
-                // الفحصُ الأول فوريّ (كي لا تتباطأ الاختبارات)، ثم مهلةٌ
-                // تكفي الجهازَ ليعالج الطابور.
                 if ($attempt > 0) {
                     usleep(1_500_000);
                 }
-                $status = $this->client($c)->get($url . '/' . rawurlencode($id));
-                if (! $status->successful()) {
-                    continue;
-                }
-                $state = (string) $status->json('state', 'Pending');
-                if ($this->isSent($state)) {
-                    return true;
-                }
-                if ($this->isFailed($state)) {
-                    return false;
+                $state = $this->trackedMessageState($id);
+                if ($state !== 'unknown') {
+                    return ['state' => $state, 'message_id' => $id];
                 }
             }
-
-            // The phone may still send later. Never claim successful sending
-            // just because the queue accepted an OTP.
-            Log::warning('smsgate.otp.status_unconfirmed', [
-                'message_id' => $id,
-                'state' => preg_replace('/[^a-zA-Z]/', '', $state),
-            ]);
-            return false;
+            Log::warning('smsgate.otp.status_unconfirmed');
         } catch (\Throwable $e) {
-            // Do not log exception messages: HTTP libraries may include
-            // credentials, recipients or OTP bodies in error strings.
             Log::warning('smsgate.otp.transport_error', ['type' => class_basename($e)]);
-            return false;
         }
+
+        return ['state' => 'unknown', 'message_id' => $id];
+    }
+
+    /** Read-only, sanitized status; never returns the provider response body. */
+    public function trackedMessageState(string $id): string
+    {
+        if (! $this->isEnabled() || ! $this->validMessageId($id)) {
+            return 'unknown';
+        }
+        $c = (array) config('services.smsgate', []);
+        try {
+            $url = rtrim((string) $c['base_url'], '/') . '/api/3rdparty/v1/messages/' . rawurlencode($id);
+            $response = $this->client($c)->get($url);
+            return $response->successful() ? $this->normalizeState($response->json('state')) : 'unknown';
+        } catch (\Throwable) {
+            return 'unknown';
+        }
+    }
+
+    /** @return array{state:string,http_status:?int,devices:?int,active:?int} */
+    public function probeDevices(): array
+    {
+        if (! $this->isEnabled()) {
+            return ['state' => 'not_enabled', 'http_status' => null, 'devices' => null, 'active' => null];
+        }
+        $c = (array) config('services.smsgate', []);
+        try {
+            $response = $this->client($c)->get(rtrim((string) $c['base_url'], '/') . '/api/3rdparty/v1/devices');
+            if (! $response->successful()) {
+                return ['state' => 'unreachable', 'http_status' => $response->status(), 'devices' => null, 'active' => null];
+            }
+            $devices = $response->json();
+            if (! is_array($devices) || ! array_is_list($devices)) {
+                return ['state' => 'unknown', 'http_status' => $response->status(), 'devices' => null, 'active' => null];
+            }
+            $active = 0;
+            foreach ($devices as $device) {
+                if (! is_array($device)) {
+                    return ['state' => 'unknown', 'http_status' => $response->status(), 'devices' => null, 'active' => null];
+                }
+                if (strtolower((string) ($device['state'] ?? '')) === 'active') {
+                    $active++;
+                }
+            }
+            return ['state' => $active > 0 ? 'active_reported' : 'no_active_reported', 'http_status' => $response->status(), 'devices' => count($devices), 'active' => $active];
+        } catch (\Throwable) {
+            return ['state' => 'unreachable', 'http_status' => null, 'devices' => null, 'active' => null];
+        }
+    }
+
+    private function validMessageId(mixed $id): bool
+    {
+        return is_string($id) && preg_match('/^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}$/D', $id) === 1;
+    }
+
+    private function normalizeState(mixed $state): string
+    {
+        return match (is_string($state) ? strtolower($state) : '') {
+            'sent' => 'sent',
+            'delivered' => 'delivered',
+            'failed', 'cancelled' => 'failed',
+            default => 'unknown',
+        };
     }
 
     private function client(array $c): \Illuminate\Http\Client\PendingRequest
@@ -139,13 +174,4 @@ final class PrivateSmsGateProvider extends AbstractProvider
             ->timeout(4);
     }
 
-    private function isSent(string $state): bool
-    {
-        return in_array(strtolower($state), ['sent', 'delivered'], true);
-    }
-
-    private function isFailed(string $state): bool
-    {
-        return in_array(strtolower($state), ['failed', 'cancelled'], true);
-    }
 }
