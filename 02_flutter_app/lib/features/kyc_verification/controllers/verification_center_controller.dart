@@ -14,13 +14,54 @@ class VerificationCenterController extends GetxController implements GetxService
   Map<String, dynamic> _completion = <String, dynamic>{};
   bool _isLoading = false;
   bool _isActionLoading = false;
-  List<Map<String, dynamic>> _residenceOptions = const [];
+  static const List<Map<String, dynamic>> defaultResidenceOptions = [
+    {
+      'code': 'electricity_bill',
+      'label': 'فاتورة كهرباء',
+      'strength': 'strong',
+      'description': 'فاتورة كهرباء حديثة توضّح الاسم وعنوان السكن الحالي.',
+    },
+    {
+      'code': 'water_bill',
+      'label': 'فاتورة مياه',
+      'strength': 'strong',
+      'description': 'فاتورة مياه حديثة توضّح الاسم وعنوان السكن الحالي.',
+    },
+    {
+      'code': 'phone_bill',
+      'label': 'فاتورة هاتف',
+      'strength': 'strong',
+      'description': 'فاتورة هاتف حديثة توضّح الاسم وعنوان السكن الحالي.',
+    },
+    {
+      'code': 'lease_contract',
+      'label': 'عقد إيجار باسم صاحب الحساب',
+      'strength': 'strong',
+      'description': 'عقد يحدد صاحب الحساب ومحل السكن الحالي.',
+    },
+    {
+      'code': 'home_internet_contract',
+      'label': 'عقد إنترنت/خدمة منزلية',
+      'strength': 'strong',
+      'description': 'عقد خدمة منزلية باسم العميل وعنوان المنزل.',
+    },
+    {
+      'code': 'government_residence_document',
+      'label': 'مستند حكومي/محلي يثبت السكن',
+      'strength': 'strong',
+      'description': 'وثيقة رسمية تربط صاحب الحساب بعنوان الإقامة.',
+    },
+  ];
+
+  List<Map<String, dynamic>> _residenceOptions =
+      List<Map<String, dynamic>>.from(defaultResidenceOptions);
 
   Map<String, dynamic>? get data => _data;
   Map<String, dynamic> get completion => _completion;
   bool get isLoading => _isLoading;
   bool get isActionLoading => _isActionLoading;
-  List<Map<String, dynamic>> get residenceOptions => _residenceOptions;
+  List<Map<String, dynamic>> get residenceOptions =>
+      _residenceOptions.isNotEmpty ? _residenceOptions : defaultResidenceOptions;
 
   List<Map<String, dynamic>> get verificationDocuments =>
       _optionList(_data?['verification_documents']);
