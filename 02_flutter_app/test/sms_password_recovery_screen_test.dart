@@ -2,6 +2,7 @@ import 'package:amial_pay/data/api/api_client.dart';
 import 'package:amial_pay/features/forget_pin/screens/forget_pin_screen.dart';
 import 'package:amial_pay/util/app_constants.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 
@@ -72,7 +73,19 @@ class _SmsRecoveryFakeApiClient extends GetxService implements ApiClient {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  tearDown(Get.reset);
+  const secureStorageChannel =
+      MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
+
+  setUp(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(secureStorageChannel, (_) async => null);
+  });
+
+  tearDown(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(secureStorageChannel, null);
+    Get.reset();
+  });
 
   testWidgets('استعادة كلمة المرور تبدأ برقم الهاتف (SMS) وتكمل المسار حتى النجاح',
       (tester) async {
@@ -126,8 +139,9 @@ void main() {
       'Amial#2026Pass',
     );
     await tester.tap(find.byKey(const Key('recovery-finish-btn')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
 
     expect(api.calls.length, 3);
     expect(api.calls[2]['method'], 'PUT');

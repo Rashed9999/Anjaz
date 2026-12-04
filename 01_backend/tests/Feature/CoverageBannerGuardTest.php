@@ -38,8 +38,9 @@ class CoverageBannerGuardTest extends TestCase
             '../02_flutter_app/lib/features/coverage/widgets/service_coverage_card.dart'
         ));
 
-        $this->assertStringContainsString('ServiceCoverageCard', $withdraw);
-        $this->assertStringContainsString("capability: 'cash_out'", $withdraw);
+        // AMIAL-WITHDRAW-NO-ZONE-001: سياسة المناطق أُلغيت عن شاشة السحب فلا بطاقة تغطية فيها.
+        $this->assertStringNotContainsString('ServiceCoverageCard', $withdraw);
+        $this->assertStringNotContainsString("capability: 'cash_out'", $withdraw);
         $this->assertStringContainsString('coverage_use_current', $card);
         $this->assertStringContainsString('Geolocator.requestPermission', $card);
     }
