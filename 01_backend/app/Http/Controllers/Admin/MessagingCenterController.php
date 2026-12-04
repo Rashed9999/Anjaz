@@ -31,6 +31,6 @@ class MessagingCenterController extends Controller
 
     public function stats(): JsonResponse
     {
-        return response()->json(['success' => true, 'data' => $this->health->snapshot()]);
+        return response()->json(['success' => true, 'data' => $this->snapshot()]);
     }
 }
