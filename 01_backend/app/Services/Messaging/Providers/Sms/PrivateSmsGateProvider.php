@@ -144,7 +144,7 @@ final class PrivateSmsGateProvider extends AbstractProvider
     }
 
     /** @return array{state:string,http_status:?int,devices:?int,active:?int} */
-    public function probeDevices(): array
+    public function probeDevices(bool $includeHeartbeat = false): array
     {
         if (! $this->isEnabled()) {
             return ['state' => 'not_enabled', 'http_status' => null, 'devices' => null, 'active' => null];
@@ -160,15 +160,36 @@ final class PrivateSmsGateProvider extends AbstractProvider
                 return ['state' => 'unknown', 'http_status' => $response->status(), 'devices' => null, 'active' => null];
             }
             $active = 0;
+            $fresh = 0;
+            $heartbeatKnown = 0;
             foreach ($devices as $device) {
                 if (! is_array($device)) {
                     return ['state' => 'unknown', 'http_status' => $response->status(), 'devices' => null, 'active' => null];
                 }
                 if (strtolower((string) ($device['state'] ?? '')) === 'active') {
                     $active++;
+                    $lastSeen = $device['lastSeen'] ?? null;
+                    if ($includeHeartbeat && is_string($lastSeen)
+                        && preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/D', $lastSeen)) {
+                        try {
+                            $age = now()->getTimestamp() - (new \DateTimeImmutable($lastSeen))->getTimestamp();
+                            if ($age >= 0) {
+                                $heartbeatKnown++;
+                                if ($age <= (int) config('messaging.private_sms.heartbeat_max_age_seconds', 300)) {
+                                    $fresh++;
+                                }
+                            }
+                        } catch (\Throwable) {
+                            // Invalid provider timestamp is unknown, never healthy.
+                        }
+                    }
                 }
             }
-            return ['state' => $active > 0 ? 'active_reported' : 'no_active_reported', 'http_status' => $response->status(), 'devices' => count($devices), 'active' => $active];
+            $result = ['state' => $active > 0 ? 'active_reported' : 'no_active_reported', 'http_status' => $response->status(), 'devices' => count($devices), 'active' => $active];
+            if ($includeHeartbeat) {
+                $result += ['fresh_active' => $fresh, 'known_heartbeats' => $heartbeatKnown];
+            }
+            return $result;
         } catch (\Throwable) {
             return ['state' => 'unreachable', 'http_status' => null, 'devices' => null, 'active' => null];
         }
