@@ -102,6 +102,7 @@ flutter:
     - assets/branding/
     - assets/brand/
     - assets/fonts/
+    - assets/data/
 
   fonts:
     # AMIAL-TYPE-001 — الخطُّ يغطّي العربيّة.

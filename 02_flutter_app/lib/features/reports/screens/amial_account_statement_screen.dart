@@ -65,7 +65,7 @@ class _AmialAccountStatementScreenState
           '/api/v1/amial/statement?from=${_d(_from)}&to=${_d(_to)}');
       if (r.statusCode == 200 && r.body is Map) {
         final meta = (r.body as Map)['meta'];
-        if (meta is Map) {
+        if (meta is Map && meta['items'] is List) {
           _rows = ((meta['items'] ?? []) as List)
               .whereType<Map>()
               .map((e) => Map<String, dynamic>.from(e))
@@ -75,6 +75,8 @@ class _AmialAccountStatementScreenState
           _totalDebit = '${meta['total_debit'] ?? '0'}';
           _totalCredit = '${meta['total_credit'] ?? '0'}';
           _truncated = meta['truncated'] == true;
+        } else {
+          _error = 'تعذّر قراءة بيانات الكشف';
         }
       } else {
         _error = 'تعذّر جلب الكشف — حاول مجدداً';
@@ -249,7 +251,7 @@ class _AmialAccountStatementScreenState
       return Center(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Icon(Icons.receipt_long_outlined,
-              size: 44, color: context.amialTextMuted),
+              size: 44, color: context.amialAccent),
           const SizedBox(height: 10),
           Text('لا توجد حركات في هذه الفترة',
               style: TextStyle(
@@ -257,8 +259,12 @@ class _AmialAccountStatementScreenState
                   fontWeight: FontWeight.bold,
                   color: context.amialText)),
           const SizedBox(height: 4),
-          Text('غيّر الفترة من زرّ التاريخ أعلاه',
-              style: TextStyle(fontSize: 12, color: context.amialTextSecondary)),
+          TextButton.icon(
+            onPressed: _pickRange,
+            icon: const Icon(Icons.date_range_rounded),
+            label: const Text('تغيير الفترة'),
+            style: TextButton.styleFrom(foregroundColor: context.amialAccent),
+          ),
         ]),
       );
     }

@@ -16,6 +16,7 @@
 // صفراً.)**
 
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:mocktail/mocktail.dart';
@@ -62,6 +63,9 @@ void main() {
 
   Future<void> pump(WidgetTester t) async {
     await t.pumpWidget(const MaterialApp(
+      locale: Locale('ar', 'SA'),
+      supportedLocales: [Locale('ar', 'SA')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       home: Directionality(
         textDirection: TextDirection.rtl,
         child: AmialAccountStatementScreen(),
@@ -74,6 +78,18 @@ void main() {
       .widgetList<Text>(find.byType(Text))
       .map((w) => w.data ?? '')
       .join('\n');
+
+  testWidgets('empty statement opens and dismisses the Arabic date picker', (t) async {
+    answer(ok({'items': <dynamic>[]}));
+    await pump(t);
+    await t.tap(find.text('تغيير الفترة'));
+    await t.pumpAndSettle();
+    expect(find.byType(DateRangePickerDialog), findsOneWidget);
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    expect(find.text('لا توجد حركات في هذه الفترة'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
 
   // ══════════════════════════════════════════════════════════════════
   //  ① الحالةُ التي اشتُكي منها: حركاتٌ تُردّ — أتظهر؟
