@@ -8,6 +8,20 @@ use Illuminate\Support\Str;
 
 final class SmsOperationsJournal
 {
+    public function summary(): ?array
+    {
+        if (! \Illuminate\Support\Facades\Schema::hasTable('sms_operations_events')) {
+            return null;
+        }
+        $counts = DB::table('sms_operations_events')->where('created_at', '>=', now()->subDay())
+            ->select('event')->selectRaw('COUNT(*) AS total')->groupBy('event')->pluck('total', 'event');
+        $result = [];
+        foreach (['started', 'sent', 'delivered', 'failed', 'unknown'] as $event) {
+            $result[$event] = (int) ($counts[$event] ?? 0);
+        }
+        return $result;
+    }
+
     public function start(string $templateVersion): ?string
     {
         if (! config('messaging.private_sms.journal_enabled', false)) {
