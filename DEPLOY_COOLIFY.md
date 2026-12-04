@@ -46,9 +46,7 @@ Resources → **+ New** → **Public/Private Repository** → اختر مستو�
 Ports Exposes: **80**.  Healthcheck Path: **`/railway-health`**.
 
 ## 5) متغيّرات البيئة (الصقها في تبويب Environment Variables للتطبيق)
-> بدّل قيم DB بما نسخته من خطوة 3، وضع دومينك في APP_URL، وولّد APP_KEY
-> جديداً (`php artisan key:generate --show`) — لا تُبقِ المفاتيح أدناه في
-> إنتاج حقيقي، فهي للتجربة فقط.
+> أنشئ مفاتيح خاصة عند التثبيت الأول. عند تحديث خدمة قائمة استخدم مفاتيحها المحفوظة. تدوير مفاتيح التشفير يحتاج إلى خطة مستقلة تحفظ إمكانية قراءة البيانات السابقة.
 
 ```
 APP_NAME=AmialPay
@@ -77,20 +75,20 @@ QUEUE_CONNECTION=database
 AMIAL_PII_ENCRYPTION_KEY=REPLACE_32_BYTE_BASE64
 AMIAL_PII_BLIND_INDEX_KEY=REPLACE_32_BYTE_BASE64
 
-# رمز OTP التجريبي للوكيل (بلا بوابة SMS) — احذفه في الإنتاج الحقيقي:
-AMIAL_DEMO_OTP=123456
+AMIAL_DEMO_OTP=
+AMIAL_PILOT_CUSTOMER_PHONE_OTP_ENABLED=false
+AMIAL_ALLOW_DEMO_ACCOUNTS=false
 ```
 
-## 6) أوامر ما بعد النشر (Coolify → Post-deployment Command)
+## 6) تحديث خدمة قائمة
+
+سجّل معرّف النسخة العاملة ومرجع النسخة الاحتياطية قبل التحديث. يتولى برنامج بدء الحاوية ترحيل قاعدة البيانات. أزل من تعليمات التحديث الدوري أوامر إنشاء الحسابات التجريبية وإعادة توليد مفاتيح Passport وإنشاء عميل شخصي عند كل تحديث. احتفظ بمفاتيح Passport المستمرة بين عمليات النشر.
+
+طابق معرّف Git الكامل في آخر نشر ناجح داخل Coolify مع معرّف الإصدار الذي اجتاز اختبارات الخادم. افحص حالة المورد ثم شغّل أمر الجاهزية على نطاق الخدمة. سجّل النتيجة قبل قبول الإصدار.
+
+```bash
+php artisan amial:readiness --base=https://amialpay.com
 ```
-php artisan migrate --force && \
-php artisan passport:keys --force && \
-php artisan passport:client --personal --no-interaction && \
-php artisan amial:ensure-demo && \
-php artisan config:clear
-```
-> `amial:ensure-demo` يُنشئ كل الحسابات التجريبية ويضبط العملة والميزات.
-> المجدول والطابور يعملان تلقائياً داخل الحاوية (supervisord) — لا إعداد إضافي.
 
 ## 6.1) نطاق التاجر — merchant.amialpay.com
 
@@ -116,25 +114,9 @@ php artisan config:clear
 
 ---
 
-## حسابات الدخول التجريبية (بعد ensure-demo)
-| الدور | التبويب | البيانات |
-|------|---------|----------|
-| عميل | عميل | 777100001 / Pass@2026 — PIN 1237 |
-| مستلِم | عميل | 777100002 / Pass@2026 |
-| تاجر بقالة (Starter) | تاجر | AM-GROC-001 / 777200001 / Pass@2026 |
-| مطعم (Business) | تاجر | AM-REST-002 / 777200002 / Pass@2026 |
-| صيدلية (Merchant Pro) | تاجر | AM-PHAR-003 / 777200003 / Pass@2026 |
-| محطة وقود (Enterprise) | تاجر | AM-FUEL-004 / 777200004 / Pass@2026 |
-| جملة (Merchant Pro) | تاجر | AM-WHOL-005 / 777200005 / Pass@2026 |
-| **أدمن** | أدمن | admin@amial.pay / Pass@2026 |
-| **وكيل** | وكيل | AG-001 / 777900001 / Pass@2026 — OTP: 123456 |
+## قبل فتح الخدمة للجمهور
 
-كل الحسابات رمز PIN المعاملات فيها **1237**.
-
-## قبل الإنتاج الحقيقي (لا للتجربة)
-- APP_DEBUG=false (مضبوط أعلاه).
-- احذف `AMIAL_DEMO_OTP` واربط بوابة SMS/واتساب حقيقية.
-- ولّد APP_KEY ومفاتيح PII جديدة سرّية.
-- غيّر كل كلمات مرور الحسابات التجريبية أو احذفها.
-- فعّل المصادقة الثنائية (2FA) لحساب الأدمن.
-</content>
+- تحقق من تعطيل حسابات العرض الموجودة بعد مراجعة مالك النظام.
+- اختبر استعادة النسخة الخارجية في بيئة معزولة وفق [دليل الاستعادة](docs/BACKUP_RESTORE_RUNBOOK.md).
+- تحقق من وصول التنبيه التجريبي للمناوب ومن تفعيل حساب اختبار واسترداده وفق [دليل إصدار الرسائل](docs/AMIAL_SMS_RELEASE_GATE.md).
+- تحقق من تفعيل المصادقة الثنائية لحساب الإدارة.
