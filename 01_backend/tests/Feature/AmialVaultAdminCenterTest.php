@@ -201,7 +201,10 @@ class AmialVaultAdminCenterTest extends TestCase
         $this->assertNotNull($export->approval_request_id);
 
         app(ApprovalService::class)->approve($checker, (int) $export->approval_request_id, 'اعتماد التصدير');
-        $this->assertSame('ready', DB::table('report_exports')->where('id', $export->id)->value('status'));
+        $approvedExport = DB::table('report_exports')->where('id', $export->id)->first();
+        $this->assertSame('pending', $approvedExport->status);
+        $this->assertNull($approvedExport->file_path);
+        $this->assertNull($approvedExport->sha256_hash);
 
         // ٥. تشغيل جولة فحص السلامة من الواجهة
         $this->actingAs($maker, 'user')
