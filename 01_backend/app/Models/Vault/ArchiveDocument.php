@@ -22,8 +22,10 @@ class ArchiveDocument extends Model
     ];
 
     private const IMMUTABLE_COLUMNS = [
+        'id',
         'vault_ulid',
         'document_category',
+        'title_ar',
         'subject_type',
         'subject_id',
         'source_type',
@@ -34,6 +36,13 @@ class ArchiveDocument extends Model
         'mime_type',
         'byte_size',
         'sha256_hash',
+        'confidentiality',
+        'retention_policy_code',
+        'immutable_locked_at',
+        'issued_by_user_id',
+        'issued_at',
+        'metadata',
+        'created_at',
     ];
 
     protected static function booted(): void
@@ -50,7 +59,7 @@ class ArchiveDocument extends Model
             if ($doc->isDirty('retain_until')) {
                 $old = $doc->getOriginal('retain_until');
                 $new = $doc->retain_until;
-                if ($old && $new && Carbon::parse($new)->lt(Carbon::parse($old))) {
+                if ($old && (! $new || Carbon::parse($new)->lt(Carbon::parse($old)))) {
                     throw new DomainException(
                         'VAULT_RETENTION_SHORTENING_FORBIDDEN: لا يجوز تقليص مدة الاحتفاظ النظامي لوثيقة مؤرشفة.'
                     );
