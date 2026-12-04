@@ -215,7 +215,8 @@ class EmailOtpService
             'masked_email' => $this->maskEmail($email),
             'expires_in_seconds' => $ttl * 60,
             'resend_after_seconds' => $resend,
-            'delivery_status' => $deferred ? 'pending' : 'sent',
+            'delivery_status' => $deferred ? 'pending' : ((string) DB::table('otp_challenges')
+                ->where('challenge_id', $challengeId)->value('delivery_status') === 'unknown' ? 'unconfirmed' : 'sent'),
         ];
     }
 
@@ -253,6 +254,15 @@ class EmailOtpService
                             ->update(['meta' => json_encode($meta, JSON_THROW_ON_ERROR), 'updated_at' => now()]);
                     }
                     $result = app(ProviderRegistry::class)->sendOtp($channel, trim((string) $phone), $otp);
+                    if ($result === 'unknown') {
+                        DB::table('otp_challenges')->where('challenge_id', $challengeId)
+                            ->where('delivery_status', 'pending')->whereNull('consumed_at')
+                            ->update(['channel' => $channel, 'delivery_status' => 'unknown',
+                                'last_error' => 'SMS_STATUS_UNCONFIRMED', 'updated_at' => now()]);
+                        // The challenge may arrive later; no automatic duplicate
+                        // through another provider/channel.
+                        return;
+                    }
                     if ($result !== 'success') {
                         $lastError = strtoupper($channel).'_'.strtoupper($result);
                         continue;
