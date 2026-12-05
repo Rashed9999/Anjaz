@@ -64,7 +64,9 @@ foreach (['home', 'personal', 'exchange', 'about',
 }
 
 Route::get('/business', static fn () => abort(404))->name('site.business');
-Route::redirect('/downloads/amial-pay.apk', 'https://github.com/Rashed9999/Anjaz/releases/latest/download/AmialPay.apk', 302)->name('site.android');
+Route::get('/downloads/amial-pay.apk', static fn () => redirect()->away(
+    'https://github.com/Rashed9999/Anjaz/releases/latest/download/AmialPay.apk', 302
+))->name('site.android');
 
 Route::post('/delete-account', \App\Http\Controllers\Web\AccountDeletionRequestController::class)
     ->middleware('throttle:5,10')->name('site.delete-account.submit');
