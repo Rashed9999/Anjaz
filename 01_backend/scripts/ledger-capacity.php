@@ -6,6 +6,7 @@ use App\Models\Ledger\LedgerEntryLine;
 use App\Models\Ledger\LedgerJournalEntry;
 use App\Services\LedgerService;
 use Illuminate\Contracts\Console\Kernel;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 
 require __DIR__.'/../vendor/autoload.php';
@@ -16,7 +17,7 @@ set_exception_handler(static function (Throwable $e): void {
     if ($e instanceof PDOException) {
         $info = $e->errorInfo ?? [];
         fprintf(STDERR, "SQLSTATE=%s driver=%d\n", $info[0] ?? $e->getCode(), $info[1] ?? 0);
-        if ($e instanceof \\Illuminate\\Database\\QueryException) {
+        if ($e instanceof QueryException) {
             // Only the SQL verb and table are needed to locate the failing operation.
             if (preg_match('/^\\s*(select|insert into|update|delete from)\\s+.*?\x60([a-z_]+)\x60/i', $e->getSql(), $match)) {
                 fprintf(STDERR, "statement=%s identifier=%s\n", $match[1], $match[2]);

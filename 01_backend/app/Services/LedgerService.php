@@ -92,6 +92,18 @@ class LedgerService
             // يُقيَّد قيدين مرتبطين عبر `FX_POSITION_*`، كلٌّ متوازنٌ داخل
             // عملته. (‏`FxConversionService`.)
             // ══════════════════════════════════════════════════════════
+            // Acquire each account once in the same order for both directions of a transfer.
+            $codes = array_unique(array_column($lines, 'account'));
+            sort($codes, SORT_STRING);
+            $locked = [];
+            foreach ($codes as $code) {
+                $account = LedgerAccount::where('account_code', $code)->lockForUpdate()->first();
+                if (!$account) {
+                    throw new RuntimeException("Ledger account not found: {$code}");
+                }
+                $locked[$code] = $account;
+            }
+
             $entryCurrency = $this->assertSingleCurrency($lines);
 
             // إنشاء الرأس
@@ -126,18 +138,6 @@ class LedgerService
                     $this->assertSamePosting($winner, $sourceType, $sourceId, $lines);
                     return $winner;
                 }
-            }
-
-            // Acquire each account once in the same order for both directions of a transfer.
-            $codes = array_unique(array_column($lines, 'account'));
-            sort($codes, SORT_STRING);
-            $locked = [];
-            foreach ($codes as $code) {
-                $account = LedgerAccount::where('account_code', $code)->lockForUpdate()->first();
-                if (!$account) {
-                    throw new RuntimeException("Ledger account not found: {$code}");
-                }
-                $locked[$code] = $account;
             }
 
             foreach ($lines as $line) {
