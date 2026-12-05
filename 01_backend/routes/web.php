@@ -57,11 +57,14 @@ Route::group(['prefix' => 'agent', 'as' => 'agent.'], function () {
 // واسمُ القالب هو اسمُ المسار بعد `site.` — فلا جدولُ ترجمةٍ بينهما
 // يُنسى تحديثُه فيُشير مسارٌ إلى قالبٍ آخر بلا خطأٍ ظاهر.
 // ══════════════════════════════════════════════════════════════════
-foreach (['home', 'personal', 'business', 'exchange', 'about',
+foreach (['home', 'personal', 'exchange', 'about',
           'security', 'faq', 'contact', 'terms', 'privacy', 'delete-account'] as $page) {
     Route::view($page === 'home' ? '/' : "/{$page}", "site.{$page}")
         ->name("site.{$page}");
 }
+
+Route::get('/business', static fn () => abort(404))->name('site.business');
+Route::redirect('/downloads/amial-pay.apk', 'https://github.com/Rashed9999/Anjaz/releases/latest/download/AmialPay.apk', 302)->name('site.android');
 
 Route::post('/delete-account', \App\Http\Controllers\Web\AccountDeletionRequestController::class)
     ->middleware('throttle:5,10')->name('site.delete-account.submit');

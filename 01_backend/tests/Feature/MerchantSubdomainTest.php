@@ -62,38 +62,14 @@ class MerchantSubdomainTest extends TestCase
         $this->get('http://' . self::HOST . '/agent/login')->assertNotFound();
     }
 
-    public function test_public_login_links_directly_to_the_merchant_host(): void
+    public function test_public_pages_hide_merchant_marketing_and_offer_android_download(): void
     {
-        $this->get('http://amialpay.com/login')->assertOk()
-            ->assertSee('https://' . self::HOST . '/login', false);
-    }
-
-    public function test_primary_website_links_to_merchant_host_from_header_footer_home_and_business(): void
-    {
-        $url = 'https://' . self::HOST . '/login';
-        $this->assertSame($url, PortalHost::merchantLoginUrl());
-
-        foreach (['http://amialpay.com/', 'http://amialpay.com/business'] as $page) {
-            $this->get($page)->assertOk()
-                ->assertSee('href="' . $url . '"', false)
-                ->assertSee('بوابة التاجر');
+        foreach (['/', '/personal', '/login'] as $path) {
+            $this->get($path)->assertOk()->assertDontSee(PortalHost::merchantLoginUrl(), false);
         }
-
-        $html = $this->get('http://amialpay.com/')->getContent();
-        preg_match('~<header[^>]*class="[^"]*site-head[^"]*".*?</header>~s', $html, $header);
-        $this->assertNotEmpty($header);
-        $this->assertStringContainsString('href="' . $url . '"', $header[0]);
-        $this->assertStringContainsString(route('admin.auth.login'), $header[0]);
-        $this->assertStringContainsString(route('login'), $header[0]);
-    }
-
-    public function test_merchant_link_uses_business_portal_before_host_setup(): void
-    {
-        config(['amial.hosts.merchant' => '']);
-        $url = 'https://merchant.amialpay.com/login';
-        $this->assertSame($url, PortalHost::merchantLoginUrl());
-        $this->get('/')->assertOk()->assertSee('href="' . $url . '"', false);
-        $this->get('/business')->assertOk()->assertSee('href="' . $url . '"', false);
+        $this->get('/')->assertSee(route('site.android'), false)->assertDontSee('حلول الأعمال');
+        $this->get('/business')->assertNotFound();
+        $this->get('/downloads/amial-pay.apk')->assertRedirect('https://github.com/Rashed9999/Anjaz/releases/latest/download/AmialPay.apk');
     }
 
     public function test_merchant_host_can_be_disabled_without_changing_legacy_routes(): void

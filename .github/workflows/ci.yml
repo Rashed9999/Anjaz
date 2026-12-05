@@ -684,6 +684,42 @@ jobs:
   #    حمراءُ على إعدادٍ لم يُضبَط بعد تُعوّد القارئَ على تجاهل الأحمر.
   #    (وهي القاعدةُ السابعة: «غيرُ معروف» ليس فشلاً، ويُقال بسببه.)
   # ──────────────────────────────────────────────────────────
+  publish-android:
+    name: Publish verified Android download
+    if: github.event_name == 'push' && github.ref == 'refs/heads/claude/project-code-review-yjagv'
+    needs: [apk, backend, flutter, docker, dependency-audit]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: public-android-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: amial-release-official-installable-${{ github.sha }}
+          path: package
+      - name: Publish the signed APK with a stable filename
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(package/*.apk)
+          test "${#files[@]}" -eq 1
+          expected=$(awk 'NR==1 {print $1}' package/SHA256SUMS.txt)
+          cp "${files[0]}" AmialPay.apk
+          printf '%s  AmialPay.apk\n' "$expected" | sha256sum -c -
+          sha256sum AmialPay.apk > SHA256SUMS.txt
+          head=$(gh api "repos/$GH_REPO/git/ref/heads/$GITHUB_REF_NAME" --jq .object.sha)
+          if [[ "$head" != "$GITHUB_SHA" ]]; then exit 0; fi
+          tag="android-build-$GITHUB_RUN_NUMBER"
+          if gh release view "$tag" --json isDraft --jq .isDraft | grep -qx false; then exit 0; fi
+          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --target "$GITHUB_SHA" --draft --title "Amial Pay Android · $GITHUB_RUN_NUMBER" --notes "Official signed Android APK."
+          gh release upload "$tag" AmialPay.apk SHA256SUMS.txt --clobber
+          gh release edit "$tag" --draft=false --latest
+
   deploy:
     name: إطلاق نشرة Coolify
     runs-on: ubuntu-latest

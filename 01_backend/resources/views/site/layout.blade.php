@@ -12,7 +12,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>@yield('title', 'أميال باي') — أميال باي</title>
-    <meta name="description" content="@yield('desc', 'أميال باي — المحفظة الإلكترونيّة ونقاط البيع وشبكة الصرافة في اليمن.')">
+    <meta name="description" content="@yield('desc', 'أميال باي — المحفظة الإلكترونيّة وشبكة الصرافة في اليمن.')">
     <meta name="theme-color" content="#053391">
     {{-- رقم الإصدار يمنع المتصفح من جمع HTML الجديد مع CSS قديم مخزّن. --}}
     <link rel="stylesheet" href="{{ asset('assets/site/site.css') }}?v=amial-site-20260812-2">
@@ -37,7 +37,6 @@
             @php $current = request()->route()?->getName(); @endphp
             @foreach ([
                 'site.personal' => 'للأفراد',
-                'site.business' => 'للتجّار',
                 'site.exchange' => 'لشركات الصرافة',
                 'site.security' => 'الأمان',
                 'site.faq'      => 'الأسئلة',
@@ -46,8 +45,6 @@
                 <a href="{{ route($name) }}"
                    @if($current === $name) aria-current="page" @endif>{{ $label }}</a>
             @endforeach
-            {{-- بوابة التاجر تفتح مضيفاً مستقلاً؛ الإدارة والدخول العام يبقيان كما هما. --}}
-            <a class="nav-admin" href="{{ \App\Support\PortalHost::merchantLoginUrl() }}">بوابة التاجر</a>
             <a class="nav-admin" href="{{ route('admin.auth.login') }}">بوابة الإدارة</a>
             <a class="btn btn-primary" href="{{ route('login') }}">تسجيل الدخول</a>
         </nav>
@@ -66,14 +63,14 @@
                 </div>
                 <div class="note">
                     محفظةٌ إلكترونيّة ونقاط بيعٍ وشبكةُ صرافةٍ في الجمهوريّة اليمنيّة.
-                    خدماتُنا للأفراد والتجّار وشركات الصرافة وفروعها.
+                    خدماتُنا للأفراد وشركات الصرافة وفروعها.
                 </div>
             </div>
 
             <div>
                 <h4>الخدمات</h4>
                 <a href="{{ route('site.personal') }}">للأفراد</a>
-                <a href="{{ route('site.business') }}">للتجّار ونقاط البيع</a>
+                <a href="{{ route('site.android') }}">تحميل التطبيق للأندرويد (APK)</a>
                 <a href="{{ route('site.exchange') }}">لشركات الصرافة</a>
             </div>
 
@@ -88,7 +85,6 @@
             <div>
                 <h4>الدخول</h4>
                 <a href="{{ route('login') }}">تسجيل الدخول</a>
-                <a href="{{ \App\Support\PortalHost::merchantLoginUrl() }}">بوابة التاجر</a>
                 <a href="{{ route('agent.login') }}">بوّابة شركات الصرافة</a>
                 <a href="{{ route('admin.auth.login') }}">لوحة الإدارة</a>
             </div>

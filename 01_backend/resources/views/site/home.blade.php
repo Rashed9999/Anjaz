@@ -1,7 +1,7 @@
 @extends('site.layout')
 
 @section('title', 'المحفظة الإلكترونيّة ونقاط البيع')
-@section('desc', 'أميال باي: حوّل وادفع واستلم في اليمن — للأفراد والتجّار وشركات الصرافة وفروعها.')
+@section('desc', 'أميال باي: حوّل وادفع واستلم في اليمن — للأفراد  وشركات الصرافة وفروعها.')
 
 @section('body')
 
@@ -12,13 +12,12 @@
                 <span class="eyebrow"><span></span> منصة مالية يمنية متكاملة</span>
                 <h1>تحكّم بالمال.<br><em>وتحرّك بثقة.</em></h1>
                 <p class="lede">
-                    أميال باي تجمع المحفظة والدفع ونقاط البيع وشبكة الصرافة في تجربةٍ واحدة
-                    واضحة للأفراد والتجّار وشركات الصرافة.
+                    أميال باي تجمع المحفظة والدفع وشبكة الصرافة في تجربةٍ واحدة
+                    واضحة للأفراد  وشركات الصرافة.
                 </p>
                 <div class="cta">
                     <a class="btn btn-gold btn-lg" href="{{ route('site.personal') }}">اكتشف خدمات الأفراد</a>
-                    <a class="btn btn-hero-secondary btn-lg" href="{{ route('site.business') }}">حلول الأعمال</a>
-                    <a class="btn btn-hero-secondary btn-lg" href="{{ \App\Support\PortalHost::merchantLoginUrl() }}">دخول التاجر</a>
+                <a class="btn btn-gold btn-lg" href="{{ route('site.android') }}">تحميل أميال باي للأندرويد (APK)</a>
                 </div>
                 <div class="hero-trust" aria-label="مرتكزات المنصّة">
                     <span>دفتر قيود متوازن</span>
@@ -39,7 +38,7 @@
                 </div>
                 <div class="product-actions">
                     <span><b>↗</b> إرسال</span>
-                    <span><b>⌁</b> دفع QR</span>
+                    <span><b>⌁</b> استلام</span>
                     <span><b>↓</b> سحب نقدي</span>
                 </div>
                 <div class="product-activity">
@@ -51,7 +50,7 @@
                     </div>
                     <div class="activity-row">
                         <i class="activity-icon payment">✓</i>
-                        <span><b>دفع إلى تاجر</b><small>أمس، ٠٦:٢٠ م</small></span>
+                        <span><b>تحويل صادر</b><small>أمس، ٠٦:٢٠ م</small></span>
                         <strong>− ٧,٥٠٠</strong>
                     </div>
                 </div>
@@ -78,13 +77,6 @@
                 <span class="go">استكشف المحفظة <b>←</b></span>
             </a>
 
-            <a class="audience-card business" href="{{ route('site.business') }}">
-                <div class="audience-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 10h16v10H4z"/><path d="M6 10V6h12v4M8 14h3m2 0h3"/></svg></div>
-                <span class="audience-label">نقطة البيع الذكية</span>
-                <h3>للتجّار</h3>
-                <p>اقبل المدفوعات وأدر مبيعاتك وموظفيك وتقاريرك من مكان واحد.</p>
-                <span class="go">اكتشف حلول الأعمال <b>←</b></span>
-            </a>
 
             <a class="audience-card exchange" href="{{ route('site.exchange') }}">
                 <div class="audience-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 20h18M5 20V9l7-5 7 5v11M9 20v-5h6v5M7.5 10h.01M16.5 10h.01"/></svg></div>
@@ -147,7 +139,7 @@
             <div class="operation-panel">
                 <div class="operation-title"><span>نظرة تشغيلية</span><i>مباشر</i></div>
                 <div class="operation-flow">
-                    <span class="flow-node active">المحفظة</span><b></b><span class="flow-node">نقطة البيع</span><b></b><span class="flow-node">الفرع</span>
+                    <span class="flow-node active">المحفظة</span><b></b><span class="flow-node">الوكيل</span><b></b><span class="flow-node">الفرع</span>
                 </div>
                 <div class="operation-line"><span>حركة مالية</span><strong>موثّقة</strong><i></i></div>
                 <div class="operation-line"><span>إيصال العملية</span><strong>متاح للتحقق</strong><i></i></div>
@@ -160,7 +152,7 @@
 <section class="section alt">
     <div class="wrap">
         <div class="cta-band">
-            <span>أميال باي للأفراد والأعمال</span>
+            <span>أميال باي للأفراد والوكلاء</span>
             <h2>اجعل حركتك المالية أوضح</h2>
             <p>ابدأ بالخدمة التي تناسبك، أو تحدث إلى فريق أميال باي عن احتياج مؤسستك.</p>
             <div class="cta">
