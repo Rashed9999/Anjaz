@@ -4,7 +4,7 @@ namespace App\Http\Middleware;
 
 use Closure;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
+use App\Models\User;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -24,13 +24,12 @@ class PlatformPermissionMiddleware
 {
     public function handle(Request $request, Closure $next, string $permission): mixed
     {
-        // الأفعال نفسها متاحة عبر سطحين: لوحة الويب بجلسة، وواجهة API برمز.
-        // وقراءةُ حارس الجلسة وحده تجعل الحارس على مسارات API يعيد التوجيه
-        // بدل أن يفحص — فيمنع الجميع، بمن فيهم من يملك الصلاحية. (كشفه
-        // اختبار السطح الثاني، ولولاه لبدا الحارس عاملاً وهو معطِّل.)
-        $user = Auth::guard('user')->user() ?? Auth::guard('api')->user();
+        // Authorize the same principal selected by the route authentication
+        // middleware and consumed by the controller. Never borrow permissions
+        // from a second web/API identity present in the same request.
+        $user = $request->user();
 
-        if (!$user) {
+        if (!$user instanceof User) {
             return $request->expectsJson()
                 ? response()->json([
                     'success' => false,
