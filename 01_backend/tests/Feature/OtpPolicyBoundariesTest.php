@@ -62,6 +62,10 @@ class OtpPolicyBoundariesTest extends TestCase
 
     public function test_resend_is_refused_at_59_seconds_and_allowed_at_61(): void
     {
+        // MySQL stores whole seconds; freeze at that precision before issuing.
+        // Otherwise 59 seconds plus fractional time and execution latency can
+        // reach the real 60-second boundary and make this test intermittent.
+        $this->travelTo(now()->startOfSecond());
         $email = 'boundary-resend@example.test';
         $this->issue($email);
 
