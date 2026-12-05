@@ -400,21 +400,25 @@ class AccountRecoveryService
      */
     public function applyApprovedChange(AccountRecoveryRequest $request): bool
     {
-        if ($request->status !== 'approved') {
-            return false;
-        }
+        return DB::transaction(function () use ($request) {
+            $request = AccountRecoveryRequest::query()->lockForUpdate()->find($request->getKey());
+            if (!$request || $request->status !== 'approved') {
+                return false;
+            }
 
-        $user = \App\Models\User::find($request->user_id);
-        if (!$user) {
-            return false;
-        }
+            $user = User::query()->lockForUpdate()->find($request->user_id);
+            if (!$user || ($user->security_hold_until && $user->security_hold_until->isFuture())) {
+                return false;
+            }
 
-        if ($user->security_hold_until && $user->security_hold_until->isFuture()) {
-            // الـ hold لم ينتهِ بعد
-            return false;
-        }
+            if (AccountSecurityEvent::query()
+                ->where('user_id', $user->id)
+                ->where('event_type', 'PHONE_CHANGED')
+                ->where('metadata->request_ulid', $request->request_ulid)
+                ->exists()) {
+                return false;
+            }
 
-        return DB::transaction(function () use ($user, $request) {
             $newPhone = $this->canonicalAvailablePhone($user, (string) $request->new_phone);
             $oldPhone = $user->phone;
             $user->forceFill([

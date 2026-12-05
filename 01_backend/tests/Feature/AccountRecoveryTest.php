@@ -286,6 +286,12 @@ class AccountRecoveryTest extends TestCase
         $user->refresh();
         $this->assertSame('+967222', $user->phone);
         $this->assertNull($user->security_hold_until);
+
+        $this->assertFalse($this->svc->applyApprovedChange($req));
+        $this->assertSame(1, \App\Models\AccountSecurityEvent::query()
+            ->where('user_id', $user->id)
+            ->where('event_type', 'PHONE_CHANGED')
+            ->count());
     }
 
     /** @test */
