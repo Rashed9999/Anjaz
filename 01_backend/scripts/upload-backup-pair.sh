@@ -8,6 +8,11 @@ for part in "$archive" "$archive.sha256"; do
         exit 1
     fi
 done
-case "$destination" in ''|-*) exit 1 ;; esac
+# rclone also accepts local paths; require a named remote for offsite copies.
+case "$destination" in
+    -*|:*|*/*:*) exit 1 ;;
+    *:*) ;;
+    *) exit 1 ;;
+esac
 rclone copy "$archive" "$destination"
 rclone copy "$archive.sha256" "$destination"
