@@ -381,6 +381,20 @@ jobs:
       - name: Set Android build number
         run: echo "ANDROID_BUILD_NUMBER=$((10000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
 
+      - name: Resolve Kotlin dependencies from Maven Central in included Flutter builds
+        run: |
+          init_dir="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          mkdir -p "$init_dir"
+          cat > "$init_dir/amial-plugin-repositories.gradle" <<'GRADLE'
+          beforeSettings { settings ->
+              settings.pluginManagement.repositories {
+                  mavenCentral()
+                  google()
+                  gradlePluginPortal()
+              }
+          }
+          GRADLE
+
       - run: flutter pub get
 
       # AMIAL-APK-BUILD-MODE-004
