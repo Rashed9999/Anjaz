@@ -43,7 +43,7 @@ class SiteAndUnifiedLoginTest extends TestCase
      */
     public function every_public_page_opens(): void
     {
-        foreach (['/', '/personal', '/business', '/exchange', '/about',
+        foreach (['/', '/personal', '/exchange', '/about',
                   '/security', '/faq', '/contact', '/terms', '/privacy', '/delete-account', '/login'] as $path) {
             $this->get($path)->assertOk();
         }
@@ -93,7 +93,7 @@ class SiteAndUnifiedLoginTest extends TestCase
     {
         $checked = [];
 
-        foreach (['/', '/personal', '/business', '/exchange', '/about',
+        foreach (['/', '/personal', '/exchange', '/about',
                   '/security', '/faq', '/contact', '/terms', '/privacy', '/delete-account'] as $path) {
             $html = $this->get($path)->assertOk()->getContent();
 

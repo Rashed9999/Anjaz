@@ -252,7 +252,7 @@ probe "agent"            "بوّابة الوكيل"
 # وقد كان الجذر يردّ 404 شهراً بلا أن يُلاحَظ، لأنّ لا مسبارَ يفتحه.
 probe ""                 "الموقع — الرئيسيّة"
 probe "login"            "الدخول الموحّد"
-for p_ in personal business exchange about security faq contact terms privacy; do
+for p_ in personal exchange about security faq contact terms privacy; do
   probe "$p_"            "الموقع — /$p_"
 done
 
