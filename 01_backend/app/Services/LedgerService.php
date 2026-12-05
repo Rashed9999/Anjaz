@@ -92,6 +92,18 @@ class LedgerService
             // يُقيَّد قيدين مرتبطين عبر `FX_POSITION_*`، كلٌّ متوازنٌ داخل
             // عملته. (‏`FxConversionService`.)
             // ══════════════════════════════════════════════════════════
+            // Acquire each account once in the same order for both directions of a transfer.
+            $codes = array_unique(array_column($lines, 'account'));
+            sort($codes, SORT_STRING);
+            $locked = [];
+            foreach ($codes as $code) {
+                $account = LedgerAccount::where('account_code', $code)->lockForUpdate()->first();
+                if (!$account) {
+                    throw new RuntimeException("Ledger account not found: {$code}");
+                }
+                $locked[$code] = $account;
+            }
+
             $entryCurrency = $this->assertSingleCurrency($lines);
 
             // إنشاء الرأس
@@ -123,21 +135,9 @@ class LedgerService
                     if (!$winner) {
                         throw $error;
                     }
-                    $this->assertSamePosting($winner, $sourceType, $sourceId, $lines);
+                    $this->assertSamePosting($winner, $sourceType, $sourceId, $lines, currentRead: true);
                     return $winner;
                 }
-            }
-
-            // Acquire each account once in the same order for both directions of a transfer.
-            $codes = array_unique(array_column($lines, 'account'));
-            sort($codes, SORT_STRING);
-            $locked = [];
-            foreach ($codes as $code) {
-                $account = LedgerAccount::where('account_code', $code)->lockForUpdate()->first();
-                if (!$account) {
-                    throw new RuntimeException("Ledger account not found: {$code}");
-                }
-                $locked[$code] = $account;
             }
 
             foreach ($lines as $line) {
@@ -607,11 +607,17 @@ class LedgerService
         return LedgerEntryLine::where('account_id', $account->id)->exists();
     }
 
-    private function assertSamePosting(LedgerJournalEntry $entry, string $sourceType, ?string $sourceId, array $lines): void
+    private function assertSamePosting(LedgerJournalEntry $entry, string $sourceType, ?string $sourceId, array $lines, bool $currentRead = false): void
     {
-        $posted = $entry->lines()->join('ledger_accounts', 'ledger_accounts.id', '=', 'ledger_entry_lines.account_id')
+        $query = $entry->lines()->join('ledger_accounts', 'ledger_accounts.id', '=', 'ledger_entry_lines.account_id')
             ->select('ledger_accounts.account_code', 'ledger_entry_lines.direction', 'ledger_entry_lines.amount')
-            ->lockForUpdate()->get()->map(static fn ($line) => [
+            ->useWritePdo();
+        // A replay reads immutable lines already visible in this snapshot. Only a
+        // concurrent unique-key winner may have committed after the snapshot.
+        if ($currentRead) {
+            $query->lockForUpdate();
+        }
+        $posted = $query->get()->map(static fn ($line) => [
                 $line->account_code, $line->direction, (string) $line->amount,
             ])->all();
         $requested = array_map(static fn ($line) => [

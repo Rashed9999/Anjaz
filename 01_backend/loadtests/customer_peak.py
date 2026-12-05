@@ -4,6 +4,7 @@ import json
 import math
 import os
 from pathlib import Path
+from queue import Queue
 import time
 import urllib.error
 import urllib.request
@@ -44,7 +45,6 @@ def initiate(pair, scheduled):
     return t1, t2, lateness
 
 def settle(pair):
-    time.sleep(max(0, pair["due"] - time.monotonic()))
     status, elapsed = request(pair["ulid"] + "/status", pair["token"])
     if status["status"] != "completed":
         raise RuntimeError("Transfer did not settle: status=" + str(status.get("status")) + " remaining=" + str(status.get("seconds_remaining")))
@@ -53,16 +53,33 @@ def settle(pair):
 def p95(values):
     return sorted(values)[math.ceil(len(values) * .95) - 1]
 
-with concurrent.futures.ThreadPoolExecutor(max_workers=32) as pool:
-    start = time.monotonic()
+def schedule_statuses(arrivals, status_pool):
+    checks = []
+    for pair, initiation in iter(arrivals.get, None):
+        initiation.result()
+        time.sleep(max(0, pair["due"] - time.monotonic()))
+        checks.append(status_pool.submit(settle, pair))
+    return [check.result() for check in checks]
+
+with (concurrent.futures.ThreadPoolExecutor(max_workers=32) as pool,
+      concurrent.futures.ThreadPoolExecutor(max_workers=32) as status_pool,
+      concurrent.futures.ThreadPoolExecutor(max_workers=1) as scheduler):
+    arrivals = Queue()
+    statuses = scheduler.submit(schedule_statuses, arrivals, status_pool)
     pending = []
-    for i, pair in enumerate(pairs):
-        at = start + i / 6
-        time.sleep(max(0, at - time.monotonic()))
-        pending.append(pool.submit(initiate, pair, at))
-    timings = [f.result() for f in pending]
-    finish = time.monotonic()
-    status_times = list(pool.map(settle, pairs))
+    start = time.monotonic()
+    try:
+        for i, pair in enumerate(pairs):
+            at = start + i / 6
+            time.sleep(max(0, at - time.monotonic()))
+            initiation = pool.submit(initiate, pair, at)
+            pending.append(initiation)
+            arrivals.put((pair, initiation))
+        timings = [future.result() for future in pending]
+        finish = time.monotonic()
+    finally:
+        arrivals.put(None)
+    status_times = statuses.result()
 verify, post, lag = zip(*timings)
 data.write_text(json.dumps(pairs))
 summary = (f"50,000 synthetic customer rows, {len(pairs)} completed HTTP transfers. "
