@@ -63,6 +63,11 @@ final class PlatformPermissionPrincipalIsolationTest extends TestCase
         $this->assertSame(403, $this->checkRequest('user', $this->principal(1, false), $this->principal(2, true)));
     }
 
+    public function test_missing_api_identity_cannot_fall_back_to_web_admin(): void
+    {
+        $this->assertSame(401, $this->checkRequest('api', $this->principal(1, true), null));
+    }
+
     public function test_web_principal_with_permission_can_proceed(): void
     {
         $this->assertSame(200, $this->checkRequest('user', $this->principal(1, true), $this->principal(2, false)));
