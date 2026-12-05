@@ -351,7 +351,7 @@ class PendingTransferService
             );
 
             return ['transfer' => $locked->fresh(), 'delivered' => true];
-        });
+        }, 5);
 
         // post-commit: الإيصال + الإشعارات
         $t = $result['transfer'];

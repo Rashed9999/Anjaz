@@ -47,7 +47,7 @@ def settle(pair):
     time.sleep(max(0, pair["due"] - time.monotonic()))
     status, elapsed = request(pair["ulid"] + "/status", pair["token"])
     if status["status"] != "completed":
-        raise RuntimeError("Transfer did not settle.")
+        raise RuntimeError("Transfer did not settle: status=" + str(status.get("status")) + " remaining=" + str(status.get("seconds_remaining")))
     return elapsed
 
 def p95(values):

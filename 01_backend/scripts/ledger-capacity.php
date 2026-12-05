@@ -11,6 +11,11 @@ use Illuminate\Support\Facades\DB;
 require __DIR__.'/../vendor/autoload.php';
 $app = require __DIR__.'/../bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
+// Laravel's CLI exception renderer can finish a standalone script with exit code zero.
+set_exception_handler(static function (Throwable $e): void {
+    fwrite(STDERR, get_class($e)." at ".$e->getFile().":".$e->getLine()."\n");
+    exit(1);
+});
 $conn = DB::connection();
 if (!app()->environment('testing') || $conn->getDriverName() !== 'mysql'
     || $conn->getConfig('host') !== '127.0.0.1' || $conn->getDatabaseName() !== 'amial_capacity_test') {

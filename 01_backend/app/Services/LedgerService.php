@@ -177,7 +177,7 @@ class LedgerService
             }
 
             return $entry;
-        });
+        }, 5);
     }
 
     /**
