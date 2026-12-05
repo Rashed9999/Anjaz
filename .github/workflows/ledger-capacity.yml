@@ -1,0 +1,87 @@
+name: Financial ledger capacity
+on:
+  workflow_dispatch:
+  push:
+    branches: [verify/financial-capacity-20261205]
+permissions:
+  contents: read
+jobs:
+  capacity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: amial_capacity_test
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd="mysqladmin ping" --health-interval=10s
+          --health-timeout=5s --health-retries=10
+
+    env:
+      APP_ENV: testing
+      DB_CONNECTION: mysql
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_DATABASE: amial_capacity_test
+      DB_USERNAME: root
+      DB_PASSWORD: root
+      CACHE_STORE: array
+      QUEUE_CONNECTION: sync
+      SESSION_DRIVER: array
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: تثبيت PHP 8.4
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          extensions: mbstring, pdo_mysql, gd, zip, bcmath, intl, exif, pcntl
+          coverage: none
+
+      - name: كاش Composer
+        uses: actions/cache@v4
+        with:
+          path: 01_backend/vendor
+          key: composer-${{ hashFiles('01_backend/composer.lock') }}
+
+      - name: تثبيت الحزم
+        working-directory: 01_backend
+        run: composer install --prefer-dist --no-progress --no-interaction
+
+      - name: تجهيز البيئة + المفاتيح
+        working-directory: 01_backend
+        run: |
+          cp .env.example .env
+          # AMIAL-PROD-READINESS-002 — **git لا يتتبّع مجلّداً فارغاً.**
+          #
+          # `storage/` كلُّه مُتجاهَلٌ في .gitignore، فلا يوجد في نسخة CI.
+          # و`passport:keys` يكتب فيه مباشرةً فيسقط:
+          #
+          #   file_put_contents(…/storage/oauth-public.key):
+          #   Failed to open stream: No such file or directory
+          #
+          # ولا يظهر محلّيّاً: المجلّدُ قائمٌ على جهاز التطوير منذ أوّل تشغيل.
+          mkdir -p storage/framework/{cache/data,sessions,views} \
+                   storage/logs storage/app/public bootstrap/cache
+          php artisan key:generate
+          # مفاتيح Passport (إلزامية لاختبارات المصادقة الـ16)
+          php artisan passport:keys --force
+          # مفاتيح تشفير PII (إلزامية للإقلاع)
+          echo "AMIAL_PII_ENCRYPTION_KEY=$(php -r 'echo base64_encode(random_bytes(32));')" >> .env
+          echo "AMIAL_PII_BLIND_INDEX_KEY=$(php -r 'echo base64_encode(random_bytes(32));')" >> .env
+
+
+      - name: Run and reconcile one million posted transfers
+        working-directory: 01_backend
+        run: |
+          php artisan migrate --force
+          php scripts/ledger-capacity.php prepare
+          started=$SECONDS
+          seq 0 7 | xargs -P 8 -I '{}' php scripts/ledger-capacity.php worker '{}'
+          elapsed=$((SECONDS - started))
+          php scripts/ledger-capacity.php verify
+          echo "1,000,000 ledger transfers across 2,000 wallets in $elapsed seconds with 8 worker processes" >> "$GITHUB_STEP_SUMMARY"

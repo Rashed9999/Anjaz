@@ -128,16 +128,20 @@ class LedgerService
                 }
             }
 
-            // تسجيل كل سطر مع قفل الحساب
-            foreach ($lines as $line) {
-                $account = LedgerAccount::where('account_code', $line['account'])
-                    ->lockForUpdate()
-                    ->first();
-
+            // Acquire each account once in the same order for both directions of a transfer.
+            $codes = array_unique(array_column($lines, 'account'));
+            sort($codes, SORT_STRING);
+            $locked = [];
+            foreach ($codes as $code) {
+                $account = LedgerAccount::where('account_code', $code)->lockForUpdate()->first();
                 if (!$account) {
-                    throw new RuntimeException("Ledger account not found: {$line['account']}");
+                    throw new RuntimeException("Ledger account not found: {$code}");
                 }
+                $locked[$code] = $account;
+            }
 
+            foreach ($lines as $line) {
+                $account = $locked[$line['account']];
                 $amount = (string) $line['amount'];
                 if (bccomp($amount, '0', 4) <= 0) {
                     throw new RuntimeException('Line amount must be positive');
