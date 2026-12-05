@@ -46,7 +46,7 @@ on:
 
 # push وpull_request كانا يشغّلان الفحوص مرتين لنفس الالتزام لأنّ `github.ref` يختلف بينهما؛ المجموعة بالفرع تجعل الأحدث يلغي الأقدم.
 concurrency:
-  group: ci-${{ github.head_ref || github.ref_name }}
+  group: ci-${{ github.event_name }}-${{ github.ref == 'refs/heads/claude/project-code-review-yjagv' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
