@@ -96,9 +96,9 @@ class OpsAlertService
                     $sent = true;
                 }
             } catch (\Throwable $e) {
-                Log::warning('ops-alert: تعذر إرسال البريد', [
+                Log::error('ops-alert: تعذر إرسال البريد', [
                     'key' => $key,
-                    'error' => $e->getMessage(),
+                    'exception_type' => get_class($e),
                 ]);
             }
         }
@@ -114,7 +114,7 @@ class OpsAlertService
     {
         $address = mb_strtolower(trim($address));
         if (! filter_var($address, FILTER_VALIDATE_EMAIL)) {
-            Log::warning('ops-alert: عنوان بريد الإنذار غير صالح');
+            Log::error('ops-alert: عنوان بريد الإنذار غير صالح');
             return false;
         }
 
@@ -145,7 +145,7 @@ class OpsAlertService
                 ]);
 
             if (! $response->successful()) {
-                Log::warning('ops-alert: Resend رفض الرسالة', [
+                Log::error('ops-alert: Resend رفض الرسالة', [
                     'status' => $response->status(),
                 ]);
                 return false;
@@ -154,7 +154,7 @@ class OpsAlertService
             // نجاح HTTP وحده غير كافٍ: Resend يعيد id عند قبول الرسالة.
             $providerId = (string) ($response->json('id') ?? '');
             if ($providerId === '') {
-                Log::warning('ops-alert: Resend لم يعد message id');
+                Log::error('ops-alert: Resend لم يعد message id');
                 return false;
             }
 

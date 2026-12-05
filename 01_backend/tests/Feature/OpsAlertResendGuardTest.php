@@ -7,6 +7,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Log;
 use Tests\TestCase;
 
 /**
@@ -78,6 +79,7 @@ class OpsAlertResendGuardTest extends TestCase
             'amial_otp.resend.api_url' => 'https://api.resend.com/emails',
         ]);
 
+        Log::spy();
         Http::fake([
             'https://api.resend.com/emails' => Http::response(['message' => 'failed'], 500),
         ]);
@@ -88,6 +90,7 @@ class OpsAlertResendGuardTest extends TestCase
             'لا يجوز ادعاء الوصول.'
         );
 
+        Log::shouldHaveReceived('error')->with('ops-alert: Resend رفض الرسالة', ['status' => 500])->once();
         $this->assertFalse($sent, 'فشل Resend لكن النظام ادعى أن التنبيه وصل');
     }
 }
