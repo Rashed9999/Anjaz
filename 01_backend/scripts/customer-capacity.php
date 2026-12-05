@@ -49,7 +49,7 @@ for ($i = 0; $i < 50000; $i++) {
         'transaction_pin' => $pin, 'transaction_pin_set_at' => now(),
         'email_verified_at' => now(),
     ]);
-    if ($i >= 720) {
+    if ($i >= 7200) {
         $batch[] = $attrs;
         if (count($batch) === 200 || $i === 49999) {
             DB::table('users')->insert($batch);
