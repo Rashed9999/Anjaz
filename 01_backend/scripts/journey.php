@@ -19,6 +19,7 @@ require __DIR__ . '/../vendor/autoload.php';
 $app = require __DIR__ . '/../bootstrap/app.php';
 $kernel = $app->make(Illuminate\Contracts\Http\Kernel::class);
 $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+\App\Support\IsolatedTestDatabase::assertCurrent();
 config(['cache.default' => 'array', 'session.driver' => 'array']);
 
 use App\Models\User;

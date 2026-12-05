@@ -4,7 +4,9 @@ cd "$(dirname "$0")/../.."
 export DB_DATABASE="${DB_DATABASE:-amial_conc}" SESSION_DRIVER=database CACHE_STORE=database QUEUE_CONNECTION=database
 export AMIAL_DISABLE_ADMIN_CAPTCHA=true NODE_PATH=/opt/node22/lib/node_modules PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers
 PORT=8199
-php artisan config:clear >/dev/null 2>&1
+php scripts/assert-isolated-test-database.php || exit 1
+php artisan config:clear >/dev/null 2>&1 || exit 1
+php scripts/assert-isolated-test-database.php || exit 1
 php artisan migrate:fresh --force >/dev/null 2>&1
 php artisan db:seed --class=DemoDataSeeder --force >/dev/null 2>&1
 php artisan db:seed --class=FeatureFlagsSeeder --force >/dev/null 2>&1

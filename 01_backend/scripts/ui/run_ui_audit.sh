@@ -10,7 +10,9 @@ export PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers
 PORT=8199
 
 echo "═══ تهيئة + تشغيل التطبيق ═══"
-php artisan config:clear >/dev/null 2>&1
+php scripts/assert-isolated-test-database.php || exit 1
+php artisan config:clear >/dev/null 2>&1 || exit 1
+php scripts/assert-isolated-test-database.php || exit 1
 php artisan migrate:fresh --force >/dev/null 2>&1
 php artisan db:seed --class=DemoDataSeeder --force >/dev/null 2>&1
 php artisan passport:install --no-interaction >/dev/null 2>&1
