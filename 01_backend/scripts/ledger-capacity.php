@@ -13,6 +13,16 @@ $app = require __DIR__.'/../bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
 // Laravel's CLI exception renderer can finish a standalone script with exit code zero.
 set_exception_handler(static function (Throwable $e): void {
+    if ($e instanceof PDOException) {
+        $info = $e->errorInfo ?? [];
+        fprintf(STDERR, "SQLSTATE=%s driver=%d\n", $info[0] ?? $e->getCode(), $info[1] ?? 0);
+        if ($e instanceof \\Illuminate\\Database\\QueryException) {
+            // Only the SQL verb and table are needed to locate the failing operation.
+            if (preg_match('/^\\s*(select|insert into|update|delete from)\\s+.*?\x60([a-z_]+)\x60/i', $e->getSql(), $match)) {
+                fprintf(STDERR, "statement=%s identifier=%s\n", $match[1], $match[2]);
+            }
+        }
+    }
     fwrite(STDERR, get_class($e)." at ".$e->getFile().":".$e->getLine()."\n");
     exit(1);
 });
