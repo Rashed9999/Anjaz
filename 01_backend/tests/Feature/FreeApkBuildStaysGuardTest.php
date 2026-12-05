@@ -69,24 +69,14 @@ class FreeApkBuildStaysGuardTest extends TestCase
             .'بدئها — مبنيّةٌ ولا يُوصَل إليها.');
     }
 
-    /**
-     * **② ولا تعمل إلّا بالزرّ.**
-     *
-     * فبناءٌ يجري مع كلّ دفعٍ هو بعينه ما أنتج فاتورةَ المئة دولار —
-     * وإن كان Linux أرخصَ من Mac، فالقرارُ المكتوبُ «لا يُبنى شيءٌ إلّا
-     * بضغطةٍ من صاحب المشروع».
-     */
     /** @test */
-    public function it_never_builds_by_itself(): void
+    public function release_candidates_and_deployment_pushes_build_on_linux(): void
     {
-        $apk = $this->workflow()['jobs']['apk'] ?? [];
-
-        $this->assertStringContainsString("workflow_dispatch", (string) ($apk['if'] ?? ''),
-            '**بناءُ APK بلا شرطِ التشغيل اليدويّ** — فيجري مع كلّ دفع. '
-            .'وذاك عينُ ما أنتج فاتورةَ المئة دولار: بناءٌ لا يطلبه أحد.');
-
-        $this->assertStringNotContainsString('!=', (string) ($apk['if'] ?? ''),
-            'شرطُ البناء مقلوب — فيجري في كلّ حالٍ إلّا الزرّ.');
+        $apk = $this->workflow()['jobs']['apk'];
+        $this->assertSame('ubuntu-latest', $apk['runs-on']);
+        $this->assertStringContainsString("github.base_ref == 'claude/project-code-review-yjagv'", $apk['if']);
+        $this->assertStringContainsString("github.ref == 'refs/heads/claude/project-code-review-yjagv'", $apk['if']);
+        $this->assertStringContainsString('workflow_dispatch', $apk['if']);
     }
 
     /**

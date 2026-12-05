@@ -1,9 +1,3 @@
-# APK build trigger
+# Android builds
 
-Latest requested build source: 048007c61b3f876413add2d2a83700c6d5491ebe
-
-Included verified merges:
-- PR #95: e166ead29c0865e5ffb0f7530c2e3e6fd3eb101d
-- PR #90: 04e7c09cd2c7c5ad6767b095be47b9e352d8d1e0
-
-This file exists only to create an intentional `[build-apk]` push without changing application code.
+GitHub Actions tests pull requests targeting `claude/project-code-review-yjagv` and builds their ARM64 APK on Linux with temporary signing. Review the backend, Flutter, dependency audit, Docker and Android job results before merging. Each push to the deployment branch also builds the merged revision. Download the installable APK and its SHA256SUMS from the run's Artifacts section. The artifact name identifies its signing mode and source revision. Updating an existing installation requires the same signing certificate. The manual APK build and the [build-apk] push trigger remain available.
