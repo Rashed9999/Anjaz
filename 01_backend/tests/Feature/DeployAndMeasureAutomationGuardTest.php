@@ -28,8 +28,8 @@ use Tests\TestCase;
  *
  * ══════════════════════════════════════════════════════════════════════
  * **ولا يُضبَط Coolify من مستودع** — هو لوحةٌ خارجيّة. لكنّه يقبل خطّافَ
- * نشرٍ بعنوانٍ واحد، فصار النشرُ سرّاً واحداً يُضبَط مرّةً: بعدها كلُّ
- * دفعةٍ إلى فرع النشر — **وقد اجتازت البوّابةَ** — تُطلق نشرة.
+ * عبر API مصادق عليه. بعد نجاح بوابات فرع النشر، يجب إثبات قبول الطلب
+ * واكتمال نشر النسخة المختبرة وصحة التطبيق، لا مجرد قبول HTTP.
  *
  * والقياسُ صار مجدوَلاً على الخادم، **حيث تُقاس الشروطُ كلُّها** فيصير
  * الرقمُ محسوباً لا مجهولاً.
@@ -76,7 +76,7 @@ class DeployAndMeasureAutomationGuardTest extends TestCase
         // الموقع (Laravel/Docker) والتطبيق منتجان مستقلان: فشل Flutter
         // يمنع APK معيباً، ولا يمنع إصلاحاً خادمياً اجتاز بواباته من الوصول
         // إلى الموقع. لذلك لا يُضاف إلى `needs` الخاصة بـCoolify.
-        foreach (['structural', 'backend', 'docker'] as $gate) {
+        foreach (['structural', 'dependency-audit', 'backend', 'docker'] as $gate) {
             $this->assertContains($gate, $needs,
                 "النشرُ لا ينتظر «{$gate}» — فيُشحَن ما لم يُفحَص");
         }
@@ -98,34 +98,60 @@ class DeployAndMeasureAutomationGuardTest extends TestCase
             'النشرُ يُطلَق من أيّ فرع — فقد تُنشَر شيفرةٌ غيرُ المقصودة');
     }
 
-    /** @test */
-    public function a_missing_secret_is_reported_not_failed(): void
+    private function deployScript(): string
     {
-        // ══════════════════════════════════════════════════════════════
-        // **ووظيفةٌ حمراءُ على إعدادٍ لم يُضبَط بعد تُعوّد القارئَ على
-        // تجاهل الأحمر** — ثمّ لا يراه يومَ يصدق. فالغيابُ يُقال بسببه
-        // ولا يُعدّ فشلاً. (القاعدةُ السابعة.)
-        // ══════════════════════════════════════════════════════════════
-        $steps = (array) ($this->deployJob()['steps'] ?? []);
-        $script = implode("\n", array_map(fn ($s) => (string) ($s['run'] ?? ''), $steps));
-
-        $this->assertStringContainsString('COOLIFY_DEPLOY_HOOK', $script,
-            'الخطّافُ لا يُقرأ من سرٍّ — فعنوانُ النشر مكشوفٌ أو غائب');
-
-        $this->assertMatchesRegularExpression('~if \[ -z "\$HOOK" \][\s\S]{0,600}exit 0~', $script,
-            'غيابُ السرّ يُسقط البوّابةَ حمراءَ بدل أن يُقال ويُخطَّى');
+        return implode("\n", array_map(
+            fn ($step) => (string) ($step['run'] ?? ''),
+            (array) ($this->deployJob()['steps'] ?? [])
+        ));
     }
 
     /** @test */
-    public function the_hook_failure_shows_why(): void
+    public function missing_credentials_cannot_report_a_successful_deployment(): void
     {
-        // **و«فشل» بلا سببٍ يُرسل صاحبَه يبحث.** خطّافٌ خاطئٌ يردّ ٤٠٤،
-        // و`--fail` وحدَها تبتلع نصَّ الردّ.
         $steps = (array) ($this->deployJob()['steps'] ?? []);
-        $script = implode("\n", array_map(fn ($s) => (string) ($s['run'] ?? ''), $steps));
+        $env = array_merge(...array_map(fn ($step) => (array) ($step['env'] ?? []), $steps));
+        $this->assertSame('${{ secrets.COOLIFY_API_TOKEN }}', $env['COOLIFY_API_TOKEN'] ?? null);
+        $this->assertSame('${{ secrets.COOLIFY_DEPLOY_TOKEN }}', $env['COOLIFY_DEPLOY_TOKEN'] ?? null);
 
-        $this->assertStringContainsString('--fail-with-body', $script,
-            'سببُ فشل الخطّاف يُبتلَع — فيُقال «فشل» بلا نصّ الردّ');
+        $script = $this->deployScript();
+        $this->assertMatchesRegularExpression(
+            '~if not read_token or not deploy_token:\s+raise SystemExit\("Coolify credentials missing"\)~',
+            $script
+        );
+        $this->assertStringNotContainsString('COOLIFY_DEPLOY_HOOK', $script);
+    }
+
+    /** @test */
+    public function authenticated_api_failures_are_reported_without_leaking_response_bodies(): void
+    {
+        $script = $this->deployScript();
+        $this->assertStringContainsString('"Authorization": "Bearer " + token', $script);
+        $this->assertStringContainsString('method="GET" if body is None else "POST"', $script);
+        $this->assertStringContainsString('class NoRedirect(urllib.request.HTTPRedirectHandler)', $script);
+        $this->assertMatchesRegularExpression('~def redirect_request\([^\n]+\):\s+return None~', $script);
+        $this->assertStringContainsString('build_opener(NoRedirect())', $script);
+        $this->assertStringContainsString('if not 200 <= response.status < 300:', $script);
+        $this->assertStringContainsString('except urllib.error.HTTPError as exc:', $script);
+        $this->assertStringContainsString('rejected: HTTP {exc.code}', $script);
+        $this->assertStringNotContainsString('exc.read()', $script);
+        $this->assertStringNotContainsString('print(read_token', $script);
+        $this->assertStringNotContainsString('print(deploy_token', $script);
+    }
+
+    /** @test */
+    public function accepted_request_is_not_treated_as_a_healthy_release(): void
+    {
+        $script = $this->deployScript();
+        $this->assertStringContainsString('head() != sha', $script);
+        $this->assertStringContainsString('api("/deploy", deploy_token, {"uuid": uuid, "force": False})', $script);
+        $this->assertStringContainsString('deployments[0].get("resource_uuid") != uuid', $script);
+        $this->assertStringContainsString('api("/deployments/" + deployment)', $script);
+        $this->assertStringContainsString('if state == "finished":', $script);
+        $this->assertStringContainsString('if item.get("commit") != sha:', $script);
+        $this->assertStringContainsString('Deployed commit does not match tested commit', $script);
+        $this->assertStringContainsString('if api("/applications/" + uuid).get("status") == "running:healthy":', $script);
+        $this->assertStringContainsString('Deployment verification timed out', $script);
     }
 
     // ══════════════════════════════════════════════════════════════════
