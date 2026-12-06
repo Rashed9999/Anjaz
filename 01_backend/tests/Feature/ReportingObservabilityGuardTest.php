@@ -24,6 +24,7 @@ class ReportingObservabilityGuardTest extends TestCase
     /** @test */
     public function health_history_counts_real_samples_and_never_claims_contractual_sla(): void
     {
+        $this->travelTo(today()->setTime(12, 0));
         $now = now();
         DB::table('system_health_checks')->insert([
             [
@@ -73,6 +74,7 @@ class ReportingObservabilityGuardTest extends TestCase
     /** @test */
     public function queue_report_exposes_counts_and_wait_not_payload_or_fake_completion_history(): void
     {
+        $this->travelTo(today()->setTime(12, 0));
         $now = now();
         DB::table('jobs')->insert([
             [

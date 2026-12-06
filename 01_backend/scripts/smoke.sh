@@ -29,14 +29,20 @@ set -uo pipefail
 BASE="${1:-${AMIAL_SMOKE_BASE:-https://amialpay.com}}"
 BASE="${BASE%/}"
 
+BODY=$(mktemp) || exit 1
+trap 'rm -f "$BODY"' EXIT
+
 PASS=0; FAIL=0
 ok()  { printf '  \033[32m✓\033[0m %s\n' "$1"; PASS=$((PASS+1)); }
 bad() { printf '  \033[31m✗\033[0m %s\n' "$1"; FAIL=$((FAIL+1)); }
 
 # يُعيد "رمز|زمن" — والزمنُ يُقال لأنّ بطئاً شديداً عطلٌ ولو ردّ ٢٠٠.
 probe() {
-  curl -sS -o /tmp/amial_smoke_body -w '%{http_code}|%{time_total}' \
-       --max-time 20 "$1" 2>/dev/null || echo "000|0"
+  local result
+  : > "$BODY"
+  result=$(curl -sS -o "$BODY" -w '%{http_code}|%{time_total}' \
+       --max-time 20 "$1" 2>/dev/null) || result="000|0"
+  printf '%s' "$result"
 }
 
 printf '\n\033[1mفحصُ الدخان — %s\033[0m\n' "$BASE"
@@ -46,15 +52,21 @@ printf '%s\n' "─────────────────────�
 # **أوّلاً وقبل كلّ شيء**: هذه وحدَها تفحص القاعدةَ والتخزينَ بالعمل.
 R=$(probe "$BASE/railway-health"); CODE="${R%%|*}"; T="${R##*|}"
 if [[ "$CODE" == "200" ]]; then
-  STATE=$(grep -o '"status":"[a-z_]*"' /tmp/amial_smoke_body | head -1 | cut -d'"' -f4)
+  if command -v jq >/dev/null; then
+    STATE=$(jq -er '.status | strings' "$BODY" 2>/dev/null) || STATE=""
+  else
+    STATE=$(php -r 'echo json_decode(file_get_contents($argv[1]), true)["status"] ?? "";' "$BODY") || STATE=""
+  fi
   if [[ "$STATE" == "warming" ]]; then
     bad "الجاهزيّة: ما تزال في نافذة الإقلاع (warming) — أعِد الفحصَ بعد دقيقتين"
-  else
+  elif [[ "$STATE" == "ready" ]]; then
     ok "الجاهزيّة: القاعدةُ والتخزينُ والطابور (${T}s)"
+  else
+    bad "الجاهزيّة: لم يُرجع المسبار حالة ready"
   fi
 elif [[ "$CODE" == "503" ]]; then
   bad "الجاهزيّة: ٥٠٣ — قطعةٌ ساقطة. افتح اللوحة ← صحّة النظام"
-  head -c 400 /tmp/amial_smoke_body | sed 's/^/      /'
+  head -c 400 "$BODY" | sed 's/^/      /'
 else
   bad "الجاهزيّة: رمز ${CODE} — لا يجيب التطبيقُ أصلاً"
 fi
@@ -69,7 +81,7 @@ R=$(probe "$BASE/admin/auth/login"); CODE="${R%%|*}"
 # والرمزُ يُقبل بصيغتيه: وسمُ `meta[csrf-token]` الذي يقرؤه الجافاسكربت،
 # أو `input[name=_token]` في النموذج. وسقط هذا الفحصُ في أوّل تشغيلٍ
 # لأنّه طلب الأولى وحدَها والصفحةُ تحمل الثانية.
-if [[ "$CODE" == "200" ]] && grep -qE 'csrf-token|name="_token"' /tmp/amial_smoke_body; then
+if [[ "$CODE" == "200" ]] && grep -qE 'csrf-token|name="_token"' "$BODY"; then
   ok "بابُ الإدارة يُعرض ومعه رمزُ CSRF"
 else
   bad "بابُ الإدارة: رمز ${CODE} — أو بلا رمز CSRF (حلقةُ ٤١٩ تعود)"
@@ -103,13 +115,14 @@ grep -qi '^x-request-id:' <<<"$H" \
 # **الفحصُ الأهمُّ أمنيّاً**: صفحةُ ٥٠٠ في وضع التنقيح تعرض المسارات
 # والاستعلامات. فيُطلب مسارٌ لا وجود له ويُقرأ ما يعود.
 R=$(probe "$BASE/__amial_smoke_no_such_path__"); CODE="${R%%|*}"
-if grep -qiE 'Whoops|stack trace|vendor/laravel|APP_KEY|DB_PASSWORD' /tmp/amial_smoke_body; then
+if [[ "$CODE" != "404" ]]; then
+  bad "مسار غير موجود أعاد $CODE بدلاً من 404"
+elif grep -qiE 'Whoops|stack trace|vendor/laravel|APP_KEY|DB_PASSWORD' "$BODY"; then
   bad "⚠ التنقيحُ مفتوح — الصفحةُ تُفشي مساراتٍ أو أسراراً. اضبط APP_DEBUG=false فوراً"
 else
   ok "صفحةُ الخطأ لا تُفشي شيئاً (رمز ${CODE})"
 fi
 
-rm -f /tmp/amial_smoke_body
 
 printf '%s\n' "──────────────────────────────────────────────"
 if [[ $FAIL -eq 0 ]]; then

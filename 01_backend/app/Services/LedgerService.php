@@ -62,6 +62,17 @@ class LedgerService
             throw new RuntimeException('Journal entry requires at least 2 lines (double-entry)');
         }
 
+        // The journal and its balance snapshots both store four fractional digits.
+        foreach ($lines as $line) {
+            if (!in_array($line['direction'] ?? null, ['debit', 'credit'], true)) {
+                throw new RuntimeException('Invalid ledger line direction');
+            }
+            $amount = (string) ($line['amount'] ?? '');
+            if (preg_match('/\.[0-9]{4}[0-9]*[1-9]/', $amount)) {
+                throw new RuntimeException('Ledger line amount exceeds four decimal places');
+            }
+        }
+
         // فحص idempotency
         if ($idempotencyKey) {
             $existing = LedgerJournalEntry::where('idempotency_key', $idempotencyKey)->first();

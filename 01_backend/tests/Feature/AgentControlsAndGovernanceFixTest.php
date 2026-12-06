@@ -44,6 +44,8 @@ class AgentControlsAndGovernanceFixTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // Exercise normal counter operations inside the configured branch day.
+        $this->travelTo(today()->setTime(12, 0));
 
         $this->company = new User();
         $this->company->email = 'fixture-' . bin2hex(random_bytes(8)) . '@example.test';

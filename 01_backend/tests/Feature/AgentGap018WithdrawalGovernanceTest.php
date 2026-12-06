@@ -60,6 +60,8 @@ class AgentGap018WithdrawalGovernanceTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // Exercise normal counter operations inside the configured branch day.
+        $this->travelTo(today()->setTime(12, 0));
 
         $this->admin = User::factory()->create([
             'type' => ADMIN_TYPE,

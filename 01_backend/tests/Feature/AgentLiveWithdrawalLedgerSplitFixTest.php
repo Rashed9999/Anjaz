@@ -42,6 +42,8 @@ class AgentLiveWithdrawalLedgerSplitFixTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // Exercise normal counter operations inside the configured branch day.
+        $this->travelTo(today()->setTime(12, 0));
 
         $this->company = $this->agentUser('967773000001');
         $this->hq = app(AgentStaffService::class)->ensureHeadOfficeAccount($this->company, 'hqpass123');

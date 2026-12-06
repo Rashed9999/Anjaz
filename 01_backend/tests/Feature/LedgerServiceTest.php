@@ -151,6 +151,30 @@ class LedgerServiceTest extends TestCase
             (string) LedgerAccount::where('account_code', 'USER_WALLET_1')->value('current_balance'));
     }
 
+    public function test_unsupported_precision_is_rejected_before_posting_or_replaying(): void
+    {
+        $lines = [
+            ['account' => 'USER_WALLET_1', 'direction' => 'debit', 'amount' => '1.234500'],
+            ['account' => 'USER_WALLET_2', 'direction' => 'credit', 'amount' => '1.2345'],
+        ];
+        $posted = $this->ledger->post('send_money', 'precision', 'تحويل', $lines, 'precise');
+        $this->assertSame('1.2345', (string) $posted->total_amount);
+
+        $lines[0]['amount'] = '1.234501';
+        foreach (['new-request', 'precise'] as $key) {
+            try {
+                $this->ledger->post('send_money', 'precision', 'تحويل', $lines, $key);
+                $this->fail('The ledger accepted an amount it cannot store exactly.');
+            } catch (\RuntimeException $error) {
+                $this->assertSame('Ledger line amount exceeds four decimal places', $error->getMessage());
+            }
+        }
+        $this->assertSame(1, LedgerJournalEntry::count());
+        $this->assertSame(2, LedgerEntryLine::count());
+        $this->assertSame('998.7655', (string) LedgerAccount::where('account_code', 'USER_WALLET_1')->value('current_balance'));
+        $this->assertSame('501.2345', (string) LedgerAccount::where('account_code', 'USER_WALLET_2')->value('current_balance'));
+    }
+
     public function test_same_key_with_a_different_amount_conflicts(): void
     {
         $lines = [
