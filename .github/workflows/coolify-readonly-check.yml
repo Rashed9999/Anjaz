@@ -1,0 +1,74 @@
+name: Coolify read-only authentication check
+on:
+  push:
+    branches: [ops/coolify-readonly-auth-check]
+    paths: ['.github/workflows/coolify-readonly-check.yml']
+  workflow_dispatch:
+permissions: {}
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/ops/coolify-readonly-auth-check'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check read-only API and application status
+        env:
+          COOLIFY_API_TOKEN: ${{ secrets.COOLIFY_API_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$COOLIFY_API_TOKEN" ]]; then
+            echo "::error::COOLIFY_API_TOKEN unavailable"
+            exit 1
+          fi
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          code=$(curl --silent --show-error --max-time 25 --proto '=https' \
+            -H "Authorization: Bearer $COOLIFY_API_TOKEN" -H 'Accept: application/json' \
+            -o "$tmp/apps" -w '%{http_code}' https://coolify.amialpay.com/api/v1/applications)
+          echo "Applications endpoint HTTP $code"
+          [[ "$code" == 200 ]] || exit 1
+          python3 - "$tmp/apps" "$tmp/uuid" <<'PY'
+          import json, re, sys
+          from urllib.parse import urlsplit
+          try:
+              apps = json.load(open(sys.argv[1]))
+              matches = [a for a in apps if any(urlsplit(u.strip()).hostname == 'amialpay.com' for u in (a.get('fqdn') or '').split(','))]
+              if len(matches) != 1:
+                  raise ValueError()
+              a = matches[0]
+              uuid = a.get('uuid', '')
+              if not re.fullmatch(r'[A-Za-z0-9-]{1,80}', uuid):
+                  raise ValueError()
+              open(sys.argv[2], 'w').write(uuid)
+              status = a.get('status', '')
+              print('Application status:', status if re.fullmatch(r'[a-zA-Z0-9: _()-]{1,100}', status) else 'unknown')
+              print('Expected branch:', a.get('git_branch') == 'claude/project-code-review-yjagv')
+          except Exception:
+              sys.exit('Could not identify one expected application from JSON response')
+          PY
+          uuid=$(cat "$tmp/uuid")
+          code=$(curl --silent --show-error --max-time 25 --proto '=https' \
+            -H "Authorization: Bearer $COOLIFY_API_TOKEN" -H 'Accept: application/json' \
+            -o "$tmp/deployments" -w '%{http_code}' "https://coolify.amialpay.com/api/v1/deployments/applications/$uuid")
+          echo "Deployment history HTTP $code"
+          [[ "$code" == 200 ]] || exit 1
+          python3 - "$tmp/deployments" <<'PY'
+          import json, re, sys
+          try:
+              data = json.load(open(sys.argv[1]))
+              records = data if isinstance(data, list) else data.get('deployments', data.get('data', []))
+              if isinstance(records, dict):
+                  records = records.get('data', [])
+              if not isinstance(records, list):
+                  raise ValueError()
+              for item in records[:5]:
+                  sha = item.get('commit', '')
+                  state = item.get('status', '')
+                  print('Deployment:', sha if isinstance(sha, str) and re.fullmatch(r'[a-fA-F0-9]{7,64}', sha) else 'unknown', state if isinstance(state, str) and re.fullmatch(r'[a-zA-Z0-9: _()-]{1,80}', state) else 'unknown')
+              if not records:
+                  print('No deployment records returned')
+          except Exception:
+              sys.exit('Unexpected deployment response format')
+          PY
