@@ -666,38 +666,7 @@ jobs:
         run: docker build -f ${{ matrix.dockerfile }} -t amial-pay:ci-${{ matrix.dockerfile }} .
 
   # ──────────────────────────────────────────────────────────
-  # AMIAL-CD-TRIGGER-001 — **الدفعُ لا ينشر، وهذا آخرُ بابٍ مغلق.**
-  #
-  # **الثمنُ الذي دُفع، بنصّ صاحب المشروع:** «منذ أيّامٍ وأنا لم أستطع
-  # عملَ بناءٍ للتطبيق أو نشرَ المشروع».
-  #
-  # Coolify على `Source: Manual` في كلّ نشراته — فالدفعُ إلى الفرع
-  # المنشور لا يُطلق شيئاً، وكلُّ ما في المستودع يقف حتّى يفتح إنسانٌ
-  # البابَ بيده. **وبابٌ يُفتَح باليد يُنسى**، فتبقى الشيفرةُ الجديدةُ
-  # في git والقديمةُ تخدم العملاء، ولا سطرَ يقول ذلك.
-  #
-  # **ولا يُضبَط Coolify من مستودع** — هو لوحةٌ خارجيّة. لكنّه يقبل
-  # خطّافَ نشرٍ بعنوانٍ واحد. فيُوضَع العنوانُ سرّاً واحداً، ويصير
-  # النشرُ تلقائيّاً إلى الأبد:
-  #
-  #     Coolify ← المشروع ← Webhooks ← انسخ «Deploy Webhook»
-  #     GitHub  ← Settings ← Secrets ← New secret
-  #                 الاسم : COOLIFY_DEPLOY_HOOK
-  #
-  # ══════════════════════════════════════════════════════════
-  # **وثلاثةُ حدودٍ مقصودةٌ تُقرأ ولا تُخمَّن:**
-  #
-  # ① **بعد البوّابة لا معها** (`needs`) — نشرٌ يسبق الفحصَ يشحن ما
-  #    لم يُفحَص، وهو أسوأ من نشرٍ يدويّ.
-  #
-  # ② **فرعُ النشر وحدَه.** Coolify يستورد
-  #    `claude/project-code-review-yjagv`؛ وخطّافٌ يُطلَق من كلّ فرعٍ
-  #    ينشر شيفرةً ليست هي المقصودة.
-  #
-  # ③ **وغيابُ السرّ ليس فشلاً.** الخطوةُ تُخطَّى وتقول لماذا — فوظيفةٌ
-  #    حمراءُ على إعدادٍ لم يُضبَط بعد تُعوّد القارئَ على تجاهل الأحمر.
-  #    (وهي القاعدةُ السابعة: «غيرُ معروف» ليس فشلاً، ويُقال بسببه.)
-  # ──────────────────────────────────────────────────────────
+  # Production deploy is authenticated, serialized, and verified against the tested SHA.
   publish-android:
     name: Publish verified Android download
     if: github.event_name == 'push' && github.ref == 'refs/heads/claude/project-code-review-yjagv'
@@ -735,44 +704,117 @@ jobs:
           gh release edit "$tag" --draft=false --latest
 
   deploy:
-    name: إطلاق نشرة Coolify
+    name: إطلاق نشرة Coolify والتحقق منها
     runs-on: ubuntu-latest
-    # موقع أميال (Laravel/Docker) وتطبيق Flutter منتجان مستقلان. فشل اختبار
-    # واجهة الجوال يبقى أحمر ويمنع بناء APK، لكنه لا يترك موقع الويب متوقفاً
-    # بعدما اجتاز فحصه البنيوي واختبارات الباكند وبناء الصورة المنشورة.
+    timeout-minutes: 50
+    permissions:
+      contents: read
+    concurrency:
+      group: amial-production-deployment
+      cancel-in-progress: false
     needs: [structural, dependency-audit, backend, docker]
-    # **ولا نشرَ من زرّ بناء APK** — انظر `AMIAL-CI-APK-002` أعلاه.
     if: >-
       (github.event_name != 'workflow_dispatch' || inputs.run_mode == 'full_ci')
       && github.ref == 'refs/heads/claude/project-code-review-yjagv'
     steps:
-      - name: نداء خطّاف النشر
+      - name: Authenticated deployment and exact revision verification
         env:
-          HOOK: ${{ secrets.COOLIFY_DEPLOY_HOOK }}
+          COOLIFY_API_TOKEN: ${{ secrets.COOLIFY_API_TOKEN }}
+          COOLIFY_DEPLOY_TOKEN: ${{ secrets.COOLIFY_DEPLOY_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [ -z "$HOOK" ]; then
-            echo "::notice title=النشر التلقائي غير مضبوط::" \
-              "السرُّ COOLIFY_DEPLOY_HOOK غيرُ موجود، فالنشرُ ما زال يدويّاً." \
-              "اضبطه مرّةً واحدةً: Coolify ← Webhooks ← Deploy Webhook،" \
-              "ثمّ GitHub ← Settings ← Secrets ← COOLIFY_DEPLOY_HOOK."
-            exit 0
-          fi
-
-          # `--fail-with-body` لا `--fail` وحدَها: ٤٠٤ على خطّافٍ خاطئ
-          # يجب أن يُظهر نصَّ الردّ، وإلّا صار «فشل» بلا سبب.
-          code=$(curl -sS --fail-with-body -o /tmp/hook.out -w '%{http_code}' \
-                   --max-time 60 -X GET "$HOOK") || {
-            echo "::error title=تعذّر إطلاق النشرة::$(head -c 400 /tmp/hook.out)"
-            exit 1
-          }
-
-          echo "::notice title=أُطلقت النشرة::ردّ Coolify $code على ${GITHUB_SHA::7}"
-          head -c 400 /tmp/hook.out || true
-
-      # **وإطلاقُ النشرة ليس نجاحَها.** Coolify يردّ فورَ القبول، والبناءُ
-      # يجري بعده دقائق. فيُقال ذلك صراحةً لئلّا تُقرأ الخضرةُ «نُشر».
-      - name: ما بعد الإطلاق
-        run: |
-          echo "::notice title=الخطوة التالية::" \
-            "الإطلاقُ ليس اكتمالاً — تابِع Coolify حتّى Running (healthy)،" \
-            "ثمّ شغّل: php artisan amial:readiness --base=https://amialpay.com"
+          python3 - <<'PY'
+          import json, os, re, subprocess, time, urllib.request, urllib.error
+          from urllib.parse import urlsplit
+          BASE = "https://coolify.amialpay.com/api/v1"
+          BRANCH = "claude/project-code-review-yjagv"
+          REPO = "Rashed9999/Anjaz"
+          sha = os.environ["GITHUB_SHA"]
+          read_token = os.environ["COOLIFY_API_TOKEN"]
+          deploy_token = os.environ.get("COOLIFY_DEPLOY_TOKEN") or read_token
+          if not read_token or not deploy_token:
+              raise SystemExit("Coolify credentials missing")
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+          opener = urllib.request.build_opener(NoRedirect())
+          def api(path, token=read_token, body=None):
+              headers = {"Authorization": "Bearer " + token, "Accept": "application/json"}
+              if body is not None:
+                  headers["Content-Type"] = "application/json"
+              request = urllib.request.Request(BASE + path, headers=headers,
+                  data=None if body is None else json.dumps(body).encode(),
+                  method="GET" if body is None else "POST")
+              try:
+                  with opener.open(request, timeout=30) as response:
+                      if not 200 <= response.status < 300:
+                          raise SystemExit("Unexpected HTTP status")
+                      return json.load(response)
+              except urllib.error.HTTPError as exc:
+                  raise SystemExit(f"Coolify API {path.split('/')[1]} rejected: HTTP {exc.code}") from None
+              except (ValueError, OSError):
+                  raise SystemExit("Coolify API returned invalid JSON or transport failure") from None
+          def head():
+              return subprocess.check_output(["gh", "api", f"repos/{REPO}/git/ref/heads/{BRANCH}",
+                  "--jq", ".object.sha"], text=True).strip()
+          if os.environ["GITHUB_REF"] != "refs/heads/" + BRANCH or head() != sha:
+              raise SystemExit("Release revision is not the current deployment branch head")
+          apps = api("/applications")
+          matches = [a for a in apps if any(urlsplit(u.strip()).hostname == "amialpay.com"
+              for u in (a.get("fqdn") or "").split(","))]
+          if len(matches) != 1:
+              raise SystemExit("Expected exactly one production application")
+          app = matches[0]
+          uuid = app.get("uuid", "")
+          if not re.fullmatch(r"[A-Za-z0-9-]{1,80}", uuid):
+              raise SystemExit("Invalid application identifier")
+          app = api("/applications/" + uuid)
+          remote = str(app.get("git_repository", "")).rstrip("/")
+          if remote.endswith(".git"):
+              remote = remote[:-4]
+          if remote.lower() not in {"https://github.com/rashed9999/anjaz", "git@github.com:rashed9999/anjaz", "ssh://git@github.com/rashed9999/anjaz", "rashed9999/anjaz"}:
+              raise SystemExit("Coolify repository does not match the approved repository")
+          if app.get("git_branch") != BRANCH or app.get("git_commit_sha") not in ("HEAD", "", None, sha):
+              raise SystemExit("Coolify branch or pinned revision does not match")
+          def history():
+              data = api("/deployments/applications/" + uuid)
+              rows = data if isinstance(data, list) else data.get("deployments", data.get("data", []))
+              if isinstance(rows, dict):
+                  rows = rows.get("data", [])
+              if not isinstance(rows, list):
+                  raise SystemExit("Unexpected deployment history")
+              return [r for r in rows if str(r.get("pull_request_id", 0)) in ("0", "None", "")]
+          rows = history()
+          if any(r.get("status") in ("queued", "in_progress", "building", "pending") for r in rows):
+              raise SystemExit("Another production deployment is active; refusing duplicate")
+          latest = next((r for r in rows if r.get("status") == "finished"), None)
+          if latest and latest.get("commit") == sha and app.get("status") == "running:healthy":
+              print("Approved revision already deployed and healthy")
+              raise SystemExit(0)
+          if head() != sha:
+              raise SystemExit("Branch advanced before deployment")
+          result = api("/deploy", deploy_token, {"uuid": uuid, "force": False})
+          deployments = result.get("deployments", [])
+          if len(deployments) != 1 or deployments[0].get("resource_uuid") != uuid:
+              raise SystemExit("No unambiguous deployment receipt")
+          deployment = deployments[0].get("deployment_uuid", "")
+          if not re.fullmatch(r"[A-Za-z0-9-]{1,80}", deployment):
+              raise SystemExit("No valid deployment receipt")
+          print("Deployment accepted; waiting for completion", flush=True)
+          deadline = time.monotonic() + 42 * 60
+          while time.monotonic() < deadline:
+              item = api("/deployments/" + deployment)
+              state = item.get("status")
+              if state == "finished":
+                  if item.get("commit") != sha:
+                      raise SystemExit("Deployed commit does not match tested commit")
+                  if head() != sha:
+                      raise SystemExit("Branch advanced during deployment")
+                  if api("/applications/" + uuid).get("status") == "running:healthy":
+                      print("Verified exact tested revision and healthy application:", sha)
+                      raise SystemExit(0)
+              elif state not in ("queued", "in_progress", "building", "pending"):
+                  raise SystemExit("Deployment failed or returned an unknown state")
+              time.sleep(20)
+          raise SystemExit("Deployment verification timed out")
+          PY
