@@ -72,3 +72,52 @@ jobs:
           except Exception:
               sys.exit('Unexpected deployment response format')
           PY
+
+      - name: Diagnose runtime without exposing logs or customer data
+        if: always()
+        env:
+          COOLIFY_API_TOKEN: ${{ secrets.COOLIFY_API_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import urllib.request, urllib.error, json, os, re
+          from urllib.parse import urlsplit
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs): return None
+          opener = urllib.request.build_opener(NoRedirect())
+          base = 'https://coolify.amialpay.com/api/v1'
+          def get(path):
+              try:
+                  req = urllib.request.Request(base + path, headers={'Authorization':'Bearer '+os.environ['COOLIFY_API_TOKEN'],'Accept':'application/json'})
+                  with opener.open(req, timeout=20) as r:
+                      return r.status, json.load(r)
+              except urllib.error.HTTPError as e: return e.code, None
+              except Exception: return 0, None
+          for path in ['/', '/health/readiness', '/railway-health', '/admin/auth/login']:
+              try:
+                  with opener.open('https://amialpay.com'+path, timeout=15) as r: code=r.status
+              except urllib.error.HTTPError as e: code=e.code
+              except Exception: code=0
+              print('Public HTTP', path, code)
+          code, apps = get('/applications')
+          if code != 200 or not isinstance(apps,list): raise SystemExit('Application lookup unavailable')
+          matches=[a for a in apps if any(urlsplit(u.strip()).hostname=='amialpay.com' for u in (a.get('fqdn') or '').split(','))]
+          if len(matches)!=1: raise SystemExit('Ambiguous app')
+          uuid=matches[0].get('uuid','')
+          if not re.fullmatch('[A-Za-z0-9-]{1,80}',uuid): raise SystemExit('Invalid identifier')
+          code, a=get('/applications/'+uuid)
+          print('Application detail HTTP',code)
+          if code==200 and isinstance(a,dict):
+              for key in ['status','build_pack','ports_exposes','health_check_enabled','health_check_port','health_check_interval','health_check_timeout','health_check_retries','health_check_start_period']:
+                  val=a.get(key)
+                  if isinstance(val,(bool,int)) or isinstance(val,str) and re.fullmatch('[a-zA-Z0-9: ,_-]{1,60}',val): print(key, val)
+              print('Health check path is readiness:', a.get('health_check_path')=='/health/readiness')
+          code, data=get('/applications/'+uuid+'/logs?lines=200')
+          print('Runtime logs HTTP',code)
+          if code==200:
+              s=json.dumps(data,ensure_ascii=False).lower()
+              patterns={'migration_failed':r'migration.*failed|تعذّر تطبيق مهاجرات|الهجرة فشلت','sqlstate':r'sqlstate\[([a-z0-9]{5})\]','db_connection_refused':r'connection refused|connection timed out','db_access_denied':r'access denied for user','duplicate_column':r'duplicate column','duplicate_key':r'duplicate entry|duplicate key','missing_table':r'base table or view not found|table .* doesn.t exist','nginx_bind':r'bind\(\).*failed|address already in use','nginx_config':r'nginx: \[emerg\]','php_fatal':r'php fatal error','supervisor_started':r'supervisord started|يبدأ supervisor','out_of_memory':r'out of memory|allowed memory size','backfill_started':r'إدخال المحافظ القائمة|amial:ledger-backfill','migration_gate_passed':r'بنية قاعدة البيانات جاهزة','permission_denied':r'permission denied'}
+              for name, pattern in patterns.items():
+                  hits=re.findall(pattern,s)
+                  if hits: print('Diagnostic signature:',name,'count',len(hits), 'codes '+','.join(sorted(set(hits))) if name=='sqlstate' else '')
+              print('Raw logs intentionally not exported')
+          PY
