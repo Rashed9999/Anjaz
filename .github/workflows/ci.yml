@@ -66,6 +66,48 @@ jobs:
           python3 -B -m unittest discover -s 01_backend/scripts/tests -p 'test_*.py'
           bash -n 01_backend/scripts/verify.sh
           bash -n 01_backend/scripts/smoke.sh
+      - name: Exercise deployment protocol with mocked HTTP and revision failures
+        run: |
+          python3 - <<'PY'
+          import io, json, os, re, unittest, urllib.error, urllib.request
+          from pathlib import Path
+          from unittest.mock import patch
+          source = Path('.github/workflows/ci.yml').read_text()
+          job = source.split('  deploy:\n', 1)[1]
+          script = re.search(r"python3 - <<'PY'\n(.*?)\n          PY", job, re.S).group(1)
+          script = '\n'.join(line[10:] for line in script.splitlines())
+          sha = 'a' * 40
+          app = {'uuid':'app-test','fqdn':'https://amialpay.com','git_repository':'https://github.com/Rashed9999/Anjaz','git_branch':'claude/project-code-review-yjagv','status':'running:starting'}
+          class Response(io.StringIO):
+              status = 200
+          class Tests(unittest.TestCase):
+              def execute(self, fault):
+                  def open_mock(req, timeout=30):
+                      path = req.full_url.split('/api/v1',1)[1]
+                      if path == '/applications': data = [app]
+                      elif path == '/applications/app-test': data = dict(app, status='running:healthy')
+                      elif path == '/deployments/applications/app-test': data = []
+                      elif path == '/deploy':
+                          self.assertEqual(req.get_method(), 'POST')
+                          self.assertEqual(req.get_header('Authorization'), 'Bearer fake-deploy')
+                          if fault in (302,403): raise urllib.error.HTTPError(req.full_url,fault,'mock',{},None)
+                          if fault == 'json': return Response('not json')
+                          data = {'deployments':[{'resource_uuid':'app-test','deployment_uuid':'deployment-test'}]}
+                      elif path == '/deployments/deployment-test': data = {'status':'finished','commit':'b'*40 if fault=='sha' else sha}
+                      else: raise AssertionError(path)
+                      return Response(json.dumps(data))
+                  env = {'GITHUB_SHA':sha,'GITHUB_REF':'refs/heads/claude/project-code-review-yjagv','COOLIFY_API_TOKEN':'fake-read','COOLIFY_DEPLOY_TOKEN':'fake-deploy'}
+                  with patch.dict(os.environ,env), patch('urllib.request.build_opener') as opener, patch('subprocess.check_output',return_value=sha), patch('time.sleep'):
+                      opener.return_value.open.side_effect = open_mock
+                      with self.assertRaises(SystemExit) as result: exec(compile(script,'deploy','exec'),{})
+                  return result.exception.code
+              def test_rejections(self):
+                  for fault, expected in [(302,'HTTP 302'),(403,'HTTP 403'),('json','invalid JSON'),('sha','does not match tested commit')]:
+                      with self.subTest(fault=fault): self.assertIn(expected,self.execute(fault))
+              def test_success(self): self.assertEqual(self.execute(None),0)
+          unittest.main()
+          PY
+
       # عدّ الأقواس النصّي لا يفهم heredoc أو regex أو المصفوفات المركبة
       # في PHP، فيعطي إنذارات كاذبة. php -l هو محلّل اللغة الحقيقي.
       - name: تثبيت PHP للفحص النحوي
