@@ -14,6 +14,8 @@ class P2IdentityCommunicationReportTest extends TestCase
     /** @test */
     public function authentication_security_report_is_aggregate_only_and_never_exposes_identity_or_network_pii(): void
     {
+        // Keep relative fixtures within the requested calendar day, even at midnight.
+        $this->travelTo(now()->startOfDay()->addHours(12));
         $now = now();
 
         DB::table('unified_login_attempts')->insert([

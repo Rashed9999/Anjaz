@@ -24,6 +24,8 @@ class ReportingObservabilityGuardTest extends TestCase
     /** @test */
     public function health_history_counts_real_samples_and_never_claims_contractual_sla(): void
     {
+        // Keep relative fixtures within the requested calendar day, even at midnight.
+        $this->travelTo(now()->startOfDay()->addHours(12));
         $now = now();
         DB::table('system_health_checks')->insert([
             [
@@ -73,6 +75,8 @@ class ReportingObservabilityGuardTest extends TestCase
     /** @test */
     public function queue_report_exposes_counts_and_wait_not_payload_or_fake_completion_history(): void
     {
+        // Keep relative fixtures within the requested calendar day, even at midnight.
+        $this->travelTo(now()->startOfDay()->addHours(12));
         $now = now();
         DB::table('jobs')->insert([
             [
