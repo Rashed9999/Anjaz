@@ -122,11 +122,11 @@ jobs:
               # Export only fixed-format identifiers, not SQL statements or exception messages.
               flat = json.dumps(data, ensure_ascii=False)
               flat = flat.replace('\\n', '\n').replace('\\r', '\r')
-              for code in sorted(set(re.findall(r'SQLSTATE\\[([A-Z0-9]{5})\\]\\s*:\\s*(?:General error|Syntax error or access violation|Integrity constraint violation|Connection refused)?\\s*:?\\s*([0-9]{3,5})', flat, re.I))):
+              for code in sorted(set(re.findall(r'SQLSTATE\[([A-Z0-9]{5})\]\s*:\s*(?:General error|Syntax error or access violation|Integrity constraint violation|Connection refused)?\s*:?\s*([0-9]{3,5})', flat, re.I))):
                   print('Database error identifiers:', *code)
-              for name in sorted(set(re.findall(r'\\b20[0-9]{2}_[0-9]{2}_[0-9]{2}_[0-9]{6}_[a-zA-Z0-9_]{1,120}\\b',flat))):
+              for name in sorted(set(re.findall(r'\b20[0-9]{2}_[0-9]{2}_[0-9]{2}_[0-9]{6}_[a-zA-Z0-9_]{1,120}\b',flat))):
                   print('Migration identifier:',name)
-              for label, expr in {'index_too_long':r'specified key was too long|index column size too large','foreign_key':r'foreign key constraint|cannot add foreign key','table_exists':r'table .* already exists','column_exists':r'duplicate column name','index_exists':r'duplicate key name','lock_timeout':r'lock wait timeout','deadlock':r'deadlock found','collation':r'illegal mix of collations|unknown collation','trigger_permission':r'super privilege|log_bin_trust_function_creators','unsupported_feature':r'not supported|check constraint','disk_full':r'no space left|table .* is full','mysql_2002':r'general error:\\s*2002','mysql_1005':r'general error:\\s*1005','mysql_1215':r'general error:\\s*1215','mysql_1442':r'general error:\\s*1442','mysql_1419':r'general error:\\s*1419','mysql_1824':r'general error:\\s*1824','mysql_3780':r'general error:\\s*3780'}.items():
+              for label, expr in {'index_too_long':r'specified key was too long|index column size too large','foreign_key':r'foreign key constraint|cannot add foreign key','table_exists':r'table .* already exists','column_exists':r'duplicate column name','index_exists':r'duplicate key name','lock_timeout':r'lock wait timeout','deadlock':r'deadlock found','collation':r'illegal mix of collations|unknown collation','trigger_permission':r'super privilege|log_bin_trust_function_creators','unsupported_feature':r'not supported|check constraint','disk_full':r'no space left|table .* is full','mysql_2002':r'general error:\s*2002','mysql_1005':r'general error:\s*1005','mysql_1215':r'general error:\s*1215','mysql_1442':r'general error:\s*1442','mysql_1419':r'general error:\s*1419','mysql_1824':r'general error:\s*1824','mysql_3780':r'general error:\s*3780'}.items():
                   if re.search(expr,flat,re.I): print('Cause signature:',label)
               print('Raw logs intentionally not exported')
           PY
