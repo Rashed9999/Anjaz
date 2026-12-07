@@ -313,6 +313,26 @@ jobs:
           }
           tail -n 20 phpunit_report.txt
 
+
+      # A bounded, synthetic concurrency probe. This runs only against the
+      # disposable MySQL service above; it never targets production.
+      - name: ضغط مالي متزامن على التحويلات والإيداع والسحب (8 عمّال)
+        working-directory: 01_backend
+        env:
+          APP_ENV: testing
+          DB_CONNECTION: mysql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_DATABASE: amial_pay_testing
+          DB_USERNAME: root
+          DB_PASSWORD: root
+        run: |
+          set -euo pipefail
+          test "$APP_ENV" = "testing"
+          test "$DB_HOST" = "127.0.0.1"
+          test "$DB_DATABASE" = "amial_pay_testing"
+          timeout 300 php scripts/load-test.php --workers=8 --ops=1
+
   # ──────────────────────────────────────────────────────────
   # 3) تحليل واختبار تطبيق Flutter
   # ──────────────────────────────────────────────────────────
