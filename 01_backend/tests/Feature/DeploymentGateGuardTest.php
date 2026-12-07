@@ -178,6 +178,7 @@ class DeploymentGateGuardTest extends TestCase
         foreach ([
             'claude/project-development-continuation-7oxhip',
             'claude/project-code-review-yjagv',
+            'main',
         ] as $branch) {
             $hit = false;
             foreach ($patterns as $p) {

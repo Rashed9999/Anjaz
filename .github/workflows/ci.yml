@@ -46,7 +46,7 @@ on:
 
 # push وpull_request كانا يشغّلان الفحوص مرتين لنفس الالتزام لأنّ `github.ref` يختلف بينهما؛ المجموعة بالفرع تجعل الأحدث يلغي الأقدم.
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.ref == 'refs/heads/claude/project-code-review-yjagv' && github.run_id || github.ref }}
+  group: ci-${{ github.event_name }}-${{ (github.ref == 'refs/heads/claude/project-code-review-yjagv' || github.ref == 'refs/heads/main') && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -400,8 +400,8 @@ jobs:
     needs: flutter
     if: >-
       (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'apk_only') ||
-      (github.event_name == 'pull_request' && github.base_ref == 'claude/project-code-review-yjagv') ||
-      (github.event_name == 'push' && (github.ref == 'refs/heads/claude/project-code-review-yjagv' || contains(github.event.head_commit.message, '[build-apk]')))
+      (github.event_name == 'pull_request' && (github.base_ref == 'claude/project-code-review-yjagv' || github.base_ref == 'main')) ||
+      (github.event_name == 'push' && (github.ref == 'refs/heads/claude/project-code-review-yjagv' || github.ref == 'refs/heads/main' || contains(github.event.head_commit.message, '[build-apk]')))
     env:
       APK_BUILD_REQUEST: ${{ github.event_name == 'workflow_dispatch' && inputs.build_type || 'installable' }}
     defaults:
@@ -709,6 +709,8 @@ jobs:
 
   # ──────────────────────────────────────────────────────────
   # Production deploy is authenticated, serialized, and verified against the tested SHA.
+  # Production publication remains on the currently verified Coolify branch
+  # until the repository default branch and Coolify source are cut over together.
   publish-android:
     name: Publish verified Android download
     if: github.event_name == 'push' && github.ref == 'refs/heads/claude/project-code-review-yjagv'

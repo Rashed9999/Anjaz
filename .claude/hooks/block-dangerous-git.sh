@@ -24,6 +24,7 @@
 set -uo pipefail
 
 ALLOWED_BRANCHES=(
+  "main"
   "claude/project-development-continuation-7oxhip"
   "claude/project-code-review-yjagv"
 )
@@ -53,6 +54,12 @@ if grep -qE '(^|[;&|]|\s)git\s+push' <<<"$CMD"; then
   # و`--force-with-lease` مأذونةٌ صراحةً (إعادةُ تأسيس فرعٍ دُمج طلبُه).
   if grep -qP '(--force(?!-with-lease)|\s-f(\s|$))' <<<"$CMD"; then
     block "git push --force"
+  fi
+
+  # A lease does not make rewriting a production ref acceptable.
+  if grep -qF -- '--force-with-lease' <<<"$CMD" &&
+     grep -qE 'origin[[:space:]]+(main|claude/project-code-review-yjagv)([[:space:]]|$)' <<<"$CMD"; then
+    block "force-with-lease to a production branch"
   fi
 
   # لا بدّ من تسمية فرعٍ مأذونٍ في الأمر. ودفعٌ بلا وجهةٍ صريحة

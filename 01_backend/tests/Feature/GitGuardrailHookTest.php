@@ -90,11 +90,13 @@ class GitGuardrailHookTest extends TestCase
     public function destructive_and_unauthorised_commands_are_blocked(): void
     {
         $blocked = [
-            'git push origin main',
+            'git push origin unapproved/branch',
             'git push origin master',
             'git push',                       // بلا وجهةٍ صريحة ⇐ الفرعُ الحاليّ مجهول
             'git push -u origin develop',
             'git push --force origin claude/project-development-continuation-7oxhip',
+            'git push --force-with-lease -u origin main',
+            'git push --force-with-lease -u origin claude/project-code-review-yjagv',
             'git reset --hard origin/main',
             'cd /home/user/Anjaz && git reset --hard',
             'git clean -fd',
@@ -118,15 +120,17 @@ class GitGuardrailHookTest extends TestCase
      * حاجزٌ يحجب كلَّ شيء يجتاز فحصَ «هل يحجب الخطر؟» ثمّ يشلّ كلَّ التزامٍ
      * سليم. والمشروعُ مأمورٌ بالدفع إلى فرعين — فمنعُهما عطلٌ لا حماية.
      */
-    public function the_two_authorised_branches_and_ordinary_git_pass(): void
+    public function the_three_authorised_branches_and_ordinary_git_pass(): void
     {
         $allowed = [
+            'git push -u origin main',
             'git push -u origin claude/project-development-continuation-7oxhip',
             'git push -u origin claude/project-code-review-yjagv',
             // مأذونةٌ صراحةً: إعادةُ تأسيس فرعٍ دُمج طلبُه.
             'git push --force-with-lease -u origin claude/project-development-continuation-7oxhip',
             'git status --short',
             'git commit -m "رسالة"',
+            'git checkout -b main',
             'git checkout -b claude/project-development-continuation-7oxhip',
             'git restore --staged app/Models/User.php',
             'bash scripts/verify.sh',
