@@ -447,8 +447,8 @@ jobs:
       # أن النسخة المؤقتة صالحة كتوقيع إنتاج دائم.
       - name: تحديد نوع APK الفعلي قبل البناء
         env:
-          KEYSTORE_B64: ${{ github.event_name != 'pull_request' && secrets.AMIAL_ANDROID_KEYSTORE_B64 }}
-          KEYSTORE_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.AMIAL_ANDROID_KEYSTORE_PASSWORD }}
+          KEYSTORE_B64: ${{ github.event_name != 'pull_request' && secrets.AMIAL_ANDROID_KEYSTORE_B64 || '' }}
+          KEYSTORE_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.AMIAL_ANDROID_KEYSTORE_PASSWORD || '' }}
         run: |
           set -euo pipefail
 
@@ -512,8 +512,8 @@ jobs:
       - name: تجهيز توقيع Release
         if: env.APK_BUILD_TYPE == 'release'
         env:
-          KEYSTORE_B64: ${{ github.event_name != 'pull_request' && secrets.AMIAL_ANDROID_KEYSTORE_B64 }}
-          KEYSTORE_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.AMIAL_ANDROID_KEYSTORE_PASSWORD }}
+          KEYSTORE_B64: ${{ github.event_name != 'pull_request' && secrets.AMIAL_ANDROID_KEYSTORE_B64 || '' }}
+          KEYSTORE_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.AMIAL_ANDROID_KEYSTORE_PASSWORD || '' }}
         run: |
           set -euo pipefail
 

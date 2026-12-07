@@ -81,6 +81,26 @@ class FreeApkBuildStaysGuardTest extends TestCase
         $this->assertStringContainsString('workflow_dispatch', $apk['if']);
     }
 
+    /** @test */
+    public function pull_requests_receive_empty_signing_values_and_never_decode_a_false_string(): void
+    {
+        $apk = $this->workflow()['jobs']['apk'];
+        $signingSteps = array_values(array_filter(
+            $apk['steps'] ?? [],
+            static fn (array $step): bool => isset($step['env']['KEYSTORE_B64'], $step['env']['KEYSTORE_PASSWORD'])
+        ));
+
+        $this->assertCount(2, $signingSteps,
+            'يجب ضبط أسرار التوقيع في خطوة تحديد النوع وخطوة تجهيز التوقيع معاً.');
+
+        foreach ($signingSteps as $step) {
+            $this->assertStringContainsString("|| ''", (string) $step['env']['KEYSTORE_B64'],
+                'في Pull Request يجب أن تكون قيمة keystore فارغة، لا النص false.');
+            $this->assertStringContainsString("|| ''", (string) $step['env']['KEYSTORE_PASSWORD'],
+                'في Pull Request يجب أن تكون كلمة مرور التوقيع فارغة، لا النص false.');
+        }
+    }
+
     /**
      * **③ ولا تجرّ نشرةً ولا صورة.**
      *
