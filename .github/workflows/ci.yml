@@ -4,17 +4,13 @@ name: أميال باي — CI
 # → التحقّق من بناء صورة Docker. أي فشل يوقف الدمج.
 
 # ══════════════════════════════════════════════════════════════════════
-# AMIAL-PROD-READINESS-001 — **المرشِّحُ يغطّي كلَّ فرع، لأنّ كلَّ فرعٍ يُنشَر.**
+# AMIAL-PROD-READINESS-001 — **بوابة النشر تتبع الفرع الرئيسي المحمي.**
 #
-# كان `[main, develop]` — **ولا وجودَ لأيٍّ منهما على origin**. الفرعان
-# الوحيدان `claude/project-development-continuation-7oxhip` و
-# `claude/project-code-review-yjagv`، وأحدُهما هو ما ينشره Coolify.
+# الفرع الافتراضي في GitHub هو `main`، وهو محمي وتعمل عليه بوابة CI
+# عند كل دفعة. نشر الإنتاج وإصدار APK العام مقصوران على `main`.
 #
-# فلم تُطلَق هذه البوّابةُ مرّةً واحدةً على شيفرةٍ دُفعت، **وخضرةُ المستودع
-# كانت خضرةَ صمتٍ لا خضرةَ نجاح**.
-#
-# و`'**'` لا اسمٌ بعينه: أسماءُ فروع هذا المشروع تتولّد آليّاً وتتغيّر،
-# فمرشِّحٌ بأسماءَ محفوظةٍ يعود إلى العطل نفسِه مع أوّل فرعٍ جديد.
+# وظيفة النشر تتحقق وقت التشغيل من مستودع Coolify وفرعه وبصمة الالتزام
+# المختبَر وحالة التطبيق؛ أي اختلاف يوقف النشر بدلاً من نشر إصدار غير مطابق.
 # الحارس: `tests/Feature/DeploymentGateGuardTest.php`.
 # ══════════════════════════════════════════════════════════════════════
 on:
@@ -46,7 +42,7 @@ on:
 
 # push وpull_request كانا يشغّلان الفحوص مرتين لنفس الالتزام لأنّ `github.ref` يختلف بينهما؛ المجموعة بالفرع تجعل الأحدث يلغي الأقدم.
 concurrency:
-  group: ci-${{ github.event_name }}-${{ (github.ref == 'refs/heads/claude/project-code-review-yjagv' || github.ref == 'refs/heads/main') && github.run_id || github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -77,7 +73,7 @@ jobs:
           script = re.search(r"python3 - <<'PY'\n(.*?)\n          PY", job, re.S).group(1)
           script = '\n'.join(line[10:] for line in script.splitlines())
           sha = 'a' * 40
-          app = {'uuid':'app-test','fqdn':'https://amialpay.com','git_repository':'https://github.com/Rashed9999/Anjaz','git_branch':'claude/project-code-review-yjagv','status':'running:starting'}
+          app = {'uuid':'app-test','fqdn':'https://amialpay.com','git_repository':'https://github.com/Rashed9999/Anjaz','git_branch':'main','status':'running:starting'}
           class Response(io.StringIO):
               status = 200
           class Tests(unittest.TestCase):
@@ -96,7 +92,7 @@ jobs:
                       elif path == '/deployments/deployment-test': data = {'status':'finished','commit':'b'*40 if fault=='sha' else sha}
                       else: raise AssertionError(path)
                       return Response(json.dumps(data))
-                  env = {'GITHUB_SHA':sha,'GITHUB_REF':'refs/heads/claude/project-code-review-yjagv','COOLIFY_API_TOKEN':'fake-read','COOLIFY_DEPLOY_TOKEN':'fake-deploy'}
+                  env = {'GITHUB_SHA':sha,'GITHUB_REF':'refs/heads/main','COOLIFY_API_TOKEN':'fake-read','COOLIFY_DEPLOY_TOKEN':'fake-deploy'}
                   with patch.dict(os.environ,env), patch('urllib.request.build_opener') as opener, patch('subprocess.check_output',return_value=sha), patch('time.sleep'):
                       opener.return_value.open.side_effect = open_mock
                       with self.assertRaises(SystemExit) as result: exec(compile(script,'deploy','exec'),{})
@@ -420,8 +416,8 @@ jobs:
     needs: flutter
     if: >-
       (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'apk_only') ||
-      (github.event_name == 'pull_request' && (github.base_ref == 'claude/project-code-review-yjagv' || github.base_ref == 'main')) ||
-      (github.event_name == 'push' && (github.ref == 'refs/heads/claude/project-code-review-yjagv' || github.ref == 'refs/heads/main' || contains(github.event.head_commit.message, '[build-apk]')))
+      (github.event_name == 'pull_request' && (github.base_ref == 'main' || github.base_ref == 'main')) ||
+      (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/main' || contains(github.event.head_commit.message, '[build-apk]')))
     env:
       APK_BUILD_REQUEST: ${{ github.event_name == 'workflow_dispatch' && inputs.build_type || 'installable' }}
     defaults:
@@ -733,7 +729,7 @@ jobs:
   # until the repository default branch and Coolify source are cut over together.
   publish-android:
     name: Publish verified Android download
-    if: github.event_name == 'push' && github.ref == 'refs/heads/claude/project-code-review-yjagv'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [apk, backend, flutter, docker, dependency-audit]
     runs-on: ubuntu-latest
     permissions:
@@ -779,7 +775,7 @@ jobs:
     needs: [structural, dependency-audit, backend, docker]
     if: >-
       (github.event_name != 'workflow_dispatch' || inputs.run_mode == 'full_ci')
-      && github.ref == 'refs/heads/claude/project-code-review-yjagv'
+      && github.ref == 'refs/heads/main'
     steps:
       - name: Authenticated deployment and exact revision verification
         env:
@@ -791,7 +787,7 @@ jobs:
           import json, os, re, subprocess, time, urllib.request, urllib.error
           from urllib.parse import urlsplit
           BASE = "https://coolify.amialpay.com/api/v1"
-          BRANCH = "claude/project-code-review-yjagv"
+          BRANCH = "main"
           REPO = "Rashed9999/Anjaz"
           sha = os.environ["GITHUB_SHA"]
           read_token = os.environ["COOLIFY_API_TOKEN"]
