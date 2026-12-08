@@ -256,6 +256,36 @@
         RENDER[tab](j.meta, body);
     }
 
+    document.addEventListener('click', async e => {
+        const button = e.target.closest('.js-cc-tx-more');
+        if (!button) return;
+
+        const customerId = current;
+        const sequence = customerSequence;
+        const cursor = button.dataset.cursor;
+        const previous = loaded.transactions || {};
+        button.disabled = true;
+        button.textContent = 'جارٍ التحميل…';
+
+        try {
+            const j = await get('/' + customerId + '/tab/transactions?cursor='
+                + encodeURIComponent(cursor) + '&limit=100');
+            if (sequence !== customerSequence || customerId !== current) return;
+            if (!j.success) throw new Error(j.message || 'تعذّر تحميل العمليات');
+
+            const combined = Object.assign({}, j.meta, {
+                items: (previous.items || []).concat(j.meta.items || []),
+            });
+            loaded.transactions = combined;
+            RENDER.transactions(combined, document.getElementById('cc-tab-body'));
+        } catch (error) {
+            if (sequence === customerSequence && customerId === current) {
+                button.disabled = false;
+                button.textContent = 'تعذّر التحميل — أعد المحاولة';
+            }
+        }
+    });
+
     // ---------- المصيّرات ----------
     const card = (t, v, s, cls) => `
         <div class="col-lg-3 col-md-4 col-6"><div class="card p-3 h-100 ${cls || ''}">
@@ -1094,13 +1124,30 @@
         },
 
         audit(m, body) {
-            body.innerHTML = table(['المصدر', 'الحدث', 'التفصيل', 'المنفِّذ', 'التاريخ'],
-                m.items.map(a => `<tr>
-                    <td><span class="badge bg-${a.severity === 'critical' ? 'danger' : (a.severity === 'warning' ? 'warning text-dark' : 'secondary')}">${esc(a.source)}</span></td>
-                    <td class="small font-monospace">${esc(a.action)}</td>
-                    <td class="small">${esc(a.note)}</td>
-                    <td class="small">${esc(a.actor)}</td>
-                    <td class="small">${dt(a.at)}</td></tr>`).join(''), 'لا سجلّ', 'cc-audit');
+            const eventRows = (m.event_items || m.items || []).map(a => {
+                const badge = a.severity === 'critical' ? 'danger'
+                    : (a.severity === 'warning' ? 'warning text-dark' : 'secondary');
+                return '<tr><td><span class="badge bg-' + badge + '">' + esc(a.source) + '</span></td>'
+                    + '<td class="small">' + esc(a.action_label || a.action)
+                    + '<div class="text-muted font-monospace">' + esc(a.action) + '</div></td>'
+                    + '<td class="small">' + esc(a.note) + '</td>'
+                    + '<td class="small">' + esc(a.actor) + '</td>'
+                    + '<td class="small">' + dt(a.at) + '</td></tr>';
+            }).join('');
+            const accessRows = (m.access_items || []).map(a =>
+                '<tr><td>' + esc(a.action_label || 'اطلاع') + '</td>'
+                + '<td class="small">' + esc(a.actor) + '</td>'
+                + '<td class="small">' + dt(a.at) + '</td>'
+                + '<td class="small">' + esc(a.note || '—') + '</td></tr>'
+            ).join('');
+
+            body.innerHTML = '<div class="card p-3 mb-3"><h6>قرارات وأحداث تخص العميل</h6>'
+                + table(['المصدر', 'الحدث', 'التفصيل', 'المنفّذ', 'التاريخ'],
+                    eventRows, 'لا قرارات أو أحداث مسجلة', 'cc-audit-events')
+                + '</div><div class="card p-3"><h6>سجل الاطلاع على بيانات العميل</h6>'
+                + table(['نوع الاطلاع', 'الموظف', 'التاريخ', 'السبب'],
+                    accessRows, 'لا سجلات اطلاع', 'cc-audit-access')
+                + '</div>';
         },
     };
 
