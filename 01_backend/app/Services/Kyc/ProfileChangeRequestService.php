@@ -197,8 +197,13 @@ class ProfileChangeRequestService
     /**
      * مراجعٌ يعتمد أو يرفض — **وليس من فتح، ولا صاحبُ الحساب**.
      */
-    public function decide(int $requestId, User $reviewer, bool $approve,
-        ?string $reason = null): void
+    public function decide(
+        int $requestId,
+        User $reviewer,
+        bool $approve,
+        ?string $reason = null,
+        bool $trustedMuwathaqDecision = false,
+    ): void
     {
         $row = $this->find($requestId);
 
@@ -206,8 +211,10 @@ class ProfileChangeRequestService
             throw new DomainException('الطلبُ ليس بانتظار المراجعة');
         }
 
-        $subject = User::findOrFail((int) $row->user_id);
-        app(KycPrivacyService::class)->assertReviewerAccess($subject, $reviewer, true);
+        if (!$trustedMuwathaqDecision) {
+            $subject = User::findOrFail((int) $row->user_id);
+            app(KycPrivacyService::class)->assertReviewerAccess($subject, $reviewer, true);
+        }
 
         if ((int) $row->user_id === (int) $reviewer->id) {
             throw new DomainException('FOUR_EYES_VIOLATION');
