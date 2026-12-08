@@ -49,6 +49,78 @@ class CustomerCenterService
     }
 
     /**
+     * ملخص قاعدة العملاء لمالك المنصة.
+     *
+     * لا يعيد أسماءً أو هواتف أو معرّفات شخصية؛ مؤشرات مجمّعة فقط.
+     * نتحقق من الأعمدة الاختيارية قبل استعمالها حتى لا تسقط الصفحة في
+     * بيئات الترحيل المرحلية أو قواعد البيانات القديمة.
+     */
+    public function ownerDashboard(): array
+    {
+        $customers = User::query()->where('type', CUSTOMER_TYPE);
+        $aggregate = (clone $customers)->selectRaw('COUNT(*) as total_customers');
+
+        if (Schema::hasColumn('users', 'is_temp_blocked')) {
+            $aggregate->selectRaw('SUM(CASE WHEN is_temp_blocked = 1 THEN 1 ELSE 0 END) as frozen_customers');
+        }
+
+        if (Schema::hasColumn('users', 'is_kyc_verified')) {
+            $aggregate->selectRaw('SUM(CASE WHEN is_kyc_verified = 1 THEN 1 ELSE 0 END) as kyc_verified_customers');
+        }
+
+        $counts = $aggregate->first();
+        $newSince = now()->subDays(30);
+        $newCustomers = (clone $customers)->where('created_at', '>=', $newSince)->count();
+
+        $trendStart = now()->startOfDay()->subDays(6);
+        $trendRows = (clone $customers)
+            ->where('created_at', '>=', $trendStart)
+            ->selectRaw('DATE(created_at) as registration_day, COUNT(*) as total')
+            ->groupBy(DB::raw('DATE(created_at)'))
+            ->get()
+            ->keyBy('registration_day');
+
+        $trend = collect(range(6, 0))->map(function (int $daysAgo) use ($trendRows): array {
+            $date = now()->startOfDay()->subDays($daysAgo);
+            $key = $date->toDateString();
+
+            return [
+                'date' => $key,
+                'label' => $date->format('d/m'),
+                'registrations' => (int) ($trendRows->get($key)->total ?? 0),
+            ];
+        })->values()->all();
+
+        $zones = [];
+        if (Schema::hasColumn('users', 'zone_code')) {
+            $zones = (clone $customers)
+                ->select('zone_code')
+                ->selectRaw('COUNT(*) as total')
+                ->groupBy('zone_code')
+                ->orderByDesc('total')
+                ->limit(8)
+                ->get()
+                ->map(fn ($row): array => [
+                    'zone_code' => trim((string) $row->zone_code) !== ''
+                        ? (string) $row->zone_code : 'غير محدد',
+                    'total' => (int) $row->total,
+                ])->all();
+        }
+
+        return [
+            'total_customers' => (int) ($counts->total_customers ?? 0),
+            'frozen_customers' => isset($counts->frozen_customers)
+                ? (int) $counts->frozen_customers : null,
+            'kyc_verified_customers' => isset($counts->kyc_verified_customers)
+                ? (int) $counts->kyc_verified_customers : null,
+            'new_customers_30_days' => (int) $newCustomers,
+            'registration_trend' => $trend,
+            'zones' => $zones,
+            'as_of' => now()->toIso8601String(),
+        ];
+    }
+
+    /**
      * كلّ فتحٍ لتبويبٍ يُسجَّل — والوثيقة تشترط ذلك صراحةً:
      * «يسجل النظام تلقائياً: جميع عمليات البحث، فتح صفحة العميل، تنفيذ أي
      * إجراء».
