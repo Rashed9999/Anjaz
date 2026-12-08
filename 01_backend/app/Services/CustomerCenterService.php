@@ -119,6 +119,46 @@ class CustomerCenterService
             ? $this->ledgerReports->walletTruth((int) $customer->id)
             : ['state' => 'restricted', 'reason' => 'يتطلب عرض البيانات المالية صلاحية المحافظ'];
         $status = $this->status->resolve($customer);
+        $internalStatus = (string) ($status['status'] ?? 'ACTIVE');
+        $visibleReasons = [];
+        $hiddenReason = false;
+
+        foreach (($status['reasons'] ?? []) as $reason) {
+            $reason = (string) $reason;
+            $riskReason = str_contains($reason, 'عقوبات')
+                || str_contains($reason, 'القائمة السوداء')
+                || str_contains($reason, 'مكافحة غسل الأموال');
+            $kycReason = str_contains($reason, 'هوي')
+                || str_contains($reason, 'مستند');
+
+            if ((!$canViewRisk && $riskReason) || (!$canViewKyc && $kycReason)) {
+                $hiddenReason = true;
+                continue;
+            }
+
+            $visibleReasons[] = $reason;
+        }
+
+        // لا نرسل رموز BLACKLISTED/UNDER_REVIEW أو KYC_PENDING/REJECTED
+        // إلى موظف لا يملك صلاحية المجال؛ لكن نُبقي حالة دورة الحساب منفصلة
+        // حتى لا تختفي قيود الإغلاق أو الوفاة أو الإيقاف من واجهة الإجراءات.
+        $hiddenPrimaryRisk = !$canViewRisk
+            && in_array($internalStatus, ['BLACKLISTED', 'UNDER_REVIEW'], true);
+        $hiddenPrimaryKyc = !$canViewKyc
+            && in_array($internalStatus, ['KYC_PENDING', 'KYC_REJECTED'], true);
+        if ($hiddenPrimaryRisk || $hiddenPrimaryKyc) {
+            $status['status'] = 'REQUIRES_REVIEW';
+            $status['label'] = 'يتطلب مراجعة إدارية';
+            $status['severity'] = 'warning';
+        }
+
+        if ($hiddenReason) {
+            $visibleReasons[] = 'توجد قيود إضافية لا تتيح صلاحيتك عرض تفاصيلها';
+        }
+        $status['reasons'] = $visibleReasons;
+        $status['lifecycle_state'] = strtoupper((string) ($customer->lifecycle_state ?? 'active'));
+        $status['is_frozen'] = (int) ($customer->is_temp_blocked ?? 0) === 1;
+
         $risk = $canViewRisk ? AmlUserRiskProfile::find($customer->id) : null;
 
         $kyc = $canViewKyc
