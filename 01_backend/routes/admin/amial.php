@@ -693,16 +693,16 @@ Route::prefix('kyc')->name('kyc.')->group(function () {
         ->where('id', '[0-9]+')->middleware('platform:platform.customers.kyc.view')->name('file');
     // AMIAL-KYC-OCR-001 — الحقول المستخرَجة وإقرارها
     Route::get('/documents/{id}/ocr', [$kyc, 'ocr'])
-        ->where('id', '[0-9]+')->middleware('platform:platform.customers.freeze')->name('ocr');
+        ->where('id', '[0-9]+')->middleware('platform:platform.customers.kyc.view')->name('ocr');
     Route::post('/documents/{id}/fields', [$kyc, 'confirmFields'])
-        ->where('id', '[0-9]+')->middleware('platform:platform.customers.freeze')->name('fields');
+        ->where('id', '[0-9]+')->middleware(['platform:platform.customers.freeze', 'platform:platform.customers.kyc.view'])->name('fields');
     Route::post('/documents/{id}/reread', [$kyc, 'reread'])
-        ->where('id', '[0-9]+')->middleware('platform:platform.customers.freeze')->name('reread');
+        ->where('id', '[0-9]+')->middleware(['platform:platform.customers.freeze', 'platform:platform.customers.kyc.view'])->name('reread');
 
     Route::post('/documents/{id}/approve', [$kyc, 'approve'])
-        ->where('id', '[0-9]+')->middleware(['platform:platform.customers.freeze', 'amial.idempotency'])->name('approve');
+        ->where('id', '[0-9]+')->middleware(['platform:platform.customers.freeze', 'platform:platform.customers.kyc.view', 'amial.idempotency'])->name('approve');
     Route::post('/documents/{id}/reject', [$kyc, 'reject'])
-        ->where('id', '[0-9]+')->middleware(['platform:platform.customers.freeze', 'amial.idempotency'])->name('reject');
+        ->where('id', '[0-9]+')->middleware(['platform:platform.customers.freeze', 'platform:platform.customers.kyc.view', 'amial.idempotency'])->name('reject');
 
     // AMIAL-PROFILE-CHANGE-003 — الدعم يفتح الطلب، صاحب الحساب يملؤه،
     // ومراجع آخر يحسمه. لا تعديل مباشر للهوية من لوحة الإدارة.
