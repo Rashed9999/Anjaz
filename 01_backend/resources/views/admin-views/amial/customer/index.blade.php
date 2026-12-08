@@ -116,6 +116,9 @@
     const CSRF = '{{ csrf_token() }}';
     const CAN_KYC_DECIDE = @json((bool) auth('user')->user()?->hasPlatformPermission('platform.customers.freeze'));
     const CAN_RESTRICTED_DECIDE = @json((bool) auth('user')->user()?->hasPlatformPermission('platform.customers.kyc.restricted.decide'));
+    const CAN_MANAGE_DEVICE_SESSIONS = @json((bool) auth('user')->user()?->hasPlatformPermission('platform.customers.sessions'));
+    const DEVICE_BLOCK_URL = @json(route('admin.support-center.devices.block', ['deviceRowId' => '__DEVICE__']));
+    const DEVICE_UNBLOCK_URL = @json(route('admin.support-center.devices.unblock', ['deviceRowId' => '__DEVICE__']));
     const ALLOWED_TABS = @json($tabs);
     const ALLOWED_ACTIONS = @json($actions);
     const esc = s => String(s ?? '—').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -311,6 +314,64 @@
         loaded[tab] = j.meta;
         RENDER[tab](j.meta, body);
     }
+
+    // إجراءات الأجهزة تستخدم نقاط النهاية المعتمدة نفسها في مركز الدعم،
+    // وتلتزم بسبب موثّق وموافقة ثانية عند رفع الحظر.
+    document.addEventListener('click', async e => {
+        const button = e.target.closest('.js-cc-device-act');
+        if (!button || button.dataset.busy === '1') return;
+
+        const dialog = window.amialDialog;
+        if (!dialog || !CAN_MANAGE_DEVICE_SESSIONS) return;
+
+        const action = button.dataset.action;
+        const deviceId = button.dataset.deviceId;
+        if (!['block', 'unblock'].includes(action) || !/^\\d+$/.test(deviceId || '')) return;
+
+        const originalText = button.textContent;
+        const customerId = current;
+        const sequence = customerSequence;
+        button.dataset.busy = '1';
+        button.disabled = true;
+
+        try {
+            const reason = await dialog.request(
+                'سبب ' + (action === 'block' ? 'حظر الجهاز' : 'رفع الحظر') + ' (٥ أحرف على الأقل — يُسجَّل في التدقيق):',
+                {title: 'تأكيد إجراء أمني', okLabel: 'متابعة', danger: action === 'block'},
+            );
+            if (reason === null) return;
+            if (reason.trim().length < 5) {
+                await dialog.show('السبب إلزامي ويجب أن يتكوّن من ٥ أحرف على الأقل.', 'بيانات ناقصة');
+                return;
+            }
+
+            const confirmed = await dialog.ask(
+                action === 'block'
+                    ? 'سيُمنع هذا الجهاز من الوصول إلى حساب العميل. هل تريد المتابعة؟'
+                    : 'سيُرفع الحظر عن الجهاز. يجب أن يكون المنفّذ موظفاً آخر غير من حظره. هل تريد المتابعة؟',
+                {title: 'تأكيد نهائي', okLabel: 'تنفيذ الإجراء', danger: action === 'block'},
+            );
+            if (!confirmed) return;
+
+            button.textContent = 'جارٍ التنفيذ…';
+            const endpoint = (action === 'block' ? DEVICE_BLOCK_URL : DEVICE_UNBLOCK_URL)
+                .replace('__DEVICE__', encodeURIComponent(deviceId));
+            const result = await postUrl(endpoint, {reason: reason.trim()});
+            if (!result.success) throw new Error(result.message || 'رفض الخادم الإجراء');
+
+            await dialog.show(result.message || 'تم تنفيذ الإجراء بنجاح.', 'تم');
+            if (customerId === current && sequence === customerSequence
+                && document.querySelector('.js-cc-tab.active')?.dataset.tab === 'devices') {
+                await loadTab('devices', sequence);
+            }
+        } catch (error) {
+            await dialog.show(error.message || 'تعذّر تنفيذ الإجراء. لم نعتبره ناجحاً.', 'تعذّر الإجراء');
+        } finally {
+            button.disabled = false;
+            button.dataset.busy = '0';
+            button.textContent = originalText;
+        }
+    });
 
     document.addEventListener('click', async e => {
         const button = e.target.closest('.js-cc-tx-more');
@@ -890,17 +951,38 @@
 
         devices(m, body) {
             if (m.status === 'unavailable') { body.innerHTML = '<div class="alert alert-warning">سجل الأجهزة غير متاح؛ لا يمكن استنتاج عدم وجود أجهزة.</div>'; return; }
-            body.innerHTML = table(['الجهاز', 'النظام', 'IP', 'آخر ظهور', 'الحالة'],
-                m.devices.map(d => `<tr class="${d.is_blocked ? 'table-danger' : ''}">
-                    <td>${esc(d.device_model)}<div class="small text-muted font-monospace">${esc(String(d.device_id).slice(0, 14))}…</div></td>
-                    <td class="small">${esc(d.os)}${d.app_version ? ' • v' + esc(d.app_version) : ''}</td>
-                    <td class="small font-monospace">${esc(d.ip_address)}</td>
-                    <td class="small">${dt(d.last_seen_at)}</td>
-                    <td>${d.is_blocked ? '<span class="badge bg-danger">محظور</span>'
-                        : (d.is_active ? '<span class="badge bg-success">نشط</span>' : '<span class="badge bg-secondary">غير نشط</span>')}
-                        ${d.is_trusted ? '<span class="badge bg-info">موثوق</span>' : ''}
-                        ${d.block_reason ? `<div class="small text-muted">${esc(d.block_reason)}</div>` : ''}</td>
-                    </tr>`).join(''), 'لا أجهزة', 'cc-devices');
+            const headers = ['الجهاز', 'النظام', 'IP', 'آخر ظهور', 'الحالة'];
+            if (CAN_MANAGE_DEVICE_SESSIONS) headers.push('الإجراء');
+            body.innerHTML = table(headers,
+                m.devices.map(d => {
+                    const id = Number(d.id);
+                    const validId = Number.isSafeInteger(id) && id > 0;
+                    let action = '';
+                    if (CAN_MANAGE_DEVICE_SESSIONS && validId) {
+                        if (d.is_blocked) {
+                            action = d.blocked_by_current_actor
+                                ? '<button type="button" class="btn btn-sm btn-outline-secondary" disabled title="مبدأ الشخصين: يجب أن يرفع الحظر موظف آخر">يتطلب موظفاً آخر</button>'
+                                : `<button type="button" class="btn btn-sm btn-outline-success js-cc-device-act" data-action="unblock" data-device-id="${id}">رفع الحظر</button>`;
+                        } else {
+                            action = `<button type="button" class="btn btn-sm btn-outline-danger js-cc-device-act" data-action="block" data-device-id="${id}">حظر الجهاز</button>`;
+                        }
+                    }
+                    return `<tr class="${d.is_blocked ? 'table-danger' : ''}">
+                        <td>${esc(d.device_model)}<div class="small text-muted font-monospace">${esc(String(d.device_id).slice(0, 14))}…</div></td>
+                        <td class="small">${esc(d.os)}${d.app_version ? ' • v' + esc(d.app_version) : ''}</td>
+                        <td class="small font-monospace">${esc(d.ip_address)}</td>
+                        <td class="small">${dt(d.last_seen_at)}</td>
+                        <td>${d.is_blocked ? '<span class="badge bg-danger">محظور</span>'
+                            : (d.is_active ? '<span class="badge bg-success">نشط</span>' : '<span class="badge bg-secondary">غير نشط</span>')}
+                            ${d.is_trusted ? '<span class="badge bg-info">موثوق</span>' : ''}
+                            ${d.block_reason ? `<div class="small text-muted">${esc(d.block_reason)}</div>` : ''}</td>
+                        ${CAN_MANAGE_DEVICE_SESSIONS ? `<td class="text-nowrap">${action || '—'}</td>` : ''}
+                    </tr>`;
+                }).join(''), 'لا أجهزة', 'cc-devices');
+            if (CAN_MANAGE_DEVICE_SESSIONS) {
+                body.insertAdjacentHTML('afterbegin',
+                    '<div class="alert alert-info py-2 small">إجراءات حظر الجهاز وفكّه تُسجَّل في سجل التدقيق. لا يستطيع الموظف الذي حظر الجهاز رفع الحظر بنفسه.</div>');
+            }
         },
 
         authentication(m, body) {
