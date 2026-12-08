@@ -1106,6 +1106,17 @@ class CustomerCenterTest extends TestCase
 
 
     /** @test */
+    public function customer_action_screen_sends_an_idempotency_key_and_reuses_it_for_retries(): void
+    {
+        $view = file_get_contents(resource_path('views/admin-views/amial/customer/index.blade.php'));
+
+        $this->assertStringContainsString('const pendingIdempotencyKeys = new Map();', $view);
+        $this->assertStringContainsString("'Idempotency-Key': idempotencyKey", $view);
+        $this->assertStringContainsString('pendingIdempotencyKeys.get(fingerprint)', $view);
+        $this->assertStringContainsString('pendingIdempotencyKeys.delete(fingerprint)', $view);
+    }
+
+    /** @test */
     public function risk_tab_includes_flags_where_customer_is_the_counterparty(): void
     {
         $other = User::factory()->create([
