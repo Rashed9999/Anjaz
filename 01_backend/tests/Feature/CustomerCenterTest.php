@@ -77,6 +77,42 @@ class CustomerCenterTest extends TestCase
         return $u->fresh();
     }
 
+    // ── مؤشرات المالك ───────────────────────────────────────────────────
+
+    /** @test */
+    public function owner_dashboard_returns_live_aggregates_and_is_not_visible_to_support_only(): void
+    {
+        User::factory()->create([
+            'type' => CUSTOMER_TYPE,
+            'phone' => '770003303',
+            'f_name' => 'سارة',
+            'l_name' => 'محمد',
+            'zone_code' => 'NORTH',
+            'is_temp_blocked' => 1,
+            'is_kyc_verified' => 1,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $response = $this->actingAs($this->staff, 'user')
+            ->getJson('/admin/amial/customer/dashboard')
+            ->assertOk()
+            ->assertJsonPath('meta.total_customers', 2)
+            ->assertJsonPath('meta.frozen_customers', 1)
+            ->assertJsonPath('meta.kyc_verified_customers', 1)
+            ->assertJsonPath('meta.new_customers_30_days', 2);
+
+        $this->assertCount(7, $response->json('meta.registration_trend'));
+        $zones = collect($response->json('meta.zones'))->keyBy('zone_code');
+        $this->assertSame(1, $zones->get('NORTH')['total'] ?? null);
+        $this->assertNotEmpty($response->json('meta.as_of'));
+
+        $support = $this->platformOperator('967770003304', 'platform_support');
+        $this->actingAs($support, 'user')
+            ->getJson('/admin/amial/customer/dashboard')
+            ->assertForbidden();
+    }
+
     // ── شرط الوثيقة: شاشة واحدة ─────────────────────────────────────────
 
     /** @test */
@@ -136,6 +172,8 @@ class CustomerCenterTest extends TestCase
         $this->assertStringContainsString('js-cc-device-act', $view);
         $this->assertStringContainsString("postUrl(endpoint, {reason: reason.trim()})", $view);
         $this->assertStringContainsString('blocked_by_current_actor', $view);
+        $this->assertStringContainsString('cc-owner-dashboard', $view);
+        $this->assertStringContainsString("get('/dashboard')", $view);
         $supportController = file_get_contents(app_path('Http/Controllers/Api/V1/Amial/SupportConsoleController.php'));
         $this->assertStringContainsString('FOUR_EYES_VIOLATION', $supportController);
     }
