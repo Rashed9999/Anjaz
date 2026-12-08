@@ -68,6 +68,8 @@ class EnforceIdempotency
             'admin.amial.customer.action',
             'admin.amial.kyc.approve',
             'admin.amial.kyc.reject',
+            'admin.amial.kyc.fields',
+            'admin.amial.kyc.reread',
         ];
         if (empty($key) && $request->routeIs(...$keyRequiredRoutes)) {
             return $this->errorResponse(
