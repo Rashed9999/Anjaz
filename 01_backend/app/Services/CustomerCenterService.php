@@ -545,13 +545,19 @@ class CustomerCenterService
         // مع دور العضو ومساهماته وصرفه، ولا نضمّه إلى المتاح في محفظته.
         if (Schema::hasTable('family_funds') && Schema::hasTable('family_fund_members')) {
             DB::table('family_funds as f')
-                ->join('family_fund_members as m', 'm.fund_id', '=', 'f.id')
-                ->where('m.user_id', $customer->id)
-                ->where('m.status', 'active')
-                ->select([
-                    'f.id', 'f.name', 'f.balance', 'f.held_balance', 'f.status as fund_status',
-                    'm.role as member_role', 'm.total_contributed', 'm.total_disbursed',
-                ])
+                ->leftJoin('family_fund_members as m', function ($join) use ($customer): void {
+                    $join->on('m.fund_id', '=', 'f.id')
+                        ->where('m.user_id', '=', $customer->id)
+                        ->where('m.status', '=', 'active');
+                })
+                ->where(function ($query) use ($customer): void {
+                    $query->where('m.user_id', $customer->id)
+                        ->orWhere('f.owner_user_id', $customer->id);
+                })
+                ->selectRaw("f.id, f.name, f.balance, f.held_balance, f.status as fund_status,
+                    COALESCE(m.role, 'owner') as member_role,
+                    COALESCE(m.total_contributed, 0) as total_contributed,
+                    COALESCE(m.total_disbursed, 0) as total_disbursed")
                 ->orderBy('f.id')
                 ->get()
                 ->each(function ($f) use (&$rows) {
