@@ -1091,4 +1091,36 @@ class CustomerCenterTest extends TestCase
         ]);
     }
 
+
+    /** @test */
+    public function risk_tab_includes_flags_where_customer_is_the_counterparty(): void
+    {
+        $other = User::factory()->create([
+            'type' => CUSTOMER_TYPE,
+            'phone' => '770003499',
+        ]);
+        DB::table('aml_flagged_transactions')->insert([
+            'flag_ulid' => (string) Str::ulid(),
+            'transaction_ulid' => null,
+            'transaction_type' => 'send_money',
+            'actor_user_id' => $other->id,
+            'counterparty_user_id' => $this->customer->id,
+            'amount' => '2500.0000',
+            'total_risk_score' => '72.00',
+            'triggered_rules' => json_encode([['code' => 'TEST_RULE', 'score' => 72]]),
+            'initial_decision' => 'hold',
+            'current_status' => 'pending_review',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $meta = $this->actingAs($this->staff, 'user')
+            ->getJson("/admin/amial/customer/{$this->customer->id}/tab/risk")
+            ->assertOk()->json('meta');
+
+        $this->assertCount(1, $meta['flagged']);
+        $this->assertSame('counterparty', $meta['flagged'][0]['customer_role']);
+        $this->assertSame('الطرف المقابل', $meta['flagged'][0]['customer_role_label']);
+    }
+
 }
