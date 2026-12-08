@@ -261,6 +261,29 @@ class DeploymentGateGuardTest extends TestCase
     }
 
     /**
+     * @test
+     *
+     * نشر APK العام لا يتجاوز الفحص البنيوي الإلزامي؛ فنجاح بناء التطبيق
+     * والباكند وحدهما لا يكفي إذا فشل فحص المصدر أو تعارضات الدمج.
+     */
+    public function android_publication_waits_for_every_required_ci_gate(): void
+    {
+        $yml = $this->workflow();
+
+        if (! preg_match('/^  publish-android:\s*$(.*?)(?=^  \w|\z)/ms', $yml, $m)) {
+            $this->fail('وظيفة نشر APK غير موجودة في بوابة الإنتاج');
+        }
+
+        $job = (string) preg_replace('/^\s*#.*$/m', '', $m[1]);
+
+        $this->assertStringContainsString(
+            'needs: [structural, apk, backend, flutter, docker, dependency-audit]',
+            $job,
+            'نشر APK لا ينتظر جميع فحوص الإصدار الإلزامية'
+        );
+    }
+
+    /**
      * موقع الويب منتجٌ مستقل عن تطبيق Flutter. فاختبار ترجمة أو واجهة في
      * الجوال لا يجوز أن يمنع نشر إصلاح باكند اجتاز اختبارات الباكند وبناء
      * صورة Docker؛ وإلا يبقى الموقع متوقفاً بسبب عدّاد نصوص في التطبيق.
