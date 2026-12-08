@@ -1225,4 +1225,35 @@ class CustomerCenterTest extends TestCase
         $this->assertNotNull($document->id);
     }
 
+
+    /** @test */
+    public function restricted_profile_change_requests_are_hidden_from_general_kyc_queue(): void
+    {
+        $service = app(\App\Services\Kyc\ProfileChangeRequestService::class);
+        $requestId = $service->open(
+            $this->customer,
+            'job_title',
+            $this->staff->id,
+            'admin',
+            'تحديث المسمى الوظيفي بناءً على طلب العميل',
+        );
+        $service->submit($requestId, $this->customer, 'مدير عمليات');
+        app(\App\Services\Kyc\KycPrivacyService::class)
+            ->choose($this->customer, 'restricted_review');
+
+        $compliance = $this->platformOperator('967770003395', 'platform_compliance');
+        $this->assertSame([], $service->pendingQueueForReviewer($compliance));
+
+        $hidden = $this->actingAs($compliance, 'user')
+            ->getJson('/admin/amial/customer/ops/changes')
+            ->assertOk()->json('meta.items');
+        $this->assertSame([], $hidden);
+
+        $visible = $this->actingAs($this->staff, 'user')
+            ->getJson('/admin/amial/customer/ops/changes')
+            ->assertOk()->json('meta.items');
+        $this->assertCount(1, $visible);
+        $this->assertSame($this->customer->id, $visible[0]['user_id']);
+    }
+
 }
