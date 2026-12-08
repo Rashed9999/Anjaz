@@ -1219,67 +1219,71 @@
 
     document.addEventListener('click', async e => {
         const b = e.target.closest('.js-cc-act');
-        if (!b) return;
-        const act = b.dataset.act;
+        if (!b || b.dataset.busy === '1') return;
 
-        // نافذة أميال نفسها، لا prompt/confirm/alert التابعة للمتصفح. لها ×
-        // وEsc وتُرجع Promise كي لا يُنفذ الفعل قبل أن يكتب الموظف سببه.
         const dialog = window.amialDialog;
         if (!dialog) return;
-        const reason = await dialog.request(
-            `سبب «${b.dataset.label}» (١٠ أحرف على الأقل — يُسجَّل في التدقيق):`,
-            {title: 'تأكيد إجراء على العميل', okLabel: 'متابعة', danger: ['close', 'mark_deceased'].includes(act)},
-        );
-        if (reason === null) return;
-        if (reason.trim().length < 10) {
-            await dialog.show('السبب إلزامي ويجب أن يتكوّن من ١٠ أحرف على الأقل.', 'بيانات ناقصة');
-            return;
-        }
 
-        let payload = {};
+        const act = b.dataset.act;
+        const originalText = b.textContent;
+        b.dataset.busy = '1';
 
-        if (act === 'update_limits') {
-            const single = await dialog.request('أقصى عملية (اتركه فارغاً دون تغيير):', {title: 'تعديل الحدود', okLabel: 'التالي'});
-            if (single === null) return;
-            const daily = await dialog.request('الحد اليومي (اتركه فارغاً دون تغيير):', {title: 'تعديل الحدود', okLabel: 'التالي'});
-            if (daily === null) return;
-            const monthly = await dialog.request('الحد الشهري (اتركه فارغاً دون تغيير):', {title: 'تعديل الحدود', okLabel: 'حفظ'});
-            if (monthly === null) return;
-            payload = {
-                max_single_transaction: single || undefined,
-                max_daily_total: daily || undefined,
-                max_monthly_total: monthly || undefined,
-            };
-        } else if (act === 'add_note') {
-            const pin = await dialog.ask('هل تريد تثبيت الملاحظة أعلى الملفّ؟', {title: 'إضافة ملاحظة', okLabel: 'تثبيت'});
-            payload = {body: reason, pin};
-        } else if (act === 'close' || act === 'mark_deceased') {
-            const confirmed = await dialog.ask(
-                `«${b.dataset.label}» إجراءٌ لا يُتراجع عنه من هذه الشاشة. متابعة؟`,
-                {title: 'تأكيد نهائي', okLabel: 'نعم، متابعة', danger: true},
-            );
-            if (!confirmed) return;
-        }
-
-        b.disabled = true;
-        b.dataset.original = b.textContent;
-        b.textContent = 'جارٍ الحفظ…';
         try {
-            // نفس المفتاح يبقى مع هذا التنفيذ حتى لا يحوّل retry الشبكة أو
-            // النقرتين المتقاربتين إلى ملاحظتين/قضيتين/طلبات اعتماد متعددة.
-            const key = (window.crypto?.randomUUID?.() || (`cc-${Date.now()}-${Math.random().toString(36).slice(2)}`));
-            const j = await post(`/${current}/action`, {
-                action: act, reason: reason.trim(), payload, idempotency_key: key,
+            const reason = await dialog.request(
+                'سبب «' + b.dataset.label + '» (١٠ أحرف على الأقل — يُسجَّل في التدقيق):',
+                {title: 'تأكيد إجراء على العميل', okLabel: 'متابعة', danger: ['close', 'mark_deceased'].includes(act)},
+            );
+            if (reason === null) return;
+            if (reason.trim().length < 10) {
+                await dialog.show('السبب إلزامي ويجب أن يتكوّن من ١٠ أحرف على الأقل.', 'بيانات ناقصة');
+                return;
+            }
+
+            let payload = {};
+            if (act === 'update_limits') {
+                const single = await dialog.request('أقصى عملية (اتركه فارغاً دون تغيير):', {title: 'تعديل الحدود', okLabel: 'التالي'});
+                if (single === null) return;
+                const daily = await dialog.request('الحد اليومي (اتركه فارغاً دون تغيير):', {title: 'تعديل الحدود', okLabel: 'التالي'});
+                if (daily === null) return;
+                const monthly = await dialog.request('الحد الشهري (اتركه فارغاً دون تغيير):', {title: 'تعديل الحدود', okLabel: 'حفظ'});
+                if (monthly === null) return;
+                payload = {
+                    max_single_transaction: single || undefined,
+                    max_daily_total: daily || undefined,
+                    max_monthly_total: monthly || undefined,
+                };
+            } else if (act === 'add_note') {
+                const pin = await dialog.ask('هل تريد تثبيت الملاحظة أعلى الملفّ؟', {title: 'إضافة ملاحظة', okLabel: 'تثبيت'});
+                payload = {body: reason, pin};
+            } else if (act === 'close' || act === 'mark_deceased') {
+                const confirmed = await dialog.ask(
+                    '«' + b.dataset.label + '» إجراء لا يُتراجع عنه من هذه الشاشة. متابعة؟',
+                    {title: 'تأكيد نهائي', okLabel: 'نعم، متابعة', danger: true},
+                );
+                if (!confirmed) return;
+            }
+
+            b.disabled = true;
+            b.textContent = 'جارٍ الحفظ…';
+
+            // يضيف مُرسل اللوحة Idempotency-Key إلى الطلب ويعيد استعماله
+            // عند انقطاع الشبكة ما دام عنوان الطلب وجسده لم يتغيرا.
+            const j = await post('/' + current + '/action', {
+                action: act, reason: reason.trim(), payload,
             });
             await dialog.show(j.message || (j.success ? 'تم' : 'فشل'), j.success ? 'تم الإجراء' : 'تعذّر الإجراء');
             if (j.success) loadTab('overview');
         } catch (error) {
-            await dialog.show('تعذّر الاتصال بالخادم. لم نؤكد تنفيذ الإجراء؛ راجع سجل التدقيق قبل إعادة المحاولة.', 'تعذّر الإجراء');
+            await dialog.show(
+                'تعذّر تأكيد النتيجة. عند إعادة المحاولة استخدم السبب والبيانات نفسيهما حتى يُعاد فحص الطلب السابق بمفتاحه نفسه.',
+                'تعذّر الإجراء',
+            );
         } finally {
             b.disabled = false;
-            b.textContent = b.dataset.original || b.textContent;
+            b.dataset.busy = '0';
+            b.textContent = originalText;
         }
-    });
+    });});
     if (Number.isInteger(requestedCustomer) && requestedCustomer > 0) {
         openCustomer(requestedCustomer);
     }
