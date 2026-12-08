@@ -725,8 +725,8 @@ jobs:
 
   # ──────────────────────────────────────────────────────────
   # Production deploy is authenticated, serialized, and verified against the tested SHA.
-  # Production publication remains on the currently verified Coolify branch
-  # until the repository default branch and Coolify source are cut over together.
+  # Publish the signed Android package only from protected main, after every
+  # required build/test job has passed for this exact commit.
   publish-android:
     name: Publish verified Android download
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
