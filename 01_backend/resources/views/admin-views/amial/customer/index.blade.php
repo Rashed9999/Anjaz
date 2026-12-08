@@ -53,7 +53,7 @@
             <div>
                 <h5 class="mb-1">أدوات العميل</h5>
                 <div class="small text-muted">
-                    البحث والملف والتوثيق والتحديثات وصحة الأنظمة من نقطة واحدة.
+                    البحث والملف والتوثيق والتحديثات وتكامل مصادر البيانات من نقطة واحدة.
                 </div>
             </div>
             @if(auth('user')->user()?->hasPlatformPermission('platform.customers.view'))
@@ -799,7 +799,7 @@
 
         if (section === 'systems') {
             const systems = m.systems || [];
-            target.innerHTML = `<div class="row g-3">
+            target.innerHTML = `<div class="alert alert-info py-2 small">هذه مؤشرات لتوافر الجداول والمسارات ومصادر البيانات؛ ليست فحص صحة مباشرًا للـAPI أو قاعدة البيانات أو Redis أو العمال أو التخزين أو زمن الاستجابة.</div><div class="row g-3">
                 ${systems.map(system => `
                     <div class="col-xl-6"><div class="card h-100 p-3">
                         <div class="d-flex justify-content-between gap-2">
@@ -1096,10 +1096,14 @@
                     <div class="col-lg-6"><div class="card p-3">
                         <h6>الحدود <span class="badge bg-${l.has_override ? 'warning text-dark' : 'secondary'}">${esc(l.source)}</span></h6>
                         ${['configured', 'default_policy'].includes(l.state) ? table(['الحدّ', 'القيمة'], [
-                            ['أقصى رصيد', l.max_balance], ['أقصى عملية', l.max_single_transaction],
-                            ['يوميّ', l.max_daily_total], ['شهريّ', l.max_monthly_total],
-                            ['سنويّ', l.max_annual_total],
-                        ].map(r => `<tr><td>${r[0]}</td><td class="text-end">${r[0] === 'سنويّ' && Number(r[1] || 0) === 0 ? 'لا سقف سنوي إضافي' : money(r[1])}</td></tr>`).join(''), '')
+                            ['أقصى رصيد', 'max_balance', l.max_balance], ['أقصى عملية', 'max_single_transaction', l.max_single_transaction],
+                            ['يوميّ', 'max_daily_total', l.max_daily_total], ['شهريّ', 'max_monthly_total', l.max_monthly_total],
+                            ['سنويّ', 'max_annual_total', l.max_annual_total],
+                        ].map(r => {
+                            const state = l.limit_states?.[r[1]] || 'configured';
+                            const value = state === 'disabled' ? 'موقوف' : (state === 'unlimited' ? 'لا سقف سنوي إضافي' : money(r[2]));
+                            return `<tr><td>${r[0]}</td><td class="text-end">${value}</td></tr>`;
+                        }).join(''), '')
                         : (l.state === 'restricted' ? '<div class="alert alert-secondary mb-0 small">تفاصيل الحدود المالية محجوبة عن هذه الصلاحية.</div>' : '<div class="alert alert-warning mb-0 small">لا توجد سياسة حدود نافذة لهذا العميل؛ لا يُفسَّر ذلك كحدّ صفري.</div>')}
                         {{--
                             AMIAL-LIMIT-SCOPE-001 — **حدٌّ يُعرَض بلا نطاقه.**
@@ -1155,7 +1159,10 @@
 
         transactions(m, body) {
             if (m.status === 'unavailable') { body.innerHTML = '<div class="alert alert-warning">مصدر العمليات غير متاح؛ لا يمكن استنتاج عدم وجود عمليات.</div>'; return; }
-            body.innerHTML = table(['المرجع', 'النوع', 'مدين', 'دائن', 'الرصيد', 'التاريخ'],
+            const coverage = m.coverage_state === 'partial'
+                ? `<div class="alert alert-warning py-2 small">${esc(m.coverage_note || 'هذا العرض لا يثبت اكتمال جميع الحركات المالية؛ راجع الدفتر والتقارير قبل اعتماد المطابقة.')}</div>`
+                : '';
+            body.innerHTML = coverage + table(['المرجع', 'النوع', 'مدين', 'دائن', 'الرصيد', 'التاريخ'],
                 m.items.map(t => `<tr><td class="font-monospace small">${esc(t.transaction_id)}</td>
                     <td>${esc(t.type)}</td><td class="text-end">${money(t.debit)}</td>
                     <td class="text-end">${money(t.credit)}</td><td class="text-end">${money(t.balance)}</td>
