@@ -27,6 +27,23 @@
         <span class="badge badge-soft-success ms-auto">المصدر الموحد للعميل</span>
     </div>
 
+    @if(auth('user')->user()?->hasPlatformPermission('platform.audit.view'))
+        <section class="card p-3 mb-3" id="cc-owner-dashboard" data-testid="cc-owner-dashboard">
+            <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
+                <div>
+                    <h5 class="mb-1">ملخص قاعدة العملاء</h5>
+                    <div class="small text-muted">مؤشرات مجمّعة مباشرة من الخادم — دون كشف بيانات العملاء الشخصية.</div>
+                </div>
+                <button type="button" class="btn btn-outline-primary btn-sm" id="cc-owner-refresh">
+                    <i class="tio-refresh"></i> تحديث المؤشرات
+                </button>
+            </div>
+            <div id="cc-owner-dashboard-content" aria-live="polite">
+                <div class="text-muted small">جارٍ تحميل مؤشرات العملاء…</div>
+            </div>
+        </section>
+    @endif
+
     {{-- AMIAL-CUSTOMER-CENTER-NAV-003
          الوظائف التي كانت موزعة على الشريط الجانبي أصبحت أدوات تشغيل داخل
          المركز نفسه. تبقى المسارات المتخصصة موجودة بصلاحياتها، لكن الموظف
@@ -416,6 +433,75 @@
             <thead class="thead-light"><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead>
             <tbody>${rows || `<tr><td colspan="${head.length}" class="text-muted text-center py-3">${empty}</td></tr>`}</tbody>
         </table></div>`;
+
+    async function loadOwnerDashboard() {
+        const target = document.getElementById('cc-owner-dashboard-content');
+        if (!target) return;
+
+        const button = document.getElementById('cc-owner-refresh');
+        if (button) button.disabled = true;
+        target.innerHTML = '<div class="text-muted small">جارٍ تحديث المؤشرات…</div>';
+
+        try {
+            const response = await get('/dashboard');
+            if (!response.success) throw new Error(response.message || 'تعذّر تحميل المؤشرات');
+            const data = response.meta || {};
+            const count = value => value === null || value === undefined
+                ? 'غير متاح'
+                : Number(value).toLocaleString('en-US');
+            const total = Number(data.total_customers || 0);
+            const verified = data.kyc_verified_customers;
+            const verifiedRate = verified === null || verified === undefined || total === 0
+                ? 'غير متاح'
+                : ((Number(verified) / total) * 100).toFixed(1) + '%';
+            const trend = data.registration_trend || [];
+            const peak = Math.max(1, ...trend.map(row => Number(row.registrations || 0)));
+            const bars = trend.map(row => {
+                const value = Number(row.registrations || 0);
+                const height = Math.max(3, Math.round((value / peak) * 100));
+                return `<div class="flex-fill d-flex flex-column align-items-center justify-content-end" style="min-width:28px;height:132px">
+                    <span class="small text-muted mb-1">${count(value)}</span>
+                    <div class="bg-primary rounded-top w-100" style="height:${height}%;min-height:3px" title="${esc(row.date)}: ${count(value)}"></div>
+                    <span class="small text-muted mt-1">${esc(row.label)}</span>
+                </div>`;
+            }).join('');
+            const zones = (data.zones || []).map(zone => `
+                <div class="d-flex justify-content-between border-bottom py-2">
+                    <span>${esc(zone.zone_code)}</span><strong>${count(zone.total)}</strong>
+                </div>`).join('');
+
+            target.innerHTML = `
+                <div class="row g-3 mb-3">
+                    ${card('إجمالي العملاء', count(data.total_customers), 'الحسابات المسجلة')}
+                    ${card('عملاء جدد', count(data.new_customers_30_days), 'آخر 30 يوماً')}
+                    ${card('حسابات مجمّدة', count(data.frozen_customers), 'تجميد الحساب')}
+                    ${card('هويات موثقة', count(data.kyc_verified_customers), 'نسبة التوثيق: ' + verifiedRate)}
+                </div>
+                <div class="row g-3">
+                    <div class="col-lg-8">
+                        <div class="border rounded p-3 h-100">
+                            <h6 class="mb-3">التسجيلات الجديدة — آخر 7 أيام</h6>
+                            <div class="d-flex align-items-end gap-2">${bars || '<div class="text-muted small">لا توجد بيانات كافية.</div>'}</div>
+                        </div>
+                    </div>
+                    <div class="col-lg-4">
+                        <div class="border rounded p-3 h-100">
+                            <h6 class="mb-2">توزيع العملاء حسب المنطقة</h6>
+                            ${zones || '<div class="text-muted small">لا تتوفر بيانات مناطق.</div>'}
+                            <div class="small text-muted mt-2">التوزيع حسب رمز المنطقة المسجل، وليس إحداثيات جغرافية.</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="small text-muted mt-2">آخر تحديث: ${dt(data.as_of)}</div>`;
+        } catch (error) {
+            target.innerHTML = `<div class="alert alert-warning mb-0">${esc(error.message || 'تعذّر تحميل المؤشرات')}</div>`;
+        } finally {
+            if (button) button.disabled = false;
+        }
+    }
+
+    document.getElementById('cc-owner-refresh')?.addEventListener('click', loadOwnerDashboard);
+    loadOwnerDashboard();
 
     // ---------- الطوابير التشغيلية داخل نفس الشاشة ----------
     const opsLoaded = {};
