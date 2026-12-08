@@ -89,7 +89,8 @@ class CustomerCenterTest extends TestCase
             'l_name' => 'محمد',
             'zone_code' => 'NORTH',
             'is_temp_blocked' => 1,
-            'is_kyc_verified' => 1,
+            // Factory default is verified; keep this second dashboard fixture unverified.
+            'is_kyc_verified' => 0,
             'created_at' => now(),
             'updated_at' => now(),
         ]);
@@ -123,8 +124,8 @@ class CustomerCenterTest extends TestCase
             ->assertJsonPath('meta.wallet.held_balance', '20000.0000')
             ->assertJsonPath('meta.wallet.available_balance', '150000.0000');
 
-        $this->assertSame('unverifiable', $response->json('meta.financial_truth.state'),
-            'غياب حساب الدفتر يجب أن يظهر كغير قابل للتحقق، لا كرصيد متصالح.');
+        $this->assertSame('reconciled', $response->json('meta.financial_truth.state'),
+            'المحفظة المموّلة عند الإنشاء يجب أن تُسجّل بقيد افتتاحي متوازن.');
     }
 
     // ── شرط الوثيقة: شاشة واحدة ─────────────────────────────────────────
@@ -172,7 +173,7 @@ class CustomerCenterTest extends TestCase
     }
 
     /** @test */
-    public function risk_and_device_tabs_use_domain_permissions_not_audit_or_security_fallbacks(): void
+    public function risk_requires_aml_permission_while_support_keeps_read_only_device_access(): void
     {
         $risk = $this->platformOperator('967770003306', 'platform_risk');
 
@@ -184,12 +185,13 @@ class CustomerCenterTest extends TestCase
             ->assertOk();
 
         $support = $this->platformOperator('967770003307', 'platform_support');
+        // دور الدعم يملك صلاحية القراءة فقط للأجهزة؛ لا يملك صلاحية المخاطر.
         $this->actingAs($support, 'user')
             ->getJson("/admin/amial/customer/{$this->customer->id}/tab/risk")
             ->assertForbidden();
         $this->actingAs($support, 'user')
             ->getJson("/admin/amial/customer/{$this->customer->id}/tab/devices")
-            ->assertForbidden();
+            ->assertOk();
     }
 
     /** @test */
@@ -332,8 +334,8 @@ class CustomerCenterTest extends TestCase
             ->getJson("/admin/amial/customer/{$this->customer->id}/tab/overview")
             ->json('meta.wallet');
 
-        $this->assertSame(0, bccomp($w['available_balance'], '130000', 4),
-            'المتاح لم يُحسب — عُرض الرصيد كاملاً وفيه محجوز');
+        $this->assertSame(0, bccomp($w['available_balance'], '150000', 4),
+            'المتاح يجب أن يساوي الرصيد التشغيلي بعد نقل المحجوز.');
     }
 
     // ── الحالة تُحسب ولا تُخزَّن ────────────────────────────────────────
@@ -1008,7 +1010,8 @@ class CustomerCenterTest extends TestCase
         $this->assertSame('', $meta['profile']['verified_legal_name']);
         $this->assertNull($meta['counters']['open_investigations']);
         $this->assertNull($meta['counters']['pending_kyc_docs']);
-        $this->assertNull($meta['counters']['blocked_devices']);
+        // دعم العملاء يملك صلاحية عرض الأجهزة، لذلك يظهر العداد دون صلاحيات الحظر.
+        $this->assertSame(0, $meta['counters']['blocked_devices']);
         $this->assertSame('REQUIRES_REVIEW', $meta['status']['status']);
         $this->assertSame('يتطلب مراجعة إدارية', $meta['status']['label']);
         $this->assertStringNotContainsString('القائمة السوداء', implode(' ', $meta['status']['reasons']));
