@@ -1,9 +1,9 @@
 @extends('layouts.admin.app')
-@section('title', translate('صلاحيات RBAC'))
+@section('title', translate('مدراء نقاط البيع'))
 @section('content')
 <div class="content container-fluid" dir="rtl">
-    <h4 class="fw-bold mb-1" style="color:var(--amial-primary)">🛡️ {{ translate('الصلاحيات — المدراء المعيَّنون') }}</h4>
-    <small class="text-muted">{{ translate('إجمالي موظفي نقاط البيع') }}: {{ $staffCount }}</small>
+    <h4 class="fw-bold mb-1" style="color:var(--amial-primary)">👥 {{ translate('مدراء نقاط البيع المعيَّنون') }}</h4>
+    <small class="text-muted">{{ translate('هذه القائمة تعرض موظفي نقاط البيع الممنوحين صلاحيات مدير عمليات أو مدير مالي، ولا تدير أدوار موظفي المنصة.') }} — {{ translate('إجمالي موظفي نقاط البيع') }}: {{ $staffCount }}</small>
     <div class="card border-0 shadow-sm mt-3" style="border-radius:16px"><div class="card-body">
         <table class="table align-middle">
             <thead><tr><th>{{ translate('الموظف') }}</th><th>{{ translate('التاجر') }}</th><th>{{ translate('الأدوار') }}</th><th>{{ translate('نشط') }}</th></tr></thead>
