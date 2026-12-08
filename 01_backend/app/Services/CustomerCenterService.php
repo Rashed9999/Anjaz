@@ -843,10 +843,12 @@ class CustomerCenterService
                 ])->all()
             : [];
 
-        $residence = app(\App\Services\Kyc\ResidenceVerificationService::class)
-            ->forUser($customer);
-        $expiry = app(\App\Services\Kyc\IdentityExpiryService::class)
-            ->stateOf($customer);
+        $residence = $canRestricted
+            ? app(\App\Services\Kyc\ResidenceVerificationService::class)->forUser($customer)
+            : ['hidden' => true, 'state' => 'restricted'];
+        $expiry = $canRestricted
+            ? app(\App\Services\Kyc\IdentityExpiryService::class)->stateOf($customer)
+            : ['hidden' => true, 'state' => 'restricted'];
 
         $ownership = $canRestricted
             ? [
@@ -872,9 +874,9 @@ class CustomerCenterService
         $privacySummary = [
             'review_mode' => $privacyState['review_mode'] ?? 'standard',
             'review_mode_label' => $privacyState['review_mode_label'] ?? 'مراجعة عادية',
-            'ownership_method' => $privacyState['ownership_method'] ?? null,
-            'ownership_method_label' => $privacyState['ownership_method_label'] ?? null,
-            'status' => $privacyState['status'] ?? 'collecting',
+            'ownership_method' => $canRestricted ? ($privacyState['ownership_method'] ?? null) : null,
+            'ownership_method_label' => $canRestricted ? ($privacyState['ownership_method_label'] ?? null) : 'محجوب بصلاحية المراجعة المقيدة',
+            'status' => $canRestricted ? ($privacyState['status'] ?? 'collecting') : 'restricted_review',
             'restricted_review' => $restricted,
             'hidden' => !$canRestricted,
             'biometric_available' => (bool) ($privacyState['biometric_available'] ?? false),
@@ -923,22 +925,24 @@ class CustomerCenterService
             'pep_position' => 'المنصب السياسي المصرح به',
         ];
 
-        foreach ($regulatoryLabels as $field => $label) {
-            if (!Schema::hasColumn('users', $field)) continue;
+        if ($canRestricted) {
+            foreach ($regulatoryLabels as $field => $label) {
+                if (!Schema::hasColumn('users', $field)) continue;
 
-            $value = $customer->{$field};
-            if ($field === 'is_pep') {
-                $value = $value === null ? 'لم يُسأل بعد' : ((bool) $value ? 'نعم' : 'لا');
+                $value = $customer->{$field};
+                if ($field === 'is_pep') {
+                    $value = $value === null ? 'لم يُسأل بعد' : ((bool) $value ? 'نعم' : 'لا');
+                }
+
+                $regulatory[] = [
+                    'field' => $field,
+                    'label' => $label,
+                    'value' => $value === null || $value === '' ? null : (string) $value,
+                ];
             }
-
-            $regulatory[] = [
-                'field' => $field,
-                'label' => $label,
-                'value' => $value === null || $value === '' ? null : (string) $value,
-            ];
         }
 
-        $changes = Schema::hasTable('profile_change_requests')
+        $changes = $canRestricted && Schema::hasTable('profile_change_requests')
             ? DB::table('profile_change_requests')
                 ->where('user_id', $customer->id)
                 ->orderByDesc('id')
@@ -963,39 +967,63 @@ class CustomerCenterService
             fn (int $tier) => $tierService->getLimits($tier)
         )->all();
 
-        return array_merge($this->kycReconciliation($customer), [
+        $registrationDossiers = $canRestricted
+            ? RegistrationDossier::query()
+                ->where('subject_user_id', $customer->id)->latest()->limit(10)->get()
+                ->map(fn (RegistrationDossier $d) => [
+                    'reference' => $d->reference, 'source' => $d->source,
+                    'state' => $d->state, 'has_paper_form' => (bool) $d->paper_form_encrypted_path,
+                    'created_at' => $d->created_at?->toIso8601String(),
+                ])->all()
+            : [];
+
+        $reconciliation = $canRestricted
+            ? $this->kycReconciliation($customer)
+            : [
+                'is_verified' => null,
+                'account_state' => 'restricted_review',
+                'tier' => null,
+                'document_target_tier' => null,
+                'update_required' => null,
+                'update_requested_at' => null,
+                'completeness' => ['complete' => null, 'missing' => [], 'required' => []],
+                'reconciliation' => [
+                    'state' => 'restricted_review',
+                    'severity' => 'warning',
+                    'label' => 'مراجعة مقيدة',
+                    'description' => 'تفاصيل حالة الهوية محجوبة عن صلاحيتك.',
+                ],
+            ];
+
+        return array_merge($reconciliation, [
             'documents' => $documents,
             'documents_hidden' => !$canRestricted,
-            'contact_verification' => [
+            'contact_verification' => $canRestricted ? [
                 'phone_verified' => (bool) ($customer->is_phone_verified ?? false),
                 'email_verified' => (bool) ($customer->is_email_verified ?? false),
                 'email_verified_at' => Schema::hasColumn('users', 'email_verified_at')
                     ? $this->isoDate($customer->email_verified_at)
                     : null,
-            ],
-            'regulatory_profile' => [
+            ] : ['hidden' => true],
+            'regulatory_profile' => $canRestricted ? [
                 'fields' => $regulatory,
                 'missing' => \App\Support\Kyc\KycProfileFields::missingFor($customer),
                 'updated_at' => Schema::hasColumn('users', 'kyc_fields_updated_at')
                     ? $this->isoDate($customer->kyc_fields_updated_at)
                     : null,
-            ],
+            ] : ['hidden' => true, 'fields' => [], 'missing' => [], 'updated_at' => null],
             'residence' => $residence,
             'identity_expiry' => $expiry,
             'ownership' => $ownership,
             'privacy' => $privacySummary,
             'reuse_findings' => $reuse,
             'profile_change_requests' => $changes,
+            'profile_change_requests_hidden' => !$canRestricted,
             'tier_policies' => $tierPolicies,
             // لا نكشف payload هنا؛ التبويب يثبت وجود ملفه ويقود إلى شاشة
             // الأرشيف المحروسة التي تسجّل فتح البيانات الحساسة.
-            'registration_dossiers' => RegistrationDossier::query()
-                ->where('subject_user_id', $customer->id)->latest()->limit(10)->get()
-                ->map(fn (RegistrationDossier $d) => [
-                    'reference' => $d->reference, 'source' => $d->source,
-                    'state' => $d->state, 'has_paper_form' => (bool) $d->paper_form_encrypted_path,
-                    'created_at' => $d->created_at?->toIso8601String(),
-                ])->all(),
+            'registration_dossiers' => $registrationDossiers,
+            'registration_dossiers_hidden' => !$canRestricted,
         ]);
     }
 
