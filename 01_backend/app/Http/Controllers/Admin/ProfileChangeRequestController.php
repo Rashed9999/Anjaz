@@ -34,7 +34,7 @@ class ProfileChangeRequestController extends Controller
     public function page(Request $request)
     {
         return view('admin-views.amial.kyc.change-requests', [
-            'queue' => $this->requests->pendingQueue(),
+            'queue' => $this->requests->pendingQueueForReviewer($request->user()),
             'fields' => ProfileChangeRequestService::CHANGEABLE,
             'needsDocument' => ProfileChangeRequestService::NEEDS_DOCUMENT,
             'resetsVerification' => ProfileChangeRequestService::RESETS_VERIFICATION,
@@ -104,11 +104,19 @@ class ProfileChangeRequestController extends Controller
     /**
      * حالةُ هويّة حسابٍ واحد — **يُقرأ التاريخُ الذي كان يُجمَع ولا يُقرأ**.
      */
-    public function identityState(int $userId): JsonResponse
+    public function identityState(Request $request, int $userId): JsonResponse
     {
+        $subject = User::findOrFail($userId);
+        try {
+            app(\App\Services\Kyc\KycPrivacyService::class)
+                ->assertReviewerAccess($subject, $request->user(), false);
+        } catch (DomainException $e) {
+            abort(403, $e->getMessage());
+        }
+
         return response()->json([
             'success' => true,
-            'data' => $this->expiry->stateOf(User::findOrFail($userId)),
+            'data' => $this->expiry->stateOf($subject),
             'errors' => (object) [], 'meta' => (object) [],
         ]);
     }
