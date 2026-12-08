@@ -169,11 +169,26 @@ class CustomerCenterController extends Controller
         }
 
         $actorId = (int) $request->user()->id;
+        $filters = [];
+
+        if ($tab === 'transactions') {
+            $filters = $request->validate([
+                'type' => ['nullable', 'string', 'max:64'],
+                'from' => ['nullable', 'date_format:Y-m-d'],
+                'to' => ['nullable', 'date_format:Y-m-d'],
+                'cursor' => ['nullable', 'integer', 'min:1'],
+                'limit' => ['nullable', 'integer', 'min:1', 'max:100'],
+            ]);
+
+            if (!empty($filters['from']) && !empty($filters['to']) && $filters['to'] < $filters['from']) {
+                return $this->error('تاريخ البداية يجب ألا يتجاوز تاريخ النهاية', 422);
+            }
+        }
 
         $data = match ($tab) {
             'overview' => $this->center->overview($customer, $actorId),
             'wallets' => $this->center->wallets($customer, $actorId),
-            'transactions' => $this->center->transactions($customer, $actorId, $request->only(['type', 'from', 'to'])),
+            'transactions' => $this->center->transactions($customer, $actorId, $filters),
             'devices' => $this->center->devices($customer, $actorId),
             'authentication' => $this->center->authentication($customer, $actorId),
             'kyc' => $this->center->kyc($customer, $actorId),
