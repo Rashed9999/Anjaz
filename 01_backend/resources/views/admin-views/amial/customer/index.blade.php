@@ -195,7 +195,7 @@
                     data-id="${u.id}" data-testid="cc-result-${u.id}">
                 <span>${esc(u.name)}
                     ${u.is_frozen ? '<span class="badge bg-danger">مجمَّد</span>' : ''}
-                    ${u.is_kyc_verified ? '<span class="badge bg-success">هوية ✓</span>' : '<span class="badge bg-warning text-dark">هوية ✗</span>'}
+                    ${u.is_kyc_verified === null ? '<span class="badge bg-secondary">حالة الهوية محجوبة</span>' : (u.is_kyc_verified ? '<span class="badge bg-success">هوية ✓</span>' : '<span class="badge bg-warning text-dark">هوية ✗</span>')}
                 </span>
                 <span class="text-muted font-monospace">#${u.id} • ${esc(u.phone)}</span>
             </button>`).join('') + '</div>'
