@@ -500,7 +500,17 @@
                 await loadTab('risk', sequence);
             }
         } catch (error) {
-            await dialog.show(error.message || 'تعذّر تسجيل قرار المراجعة.', 'تعذّر الإجراء');
+            // قد يُنفَّذ القرار في الخادم ثم ينقطع الرد؛ نعيد قراءة الحالة
+            // قبل أن نسمح بإعادة المحاولة حتى لا نكرر قراراً مالياً/رقابياً.
+            if (customerId === current && sequence === customerSequence
+                && document.querySelector('.js-cc-tab.active')?.dataset.tab === 'risk') {
+                await loadTab('risk', sequence);
+            }
+            await dialog.show(
+                (error.message || 'تعذّر تأكيد النتيجة.')
+                    + ' راجع الحالة المحدّثة وسجل التدقيق قبل إعادة المحاولة.',
+                'تعذّر تأكيد الإجراء',
+            );
         } finally {
             button.disabled = false;
             button.dataset.busy = '0';
@@ -1499,9 +1509,11 @@
                 </tr>`;
             }).join('');
 
-            body.innerHTML = `
-                <div class="card p-3 mb-3"><h6>طلبات الأموال المرتبطة بالعميل</h6>
-                    ${table(['الرمز', 'الاتجاه/الطرف', 'المبلغ', 'الحالة', 'رقم العملية', 'التاريخ'],
+            const paymentRequestsHtml = m.payment_requests_status === 'restricted'
+                ? '<div class="alert alert-secondary small mb-0">تفاصيل طلبات الأموال محجوبة؛ تتطلب صلاحية عرض المعاملات المالية.</div>'
+                : (m.payment_requests_status === 'unavailable'
+                    ? '<div class="alert alert-warning small mb-0">مصدر طلبات الأموال غير متاح.</div>'
+                    : table(['الرمز', 'الاتجاه/الطرف', 'المبلغ', 'الحالة', 'رقم العملية', 'التاريخ'],
                         (m.payment_requests || []).map(r => `<tr>
                             <td class="font-monospace small" title="${esc(r.request_ulid)}">${esc(r.short_code)}</td>
                             <td class="small"><span class="badge bg-light text-dark">${esc(directions[r.direction] || r.direction)}</span>
@@ -1510,7 +1522,10 @@
                             <td>${esc(statuses[r.status] || r.status)}</td>
                             <td class="font-monospace small">${esc(r.paid_transaction_id || '—')}</td>
                             <td class="small">${dt(r.paid_at || r.created_at)}</td></tr>`).join(''),
-                        'لا طلبات أموال', 'cc-payment-requests')}
+                        'لا طلبات أموال', 'cc-payment-requests'));
+            body.innerHTML = `
+                <div class="card p-3 mb-3"><h6>طلبات الأموال المرتبطة بالعميل</h6>
+                    ${paymentRequestsHtml}
                 </div>
                 <div class="card p-3"><h6>تذاكر الدعم</h6>
                     ${CAN_MANAGE_TICKETS

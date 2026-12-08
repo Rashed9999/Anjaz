@@ -1173,9 +1173,12 @@ class CustomerCenterService
     public function support(User $customer, int $actorId): array
     {
         $this->logAccess($actorId, $customer->id, 'support');
+        $actor = User::find($actorId);
         $revealPii = $this->canRevealPii($actorId);
+        $canViewTickets = $actor?->hasPlatformPermission('platform.tickets.view') ?? false;
+        $canViewTransactions = $actor?->hasPlatformPermission('platform.transactions.view') ?? false;
 
-        $tickets = Schema::hasTable('support_tickets')
+        $tickets = $canViewTickets && Schema::hasTable('support_tickets')
             ? DB::table('support_tickets')
                 ->where('user_id', $customer->id)
                 ->orderByDesc('id')->limit(50)->get()
@@ -1190,7 +1193,9 @@ class CustomerCenterService
                 ])->all()
             : [];
 
-        $requests = Schema::hasTable('payment_requests')
+        // طلبات الأموال ليست جزءاً من صلاحية قراءة التذاكر؛ نعرضها فقط
+        // لمن يملك صلاحية قراءة المعاملات المالية.
+        $requests = $canViewTransactions && Schema::hasTable('payment_requests')
             ? PaymentRequest::with([
                 'requester:id,f_name,l_name,phone',
                 'recipient:id,f_name,l_name,phone',
@@ -1232,7 +1237,11 @@ class CustomerCenterService
 
         return [
             'tickets' => $tickets,
+            'tickets_status' => !$canViewTickets ? 'restricted'
+                : (Schema::hasTable('support_tickets') ? 'available' : 'unavailable'),
             'payment_requests' => $requests,
+            'payment_requests_status' => !$canViewTransactions ? 'restricted'
+                : (Schema::hasTable('payment_requests') ? 'available' : 'unavailable'),
         ];
     }
 

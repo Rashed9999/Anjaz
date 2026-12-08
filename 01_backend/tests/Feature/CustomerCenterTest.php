@@ -226,6 +226,8 @@ class CustomerCenterTest extends TestCase
         $this->assertStringContainsString("hasPlatformPermission('platform.aml.decide')", $view);
         $this->assertStringContainsString('js-cc-flag-review', $view);
         $this->assertStringContainsString('لن يُعاد تنفيذ التحويل المرفوض', $view);
+        $this->assertStringContainsString("hasPlatformPermission('platform.transactions.view')", file_get_contents(app_path('Services/CustomerCenterService.php')));
+        $this->assertStringContainsString('payment_requests_status', file_get_contents(app_path('Services/CustomerCenterService.php')));
     }
 
     /** زر «تعديل» القديم لا يعود إلى قالب محذوف؛ يفتح العميل في مركزه الحديث. */
