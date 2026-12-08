@@ -816,6 +816,11 @@ class CustomerCenterTest extends TestCase
             'manual_override' => 'blacklist',
             'override_reason' => 'سبب مراجعة AML اختباري',
         ]);
+        $this->customer->forceFill([
+            'declared_legal_name' => 'اسم قانوني معلن',
+            'verified_legal_name' => 'اسم قانوني موثق',
+            'legal_name_status' => 'identity_verified',
+        ])->save();
         $support = $this->platformOperator('967770003390', 'platform_support');
 
         $meta = $this->actingAs($support, 'user')
@@ -828,6 +833,9 @@ class CustomerCenterTest extends TestCase
         $this->assertSame('restricted', $meta['kyc']['status']);
         $this->assertSame('restricted', $meta['risk']['state']);
         $this->assertSame('restricted', $meta['limits']['state']);
+        $this->assertSame('restricted', $meta['profile']['legal_name_status']);
+        $this->assertSame('', $meta['profile']['declared_legal_name']);
+        $this->assertSame('', $meta['profile']['verified_legal_name']);
         $this->assertNull($meta['counters']['open_investigations']);
         $this->assertNull($meta['counters']['pending_kyc_docs']);
         $this->assertNull($meta['counters']['blocked_devices']);
@@ -840,6 +848,8 @@ class CustomerCenterTest extends TestCase
             ->getJson("/admin/amial/customer/{$this->customer->id}/tab/overview")
             ->assertOk()->json('meta');
         $this->assertSame('BLACKLISTED', $ownerMeta['status']['status']);
+        $this->assertSame('identity_verified', $ownerMeta['profile']['legal_name_status']);
+        $this->assertSame('اسم قانوني موثق', $ownerMeta['profile']['verified_legal_name']);
     }
 
     /** @test */
