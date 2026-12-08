@@ -1126,4 +1126,37 @@ class CustomerCenterTest extends TestCase
         $this->assertSame('الطرف المقابل', $meta['flagged'][0]['customer_role_label']);
     }
 
+
+    /** @test */
+    public function search_by_transaction_reference_returns_customer_sender_and_recipient(): void
+    {
+        $sender = User::factory()->create([
+            'type' => CUSTOMER_TYPE, 'phone' => '770003491',
+        ]);
+        $recipient = User::factory()->create([
+            'type' => CUSTOMER_TYPE, 'phone' => '770003492',
+        ]);
+        DB::table('transactions')->insert([
+            'user_id' => $sender->id,
+            'transaction_type' => 'send_money',
+            'transaction_id' => 'TX-CUSTOMER-CENTER-SEARCH-001',
+            'debit' => '500.0000',
+            'credit' => '0.0000',
+            'balance' => '1000.0000',
+            'from_user_id' => $sender->id,
+            'to_user_id' => $recipient->id,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $items = $this->actingAs($this->staff, 'user')
+            ->getJson('/admin/amial/customer/search?q=TX-CUSTOMER-CENTER-SEARCH-001')
+            ->assertOk()->json('meta.items');
+
+        $ids = array_column($items, 'id');
+        $this->assertContains($sender->id, $ids);
+        $this->assertContains($recipient->id, $ids,
+            'البحث بمرجع العملية يجب أن يجد العميل المستلم أيضاً، لا منشئ الحركة فقط');
+    }
+
 }
