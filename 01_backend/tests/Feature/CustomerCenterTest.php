@@ -234,7 +234,8 @@ class CustomerCenterTest extends TestCase
             ->assertOk()
             ->assertJsonPath('meta.devices.0.id', $deviceId)
             ->assertJsonPath('meta.devices.0.is_blocked', true)
-            ->assertJsonPath('meta.devices.0.blocked_by_current_actor', true);
+            ->assertJsonPath('meta.devices.0.blocked_by_current_actor', true)
+            ->assertJsonPath('meta.devices.0.last_seen_at', null);
 
         $this->assertArrayNotHasKey('blocked_by_user_id', $response->json('meta.devices.0'),
             'لا نكشف هوية الموظف الذي حظر الجهاز إلى واجهة مركز العملاء.');
@@ -253,6 +254,10 @@ class CustomerCenterTest extends TestCase
         $this->assertStringContainsString('blocked_by_current_actor', $view);
         $this->assertStringContainsString('cc-owner-dashboard', $view);
         $this->assertStringContainsString("get('/dashboard')", $view);
+        $this->assertStringContainsString('limit_states', $view);
+        $this->assertStringContainsString('موقوف', $view);
+        $this->assertStringContainsString('coverage_state', $view);
+        $this->assertStringContainsString('توافر الجداول والمسارات', $view);
         $supportController = file_get_contents(app_path('Http/Controllers/Api/V1/Amial/SupportConsoleController.php'));
         $this->assertStringContainsString('FOUR_EYES_VIOLATION', $supportController);
         $this->assertStringContainsString("route('admin.support-center.tickets.update'", $view);
@@ -513,6 +518,70 @@ class CustomerCenterTest extends TestCase
         $this->assertSame('unassessed', $overview['state']);
         $this->assertNull($overview['score']);
         $this->assertSame('unassessed', $overview['level']);
+        $this->assertNull($overview['override'],
+            'غياب سجل تقييم المخاطر لا يعني عدم وجود استثناء؛ يجب أن تبقى قيمة الاستثناء مجهولة.');
+    }
+
+    /** @test */
+    public function overview_does_not_fabricate_last_active_from_updated_at(): void
+    {
+        DB::table('users')->where('id', $this->customer->id)->update([
+            'last_active_at' => null,
+            'updated_at' => now(),
+        ]);
+
+        $profile = $this->actingAs($this->staff, 'user')
+            ->getJson("/admin/amial/customer/{$this->customer->id}/tab/overview")
+            ->assertOk()->json('meta.profile');
+
+        $this->assertNull($profile['last_active_at'],
+            'تحديث الملف لا يثبت أن العميل كان نشطاً؛ يجب عرض آخر نشاط مسجل فقط.');
+    }
+
+    /** @test */
+    public function tier_zero_limits_are_labeled_disabled_instead_of_zero_amounts(): void
+    {
+        $this->customer->forceFill([
+            'kyc_tier' => 0,
+            'is_phone_verified' => 0,
+            'is_kyc_verified' => 0,
+        ])->save();
+
+        $limits = $this->actingAs($this->staff, 'user')
+            ->getJson("/admin/amial/customer/{$this->customer->id}/tab/overview")
+            ->assertOk()->json('meta.limits');
+
+        $this->assertSame(0, (int) $limits['tier']);
+        $this->assertSame('disabled', $limits['limit_states']['max_balance']);
+        $this->assertSame('disabled', $limits['limit_states']['max_annual_total']);
+    }
+
+    /** @test */
+    public function sanctions_are_not_reported_clear_without_a_screening_log(): void
+    {
+        $this->customer->forceFill([
+            'sanction_checked' => 1,
+            'sanction_status' => 'clear',
+        ])->save();
+        DB::table('sanction_screening_logs')->where('user_id', $this->customer->id)->delete();
+
+        $risk = $this->actingAs($this->staff, 'user')
+            ->getJson("/admin/amial/customer/{$this->customer->id}/tab/risk")
+            ->assertOk()->json('meta');
+
+        $this->assertSame('not_screened', $risk['sanction_status'],
+            'قيمة clear المخزنة لا تكفي دون دليل فحص محفوظ.');
+    }
+
+    /** @test */
+    public function transactions_tab_discloses_its_partial_source_coverage(): void
+    {
+        $meta = $this->actingAs($this->staff, 'user')
+            ->getJson("/admin/amial/customer/{$this->customer->id}/tab/transactions")
+            ->assertOk()->json('meta');
+
+        $this->assertSame('partial', $meta['coverage_state']);
+        $this->assertStringContainsString('transactions', $meta['coverage_note']);
     }
 
     /** @test */
