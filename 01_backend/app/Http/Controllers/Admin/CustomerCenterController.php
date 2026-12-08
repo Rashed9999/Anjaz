@@ -133,10 +133,19 @@ class CustomerCenterController extends Controller
         }
 
         if (\Illuminate\Support\Facades\Schema::hasTable('transactions')) {
-            $ownerId = DB::table('transactions')->where('transaction_id', $query)->value('user_id');
-            if ($ownerId) {
-                $found = $base()->whereKey($ownerId)->get($columns);
-                if ($found->isNotEmpty()) return $found;
+            $transaction = DB::table('transactions')->where('transaction_id', $query)
+                ->first(['user_id', 'from_user_id', 'to_user_id']);
+            if ($transaction) {
+                $customerIds = collect([
+                    $transaction->user_id ?? null,
+                    $transaction->from_user_id ?? null,
+                    $transaction->to_user_id ?? null,
+                ])->filter()->unique()->values();
+
+                if ($customerIds->isNotEmpty()) {
+                    $found = $base()->whereIn('id', $customerIds)->get($columns);
+                    if ($found->isNotEmpty()) return $found;
+                }
             }
         }
 
