@@ -1184,4 +1184,45 @@ class CustomerCenterTest extends TestCase
         $this->assertNull($items[0]['is_kyc_verified']);
     }
 
+
+    /** @test */
+    public function restricted_kyc_review_hides_personal_sections_from_general_kyc_viewers(): void
+    {
+        $document = KycDocument::create([
+            'user_id' => $this->customer->id,
+            'doc_type' => 'national_id_front',
+            'encrypted_path' => 'encrypted/restricted-kyc-document',
+            'status' => KycDocument::STATUS_APPROVED,
+        ]);
+        app(\App\Services\Kyc\KycPrivacyService::class)
+            ->choose($this->customer, 'restricted_review');
+
+        $compliance = $this->platformOperator('967770003394', 'platform_compliance');
+        $meta = $this->actingAs($compliance, 'user')
+            ->getJson("/admin/amial/customer/{$this->customer->id}/tab/kyc")
+            ->assertOk()->json('meta');
+
+        $this->assertTrue($meta['documents_hidden']);
+        $this->assertCount(0, $meta['documents']);
+        $this->assertTrue($meta['privacy']['hidden']);
+        $this->assertTrue($meta['contact_verification']['hidden']);
+        $this->assertTrue($meta['residence']['hidden']);
+        $this->assertTrue($meta['identity_expiry']['hidden']);
+        $this->assertTrue($meta['regulatory_profile']['hidden']);
+        $this->assertSame([], $meta['regulatory_profile']['fields']);
+        $this->assertTrue($meta['profile_change_requests_hidden']);
+        $this->assertSame([], $meta['profile_change_requests']);
+        $this->assertTrue($meta['registration_dossiers_hidden']);
+        $this->assertSame([], $meta['registration_dossiers']);
+        $this->assertSame('restricted_review', $meta['reconciliation']['state']);
+
+        $ownerMeta = $this->actingAs($this->staff, 'user')
+            ->getJson("/admin/amial/customer/{$this->customer->id}/tab/kyc")
+            ->assertOk()->json('meta');
+        $this->assertFalse($ownerMeta['documents_hidden']);
+        $this->assertCount(1, $ownerMeta['documents']);
+        $this->assertFalse($ownerMeta['regulatory_profile']['hidden']);
+        $this->assertNotNull($document->id);
+    }
+
 }
