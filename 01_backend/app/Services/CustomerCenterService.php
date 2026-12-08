@@ -448,35 +448,67 @@ class CustomerCenterService
         $this->logAccess($actorId, $customer->id, 'wallets');
 
         $main = EMoney::where('user_id', $customer->id)->first();
+        $financialTruth = $this->ledgerReports->walletTruth((int) $customer->id);
 
         $rows = [[
-            'name' => 'المحفظة الرئيسية',
-            'balance' => (string) ($main->current_balance ?? '0'),
-            'reserved' => (string) ($main->held_balance ?? '0'),
-            'pending' => (string) ($main->pending_balance ?? '0'),
+            'name' => 'المحفظة الشخصية',
+            'kind' => 'personal',
+            'ownership_label' => 'شخصية',
+            'balance' => (string) ($financialTruth['operational_balance'] ?? $main?->current_balance ?? '0'),
+            'reserved' => (string) ($main?->held_balance ?? '0'),
+            'pending' => (string) ($main?->pending_balance ?? '0'),
             'currency' => 'YER',
             'status' => (int) ($customer->is_temp_blocked ?? 0) === 1 ? 'مجمَّدة' : 'نشطة',
+            'reconciliation_state' => (string) ($financialTruth['state'] ?? 'unavailable'),
+            'reconciliation_reason' => (string) ($financialTruth['reason'] ?? ''),
+            'total_contributed' => null,
+            'total_disbursed' => null,
         ]];
 
-        // صناديق العائلة: محافظ فعلية للعميل وإن كانت جماعية. وإخفاؤها يجعل
-        // مجموع ما يملكه العميل مجهولاً للموظّف.
-        if (Schema::hasTable('family_funds')) {
+        // رصيد الصندوق الجماعي ليس رصيداً شخصياً للعضو. نعرضه منفصلاً
+        // مع دور العضو ومساهماته وصرفه، ولا نضمّه إلى المتاح في محفظته.
+        if (Schema::hasTable('family_funds') && Schema::hasTable('family_fund_members')) {
             DB::table('family_funds as f')
                 ->join('family_fund_members as m', 'm.fund_id', '=', 'f.id')
                 ->where('m.user_id', $customer->id)
-                ->select('f.name', 'f.balance', 'f.id')
+                ->where('m.status', 'active')
+                ->select([
+                    'f.id', 'f.name', 'f.balance', 'f.held_balance', 'f.status as fund_status',
+                    'm.role as member_role', 'm.total_contributed', 'm.total_disbursed',
+                ])
+                ->orderBy('f.id')
                 ->get()
                 ->each(function ($f) use (&$rows) {
                     $rows[] = [
-                        'name' => 'صندوق عائلة: ' . ($f->name ?? '#' . $f->id),
+                        'name' => 'صندوق مشترك: ' . ($f->name ?? '#' . $f->id),
+                        'kind' => 'shared',
+                        'ownership_label' => 'رصيد جماعي — ليس رصيداً شخصياً',
+                        'member_role' => match ((string) $f->member_role) {
+                            'owner' => 'مالك الصندوق',
+                            'admin' => 'مشرف',
+                            'member' => 'عضو',
+                            'viewer' => 'مشاهد',
+                            default => 'عضوية',
+                        },
                         'balance' => (string) ($f->balance ?? '0'),
-                        'reserved' => '0', 'pending' => '0',
-                        'currency' => 'YER', 'status' => 'مشترك',
+                        'reserved' => (string) ($f->held_balance ?? '0'),
+                        'pending' => '0',
+                        'currency' => 'YER',
+                        'status' => match ((string) $f->fund_status) {
+                            'active' => 'نشط',
+                            'frozen' => 'مجمّد',
+                            'archived' => 'مؤرشف',
+                            default => 'غير معروف',
+                        },
+                        'reconciliation_state' => 'not_applicable',
+                        'reconciliation_reason' => 'رصيد الصندوق المشترك لا يمثل حصة فردية للعضو',
+                        'total_contributed' => (string) ($f->total_contributed ?? '0'),
+                        'total_disbursed' => (string) ($f->total_disbursed ?? '0'),
                     ];
                 });
         }
 
-        return ['wallets' => $rows];
+        return ['wallets' => $rows, 'personal_financial_truth' => $financialTruth];
     }
 
     // ── التبويب ٣: العمليات ─────────────────────────────────────────────
@@ -486,12 +518,10 @@ class CustomerCenterService
         $this->logAccess($actorId, $customer->id, 'transactions');
 
         if (!Schema::hasTable('transactions')) {
-            return ['items' => []];
+            return ['status' => 'unavailable', 'items' => [], 'has_more' => false, 'next_cursor' => null, 'types' => []];
         }
 
-        // الطرفان معاً: `from_user_id` و`to_user_id` إلى جانب `user_id`.
-        // وقصرُها على `user_id` يُخفي عن الموظّف العملياتِ التي كان العميل
-        // **مستقبِلها** — وهي نصف قصّته.
+        $limit = max(1, min(100, (int) ($filters['limit'] ?? 100)));
         $q = DB::table('transactions')
             ->where(fn ($w) => $w->where('user_id', $customer->id)
                 ->orWhere('from_user_id', $customer->id)
@@ -506,22 +536,36 @@ class CustomerCenterService
         if (!empty($filters['to'])) {
             $q->where('created_at', '<=', $filters['to'] . ' 23:59:59');
         }
+        if (!empty($filters['cursor'])) {
+            $q->where('id', '<', (int) $filters['cursor']);
+        }
 
-        $items = $q->orderByDesc('id')->limit(300)->get()
-            ->map(fn ($t) => [
-                'transaction_id' => (string) ($t->transaction_id ?? $t->id),
-                'type' => $this->transactionLabel($t->transaction_type ?? null),
-                'technical_type' => (string) ($t->transaction_type ?? ''),
-                'debit' => (string) ($t->debit ?? '0'),
-                'credit' => (string) ($t->credit ?? '0'),
-                'balance' => (string) ($t->balance ?? '0'),
-                'created_at' => (string) $t->created_at,
-            ])->all();
+        $rows = $q->orderByDesc('id')->limit($limit + 1)->get();
+        $hasMore = $rows->count() > $limit;
+        if ($hasMore) {
+            $rows = $rows->take($limit);
+        }
+        $nextCursor = $hasMore ? (int) $rows->last()->id : null;
+
+        $items = $rows->map(fn ($t) => [
+            'row_id' => (int) $t->id,
+            'transaction_id' => (string) ($t->transaction_id ?? $t->id),
+            'type' => $this->transactionLabel($t->transaction_type ?? null),
+            'technical_type' => (string) ($t->transaction_type ?? ''),
+            'debit' => (string) ($t->debit ?? '0'),
+            'credit' => (string) ($t->credit ?? '0'),
+            'balance' => (string) ($t->balance ?? '0'),
+            'created_at' => (string) $t->created_at,
+        ])->all();
 
         return [
+            'status' => 'available',
             'items' => $items,
             'types' => DB::table('transactions')->distinct()
                 ->orderBy('transaction_type')->pluck('transaction_type')->filter()->values()->all(),
+            'has_more' => $hasMore,
+            'next_cursor' => $nextCursor,
+            'limit' => $limit,
         ];
     }
 
