@@ -472,17 +472,24 @@ class CustomerCenterService
             ? $customer->limit_override
             : (json_decode((string) $customer->limit_override, true) ?: []);
 
-        $limits = app(KycTierService::class)->getLimitsForUser($customer);
+        $tierService = app(KycTierService::class);
+        $tier = $tierService->effectiveTier($customer);
+        $limits = $tierService->getLimitsForUser($customer);
+        $hasDatabasePolicy = Schema::hasTable('kyc_tier_limits')
+            && DB::table('kyc_tier_limits')->where('tier', $tier)->where('is_active', true)->exists();
 
         return [
-            'source' => $override !== [] ? 'استثناء خاصّ بالعميل ضمن سقف المستوى' : 'حدّ مستوى التوثيق',
+            'source' => $override !== []
+                ? 'استثناء خاصّ بالعميل ضمن سقف المستوى'
+                : ($hasDatabasePolicy ? 'سياسة مستوى التوثيق' : 'سياسة افتراضية مضمّنة في النظام'),
+            'policy_source' => $hasDatabasePolicy ? 'database' : 'built_in_default',
             'max_balance' => (string) ($limits['max_balance'] ?? '0'),
             'max_single_transaction' => (string) ($limits['max_single_transaction'] ?? '0'),
             'max_daily_total' => (string) ($limits['max_daily_total'] ?? '0'),
             'max_monthly_total' => (string) ($limits['max_monthly_total'] ?? '0'),
             'max_annual_total' => (string) ($limits['max_annual_total'] ?? '0'),
             'has_override' => $override !== [],
-            'state' => 'configured',
+            'state' => $hasDatabasePolicy ? 'configured' : 'default_policy',
         ];
     }
 
@@ -759,6 +766,13 @@ class CustomerCenterService
                     'doc_type' => $d->doc_type,
                     'doc_label' => KycDocument::TYPE_LABELS[$d->doc_type] ?? $d->doc_type,
                     'status' => $d->status,
+                    'status_label' => match ((string) $d->status) {
+                        KycDocument::STATUS_APPROVED => $d->isUsable() ? 'معتمد وصالح' : 'معتمد لكن منتهي',
+                        KycDocument::STATUS_REJECTED => 'مرفوض',
+                        KycDocument::STATUS_SUPERSEDED => 'استُبدل بمستند أحدث',
+                        default => 'بانتظار المراجعة',
+                    },
+                    'is_usable' => $d->isUsable(),
                     'rejection_reason' => $d->rejection_reason,
                     'ocr_status' => $d->ocr_status ?? 'not_run',
                     'expires_at' => $d->document_expires_at?->format('Y-m-d'),
@@ -1043,21 +1057,44 @@ class CustomerCenterService
     {
         $this->logAccess($actorId, $customer->id, 'notifications');
 
+        if (!Schema::hasTable('amial_notifications')) {
+            return ['status' => 'unavailable', 'items' => []];
+        }
+
+        $notifications = AmialNotification::where('user_id', $customer->id)
+            ->orderByDesc('id')->limit(100)->get();
+        $deliveryAvailable = Schema::hasTable('notification_delivery_logs');
+        $deliveries = $deliveryAvailable && $notifications->isNotEmpty()
+            ? DB::table('notification_delivery_logs')
+                ->where('user_id', $customer->id)
+                ->whereIn('notification_id', $notifications->pluck('id')->all())
+                ->orderByDesc('id')->get()->groupBy('notification_id')
+            : collect();
+
         return [
-            'items' => AmialNotification::where('user_id', $customer->id)
-                ->orderByDesc('id')->limit(100)->get()
-                ->map(fn ($n) => [
+            'status' => 'available',
+            'delivery_status' => $deliveryAvailable ? 'available' : 'unavailable',
+            'items' => $notifications->map(function ($n) use ($deliveries, $deliveryAvailable): array {
+                $latest = $deliveries->get($n->id)?->first();
+
+                return [
                     'type' => $this->notificationTypeLabel($n->type),
                     'technical_type' => (string) $n->type,
                     'title' => (string) $n->title,
                     'body' => (string) $n->body,
-                    // «أُرسل» و«قُرئ» ليسا واحداً: شكوى «لم يصلني إشعار» تُحسم
-                    // بالفرق بينهما — أُرسل ولم يُقرأ مشكلةُ العميل، ولم يُرسل
-                    // مشكلتنا.
-                    'sent_at' => $n->created_at?->toIso8601String(),
+                    'created_at' => $n->created_at?->toIso8601String(),
+                    'delivery_status' => $latest?->status,
+                    'delivery_label' => $this->deliveryStatusLabel($latest?->status, $deliveryAvailable),
+                    'delivery_channel' => $latest?->channel,
+                    'delivery_attempt' => $latest?->attempt,
+                    'delivery_http_status' => $latest?->http_status,
+                    'delivery_accepted_at' => $latest?->accepted_at,
+                    'delivery_failed_at' => $latest?->failed_at,
+                    'delivery_error' => $latest?->error_message ?: $latest?->error_code,
                     'read_at' => $n->read_at?->toIso8601String(),
                     'is_read' => $n->read_at !== null,
-                ])->all(),
+                ];
+            })->all(),
         ];
     }
 
@@ -1067,23 +1104,25 @@ class CustomerCenterService
     {
         $this->logAccess($actorId, $customer->id, 'audit');
 
-        $rows = [];
+        $eventRows = [];
+        $accessRows = [];
 
-        // قرارات الموظّفين على هذا العميل.
+        // قرارات الموظفين على العميل، لا كل قرار اتخذه العميل بصفته فاعلاً
+        // في عملية أخرى؛ هذا يمنع خلط أحداث غير مرتبطة بملف العميل.
         if (Schema::hasTable('audit_decisions')) {
             DB::table('audit_decisions as a')
                 ->leftJoin('users as u', 'u.id', '=', 'a.actor_user_id')
-                ->where(function ($q) use ($customer) {
-                    $q->where('a.subject_id', (string) $customer->id)
-                      ->orWhere('a.actor_user_id', $customer->id);
-                })
+                ->where('a.subject_id', (string) $customer->id)
+                ->when(Schema::hasColumn('audit_decisions', 'subject_type'), fn ($q) => $q->where('a.subject_type', 'user'))
                 ->orderByDesc('a.id')->limit(100)
                 ->selectRaw('a.action, a.decision_code, a.severity, a.reason, a.created_at,
                     a.actor_type, u.f_name, u.l_name')
-                ->get()->each(function ($a) use (&$rows) {
-                    $rows[] = [
+                ->get()->each(function ($a) use (&$eventRows) {
+                    $action = (string) $a->action;
+                    $eventRows[] = [
                         'source' => 'قرار',
-                        'action' => (string) $a->action,
+                        'action' => $action,
+                        'action_label' => $this->auditActionLabel($action),
                         'code' => (string) ($a->decision_code ?? ''),
                         'severity' => (string) ($a->severity ?? 'info'),
                         'note' => (string) ($a->reason ?? ''),
@@ -1093,15 +1132,16 @@ class CustomerCenterService
                 });
         }
 
-        // أحداث أمان الحساب.
         if (Schema::hasTable('account_security_events')) {
             DB::table('account_security_events')
                 ->where('user_id', $customer->id)
                 ->orderByDesc('id')->limit(100)->get()
-                ->each(function ($e) use (&$rows) {
-                    $rows[] = [
+                ->each(function ($e) use (&$eventRows) {
+                    $action = (string) $e->event_type;
+                    $eventRows[] = [
                         'source' => 'أمان',
-                        'action' => (string) $e->event_type,
+                        'action' => $action,
+                        'action_label' => $this->securityEventLabel($action),
                         'code' => '',
                         'severity' => (string) ($e->severity ?? 'info'),
                         'note' => (string) ($e->note ?? ''),
@@ -1111,19 +1151,22 @@ class CustomerCenterService
                 });
         }
 
-        // من اطّلع على بيانات هذا العميل — والوثيقة تشترط تسجيله.
-        // ويُعرَض للمراجع نفسه: «من فتح ملفّي؟» سؤالٌ رقابيّ لا فضول.
+        // سجل الاطلاع منفصل عن قرارات التغيير، ويُقيّد بنوع الكيان حتى لا
+        // تختلط سجلات كيانات أخرى تشترك مصادفةً في المعرّف الرقمي نفسه.
         if (Schema::hasTable('pii_access_logs')) {
             DB::table('pii_access_logs as p')
                 ->leftJoin('users as u', 'u.id', '=', 'p.actor_user_id')
+                ->where('p.subject_type', 'user')
                 ->where('p.subject_id', $customer->id)
-                ->orderByDesc('p.id')->limit(50)
+                ->orderByDesc('p.id')->limit(100)
                 ->selectRaw('p.field_name, p.access_reason, p.created_at, u.f_name, u.l_name')
-                ->get()->each(function ($p) use (&$rows) {
-                    $rows[] = [
+                ->get()->each(function ($p) use (&$accessRows) {
+                    $field = (string) $p->field_name;
+                    $accessRows[] = [
                         'source' => 'اطّلاع',
-                        'action' => (string) $p->field_name,
-                        'code' => '',
+                        'action' => $field,
+                        'action_label' => $this->auditAccessLabel($field),
+                        'code' => $field,
                         'severity' => 'info',
                         'note' => (string) ($p->access_reason ?? ''),
                         'actor' => trim((string) ($p->f_name . ' ' . $p->l_name)) ?: '—',
@@ -1132,11 +1175,17 @@ class CustomerCenterService
                 });
         }
 
-        // مصادر ثلاثة في خطٍّ زمنيٍّ واحد: القصّة لا تُقرأ إن وُزّعت على
-        // ثلاثة جداول يقلّبها الموظّف بيده.
-        usort($rows, fn ($a, $b) => strcmp((string) $b['at'], (string) $a['at']));
+        $sort = fn ($a, $b) => strcmp((string) $b['at'], (string) $a['at']);
+        usort($eventRows, $sort);
+        usort($accessRows, $sort);
+        $items = array_merge($eventRows, $accessRows);
+        usort($items, $sort);
 
-        return ['items' => array_slice($rows, 0, 150)];
+        return [
+            'items' => array_slice($items, 0, 150),
+            'event_items' => array_slice($eventRows, 0, 100),
+            'access_items' => array_slice($accessRows, 0, 100),
+        ];
     }
 
     /** يقبل الأعمدة القديمة النصية والـcasts الحديثة بلا أن يكسر ملف KYC. */
