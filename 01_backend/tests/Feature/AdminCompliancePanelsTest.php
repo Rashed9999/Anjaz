@@ -104,6 +104,7 @@ class AdminCompliancePanelsTest extends TestCase
         ]);
 
         $this->actingAs($this->reviewer, 'user')
+            ->withHeader('Idempotency-Key', 'kyc-panel-approve-own-000001')
             ->postJson("/admin/amial/kyc/documents/{$doc->id}/approve")
             ->assertStatus(422);
 
@@ -127,10 +128,12 @@ class AdminCompliancePanelsTest extends TestCase
 
         // رفضٌ بلا سبب يجعل العميل يرفع الصورة نفسها مرّةً بعد مرّة.
         $this->actingAs($this->reviewer, 'user')
+            ->withHeader('Idempotency-Key', 'kyc-panel-reject-empty-000001')
             ->postJson("/admin/amial/kyc/documents/{$doc->id}/reject", [])
             ->assertStatus(422);
 
         $this->actingAs($this->reviewer, 'user')
+            ->withHeader('Idempotency-Key', 'kyc-panel-reject-valid-000001')
             ->postJson("/admin/amial/kyc/documents/{$doc->id}/reject",
                 ['reason' => 'الصورة غير واضحة — أعد التصوير في ضوء أفضل'])
             ->assertOk();
