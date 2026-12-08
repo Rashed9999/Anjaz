@@ -105,12 +105,47 @@ class CustomerCenterService
     {
         $this->logAccess($actorId, $customer->id, 'overview');
 
-        $wallet = EMoney::where('user_id', $customer->id)->first();
-        $financialTruth = $this->ledgerReports->walletTruth((int) $customer->id);
-        $status = $this->status->resolve($customer);
-        $risk = AmlUserRiskProfile::find($customer->id);
+        $actor = User::find($actorId);
+        $revealPii = $actor?->hasPlatformPermission('platform.customers.pii.reveal') ?? false;
+        $canViewWallets = $actor?->hasPlatformPermission('platform.customers.wallets.view') ?? false;
+        $canViewKyc = $actor?->hasPlatformPermission('platform.customers.kyc.view') ?? false;
+        $canViewRisk = $actor?->hasPlatformPermission('platform.audit.view') ?? false;
+        $canViewSecurity = $actor?->hasPlatformPermission('platform.customers.security.view') ?? false;
+        $canViewSupport = ($actor?->hasPlatformPermission('platform.tickets.manage') ?? false)
+            || ($actor?->hasPlatformPermission('platform.customers.notes.create') ?? false);
 
-        $revealPii = $this->canRevealPii($actorId);
+        $wallet = $canViewWallets ? EMoney::where('user_id', $customer->id)->first() : null;
+        $financialTruth = $canViewWallets
+            ? $this->ledgerReports->walletTruth((int) $customer->id)
+            : ['state' => 'restricted', 'reason' => 'يتطلب عرض البيانات المالية صلاحية المحافظ'];
+        $status = $this->status->resolve($customer);
+        $risk = $canViewRisk ? AmlUserRiskProfile::find($customer->id) : null;
+
+        $kyc = $canViewKyc
+            ? array_merge($this->kycReconciliation($customer), [
+                'status' => 'available',
+                'sanction_status' => $this->sanctionStatus($customer),
+            ])
+            : [
+                'status' => 'restricted',
+                'reconciliation' => [
+                    'state' => 'restricted',
+                    'severity' => 'secondary',
+                    'label' => 'بيانات الهوية محجوبة',
+                    'description' => 'تتطلب تفاصيل التوثيق صلاحية الامتثال.',
+                ],
+            ];
+
+        $notesVisible = $actor?->hasPlatformPermission('platform.customers.notes.create') ?? false;
+
+        $countIfAvailable = static function (bool $allowed, string $table, callable $query): ?int {
+            if (!$allowed || !Schema::hasTable($table)) {
+                return null;
+            }
+
+            return (int) $query();
+        };
+
         return [
             'profile' => [
                 'id' => (int) $customer->id,
@@ -132,47 +167,43 @@ class CustomerCenterService
                 'phone' => $revealPii ? (string) $customer->phone : $this->maskPhone($customer->phone),
                 'email' => $revealPii ? (string) ($customer->email ?? '—') : $this->maskEmail($customer->email),
                 'type' => $this->typeLabel((int) $customer->type),
-                'zone_code' => (string) ($customer->zone_code ?? '—'),
+                'zone_code' => in_array(strtoupper((string) ($customer->zone_code ?? '')), ['', 'UNKNOWN', 'NULL'], true)
+                    ? 'غير مسند' : (string) $customer->zone_code,
                 'registered_at' => $customer->created_at?->toIso8601String(),
                 'last_active_at' => $customer->last_active_at?->toIso8601String()
                     ?? $customer->updated_at?->toIso8601String(),
             ],
             'status' => $status,
-            'wallet' => [
-                // E-Money هو الرصيد التشغيلي. لا يُعرض كـ«متحقَّق» قبل أن
-                // تُقارن به سطور الدفتر في financial_truth أدناه.
+            'wallet' => $canViewWallets ? [
+                'status' => 'available',
                 'current_balance' => (string) ($financialTruth['operational_balance'] ?? $wallet?->current_balance ?? '0'),
-                'held_balance' => (string) ($wallet->held_balance ?? '0'),
-                'pending_balance' => (string) ($wallet->pending_balance ?? '0'),
-                // المتاح = الحاليّ ناقص المحجوز. ويُحسب هنا لا يُترك للموظّف:
-                // من يقرأ «الرصيد ١٠٠٠» ولا يرى «محجوز ٩٠٠» يعِد العميل بما
-                // لا يستطيع.
+                'held_balance' => (string) ($wallet?->held_balance ?? '0'),
+                'pending_balance' => (string) ($wallet?->pending_balance ?? '0'),
                 'available_balance' => bcsub(
-                    (string) ($wallet->current_balance ?? '0'),
-                    (string) ($wallet->held_balance ?? '0'),
+                    (string) ($wallet?->current_balance ?? '0'),
+                    (string) ($wallet?->held_balance ?? '0'),
                     4,
                 ),
-            ],
-            'kyc' => array_merge($this->kycReconciliation($customer), [
-                // NULL ليس «clear»؛ لم تُجرَ الشاشة فلا يجوز أن تطمئن الموظف.
-                'sanction_status' => $this->sanctionStatus($customer),
-            ]),
-            'risk' => $this->riskSummary($risk),
-            'limits' => $this->limits($customer),
+            ] : ['status' => 'restricted'],
+            'kyc' => $kyc,
+            'risk' => $canViewRisk
+                ? $this->riskSummary($risk)
+                : ['state' => 'restricted', 'score' => null, 'level' => 'restricted'],
+            'limits' => $canViewWallets
+                ? $this->limits($customer)
+                : ['state' => 'restricted', 'source' => 'صلاحية مالية مطلوبة', 'has_override' => false],
             'financial_truth' => $financialTruth,
-            'notes' => $this->notes($customer),
+            'notes' => $notesVisible ? $this->notes($customer) : [],
+            'notes_status' => $notesVisible ? 'available' : 'restricted',
             'counters' => [
-                'open_tickets' => Schema::hasTable('support_tickets')
-                    ? DB::table('support_tickets')->where('user_id', $customer->id)
-                        ->whereIn('status', ['open', 'investigating', 'waiting_customer'])->count()
-                    : 0,
-                'open_investigations' => Schema::hasTable('aml_investigations')
-                    ? AmlInvestigation::where('subject_user_id', $customer->id)->open()->count()
-                    : 0,
-                'pending_kyc_docs' => KycDocument::where('user_id', $customer->id)
-                    ->where('status', KycDocument::STATUS_PENDING)->count(),
-                'blocked_devices' => DB::table('user_log_histories')
-                    ->where('user_id', $customer->id)->where('is_blocked', 1)->count(),
+                'open_tickets' => $countIfAvailable($canViewSupport, 'support_tickets', fn () => DB::table('support_tickets')
+                    ->where('user_id', $customer->id)
+                    ->whereIn('status', ['open', 'investigating', 'waiting_customer'])->count()),
+                'open_investigations' => $countIfAvailable($canViewRisk, 'aml_investigations', fn () => AmlInvestigation::where('subject_user_id', $customer->id)->open()->count()),
+                'pending_kyc_docs' => $countIfAvailable($canViewKyc, 'kyc_documents', fn () => KycDocument::where('user_id', $customer->id)
+                    ->where('status', KycDocument::STATUS_PENDING)->count()),
+                'blocked_devices' => $countIfAvailable($canViewSecurity, 'user_log_histories', fn () => DB::table('user_log_histories')
+                    ->where('user_id', $customer->id)->where('is_blocked', 1)->count()),
             ],
         ];
     }
