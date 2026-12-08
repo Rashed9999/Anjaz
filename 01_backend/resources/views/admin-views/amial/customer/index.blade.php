@@ -140,6 +140,7 @@
     const loaded = {};
     let searchSequence = 0;
     let customerSequence = 0;
+    let tabSequence = 0;
     // يصل زر «تعديل» من القائمة القديمة بهذا المعرف. نفتح الملف مباشرة
     // بدلاً من ترك الموظف يبحث ثانية أو إرساله إلى قالب محذوف.
     const requestedCustomer = Number(new URLSearchParams(window.location.search).get('open'));
@@ -178,9 +179,9 @@
 
     async function doSearch() {
         const q = document.getElementById('cc-q').value.trim();
-        if (q.length < 2) return;
         const box = document.getElementById('cc-results');
         const sequence = ++searchSequence;
+        if (q.length < 2) { box.innerHTML = ''; return; }
         box.innerHTML = '<div class="text-muted small">جارٍ البحث…</div>';
         let j;
         try { j = await get('/search?q=' + encodeURIComponent(q)); }
@@ -245,12 +246,13 @@
 
     async function loadTab(tab, sequence = customerSequence) {
         const body = document.getElementById('cc-tab-body');
+        const requestSequence = ++tabSequence;
         body.innerHTML = '<div class="text-muted p-3">جارٍ التحميل…</div>';
         const customerId = current;
         let j;
         try { j = await get(`/${customerId}/tab/${tab}`); }
-        catch (error) { if (sequence === customerSequence && customerId === current) body.innerHTML = '<div class="alert alert-warning">تعذّر تحميل البيانات. حدّث التبويب وحاول مجدداً.</div>'; return; }
-        if (sequence !== customerSequence || customerId !== current) return;
+        catch (error) { if (sequence === customerSequence && customerId === current && requestSequence === tabSequence) body.innerHTML = '<div class="alert alert-warning">تعذّر تحميل البيانات. حدّث التبويب وحاول مجدداً.</div>'; return; }
+        if (sequence !== customerSequence || customerId !== current || requestSequence !== tabSequence) return;
         if (!j.success) { body.innerHTML = `<div class="alert alert-warning">${esc(j.message)}</div>`; return; }
         loaded[tab] = j.meta;
         RENDER[tab](j.meta, body);
@@ -262,6 +264,7 @@
 
         const customerId = current;
         const sequence = customerSequence;
+        const requestSequence = tabSequence;
         const cursor = button.dataset.cursor;
         const previous = loaded.transactions || {};
         button.disabled = true;
@@ -270,7 +273,8 @@
         try {
             const j = await get('/' + customerId + '/tab/transactions?cursor='
                 + encodeURIComponent(cursor) + '&limit=100');
-            if (sequence !== customerSequence || customerId !== current) return;
+            if (sequence !== customerSequence || customerId !== current || requestSequence !== tabSequence
+                || document.querySelector('.js-cc-tab.active')?.dataset.tab !== 'transactions') return;
             if (!j.success) throw new Error(j.message || 'تعذّر تحميل العمليات');
 
             const combined = Object.assign({}, j.meta, {
