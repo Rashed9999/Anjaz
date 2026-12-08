@@ -200,6 +200,17 @@ class KycDocumentController extends Controller
         $doc = KycDocument::findOrFail($id);
         $viewer = $request->user();
 
+        if (!$viewer || !$viewer->hasPlatformPermission('platform.customers.kyc.view')) {
+            abort(403, 'عرض مستندات الهوية يتطلب صلاحية KYC.');
+        }
+
+        $customer = User::findOrFail($doc->user_id);
+        $privacyState = app(\App\Services\Kyc\KycPrivacyService::class)->forUser($customer);
+        if (($privacyState['restricted_review'] ?? false)
+            && !$viewer->hasPlatformPermission('platform.customers.kyc.restricted.view')) {
+            abort(403, 'مستندات المراجعة المقيدة محجوبة عن صلاحيتك.');
+        }
+
         if ($doc->doc_type === KycDocument::TYPE_SELFIE
             && !$viewer->hasPlatformPermission('platform.customers.kyc.biometric.view')) {
             abort(403, 'صورة الوجه محمية بصلاحية بيومترية مستقلة.');
