@@ -811,6 +811,11 @@ class CustomerCenterTest extends TestCase
     /** @test */
     public function overview_does_not_bypass_the_permissions_of_other_customer_tabs(): void
     {
+        AmlUserRiskProfile::create([
+            'user_id' => $this->customer->id,
+            'manual_override' => 'blacklist',
+            'override_reason' => 'سبب مراجعة AML اختباري',
+        ]);
         $support = $this->platformOperator('967770003390', 'platform_support');
 
         $meta = $this->actingAs($support, 'user')
@@ -826,6 +831,15 @@ class CustomerCenterTest extends TestCase
         $this->assertNull($meta['counters']['open_investigations']);
         $this->assertNull($meta['counters']['pending_kyc_docs']);
         $this->assertNull($meta['counters']['blocked_devices']);
+        $this->assertSame('REQUIRES_REVIEW', $meta['status']['status']);
+        $this->assertSame('يتطلب مراجعة إدارية', $meta['status']['label']);
+        $this->assertStringNotContainsString('القائمة السوداء', implode(' ', $meta['status']['reasons']));
+        $this->assertStringNotContainsString('مكافحة غسل الأموال', implode(' ', $meta['status']['reasons']));
+
+        $ownerMeta = $this->actingAs($this->staff, 'user')
+            ->getJson("/admin/amial/customer/{$this->customer->id}/tab/overview")
+            ->assertOk()->json('meta');
+        $this->assertSame('BLACKLISTED', $ownerMeta['status']['status']);
     }
 
     /** @test */
