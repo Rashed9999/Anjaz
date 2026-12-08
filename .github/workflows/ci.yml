@@ -730,7 +730,7 @@ jobs:
   publish-android:
     name: Publish verified Android download
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [apk, backend, flutter, docker, dependency-audit]
+    needs: [structural, apk, backend, flutter, docker, dependency-audit]
     runs-on: ubuntu-latest
     permissions:
       contents: write
