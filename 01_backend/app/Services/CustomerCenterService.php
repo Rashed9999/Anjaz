@@ -844,14 +844,21 @@ class CustomerCenterService
             : [];
 
         $residence = $canRestricted
-            ? app(\App\Services\Kyc\ResidenceVerificationService::class)->forUser($customer)
+            ? array_merge(
+                app(\App\Services\Kyc\ResidenceVerificationService::class)->forUser($customer),
+                ['hidden' => false],
+            )
             : ['hidden' => true, 'state' => 'restricted'];
         $expiry = $canRestricted
-            ? app(\App\Services\Kyc\IdentityExpiryService::class)->stateOf($customer)
+            ? array_merge(
+                app(\App\Services\Kyc\IdentityExpiryService::class)->stateOf($customer),
+                ['hidden' => false],
+            )
             : ['hidden' => true, 'state' => 'restricted'];
 
         $ownership = $canRestricted
             ? [
+                'hidden' => false,
                 'tier_2' => app(\App\Services\Kyc\KycOwnershipGuardService::class)
                     ->assess($customer, 2),
                 'tier_3' => app(\App\Services\Kyc\KycOwnershipGuardService::class)
@@ -863,7 +870,10 @@ class CustomerCenterService
             ];
 
         $reuse = $canRestricted
-            ? app(\App\Services\Kyc\DocumentReuseService::class)->findingsFor($customer)
+            ? array_merge(
+                app(\App\Services\Kyc\DocumentReuseService::class)->findingsFor($customer),
+                ['hidden' => false],
+            )
             : [
                 'hidden' => true,
                 'blockers' => [],
@@ -999,6 +1009,7 @@ class CustomerCenterService
             'documents' => $documents,
             'documents_hidden' => !$canRestricted,
             'contact_verification' => $canRestricted ? [
+                'hidden' => false,
                 'phone_verified' => (bool) ($customer->is_phone_verified ?? false),
                 'email_verified' => (bool) ($customer->is_email_verified ?? false),
                 'email_verified_at' => Schema::hasColumn('users', 'email_verified_at')
@@ -1006,6 +1017,7 @@ class CustomerCenterService
                     : null,
             ] : ['hidden' => true],
             'regulatory_profile' => $canRestricted ? [
+                'hidden' => false,
                 'fields' => $regulatory,
                 'missing' => \App\Support\Kyc\KycProfileFields::missingFor($customer),
                 'updated_at' => Schema::hasColumn('users', 'kyc_fields_updated_at')

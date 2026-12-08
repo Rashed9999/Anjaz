@@ -988,6 +988,7 @@ class CustomerCenterTest extends TestCase
     {
         for ($i = 0; $i < 3; $i++) {
             DB::table('transactions')->insert([
+                'transaction_id' => (string) Str::ulid(),
                 'user_id' => $this->customer->id,
                 'transaction_type' => 'send_money',
                 'debit' => '100.00',

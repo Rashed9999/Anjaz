@@ -6,6 +6,7 @@ use App\Models\KycDocument;
 use App\Models\User;
 use App\Services\Kyc\LegalNameService;
 use App\Services\Kyc\ProfileChangeRequestService;
+use App\Services\PlatformRoleService;
 use App\Services\KycDocumentService;
 use App\Services\KycOcrService;
 use DomainException;
@@ -39,10 +40,13 @@ class CustomerLegalNameLifecycleTest extends TestCase
 
     private function reviewer(): User
     {
-        return User::factory()->create([
+        $reviewer = User::factory()->create([
             'type' => 0,
             'role' => 'super_admin',
         ]);
+        app(PlatformRoleService::class)->assign($reviewer, PlatformRoleService::ADMIN);
+
+        return $reviewer->fresh();
     }
 
     public function test_declared_name_is_four_part_and_history_is_encrypted(): void
