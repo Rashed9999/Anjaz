@@ -732,6 +732,9 @@ class CustomerCenterService
                     'is_active' => (bool) $d->is_active,
                     'is_trusted' => (bool) ($d->is_trusted ?? false),
                     'is_blocked' => (bool) ($d->is_blocked ?? false),
+                    // لا نكشف هوية الموظف الذي اتخذ القرار؛ نرسل فقط إشارة
+                    // تمنع صاحب الحظر من رفعه بنفسه (مبدأ الشخصين).
+                    'blocked_by_current_actor' => (int) ($d->blocked_by_user_id ?? 0) === $actorId,
                     'block_reason' => $d->block_reason ?? null,
                     'last_seen_at' => $d->last_seen_at ?? $d->updated_at,
                 ])->all(),
