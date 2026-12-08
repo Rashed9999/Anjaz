@@ -1101,8 +1101,9 @@
                 </div>
                 <div class="row g-3">
                     <div class="col-lg-6"><div class="card p-3"><h6>عمليات معلّقة</h6>
-                        ${table(['المرجع', 'المبلغ', 'الخطر', 'الحالة'],
+                        ${table(['المرجع', 'دور العميل', 'نوع العملية', 'المبلغ', 'الخطر', 'الحالة'],
                             m.flagged.map(f => `<tr><td class="font-monospace small">${esc(String(f.flag_ulid).slice(0, 10))}…</td>
+                            <td class="small">${esc(f.customer_role_label || '—')}</td><td class="small">${esc(f.transaction_type || '—')}</td>
                             <td>${money(f.amount)}</td><td>${esc(f.risk_score)}</td><td class="small">${esc(f.status)}</td></tr>`).join(''),
                             'لا شيء')}</div></div>
                     <div class="col-lg-6"><div class="card p-3"><h6>القضايا</h6>
