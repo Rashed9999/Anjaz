@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Aml\AmlInvestigation;
 use App\Models\Aml\AmlUserRiskProfile;
+use App\Models\AmialNotification;
 use App\Models\EMoney;
 use App\Models\KycDocument;
 use App\Models\PaymentRequest;
@@ -13,6 +14,7 @@ use App\Services\CustomerStatusResolver;
 use DomainException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -51,6 +53,22 @@ class CustomerCenterTest extends TestCase
         $u = User::factory()->create(['type' => ADMIN_TYPE, 'role' => 'super_admin', 'phone' => $phone]);
         $roleId = DB::table('roles')->whereNull('merchant_user_id')
             ->where('code', 'platform_admin')->value('id');
+        DB::table('admin_user_roles')->insert([
+            'user_id' => $u->id, 'role_id' => $roleId,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        return $u->fresh();
+    }
+
+
+    private function platformOperator(string $phone, string $roleCode): User
+    {
+        $u = User::factory()->create([
+            'type' => ADMIN_TYPE, 'role' => 'admin', 'phone' => $phone,
+        ]);
+        $roleId = DB::table('roles')->whereNull('merchant_user_id')
+            ->where('code', $roleCode)->value('id');
         DB::table('admin_user_roles')->insert([
             'user_id' => $u->id, 'role_id' => $roleId,
             'created_at' => now(), 'updated_at' => now(),
@@ -419,6 +437,7 @@ class CustomerCenterTest extends TestCase
 
         foreach (['escalate_risk', 'update_limits', 'require_kyc'] as $action) {
             $this->actingAs($reader->fresh(), 'user')
+                ->withHeader('Idempotency-Key', 'cc-denied-action-' . $action . '-0001')
                 ->postJson("/admin/amial/customer/{$this->customer->id}/action", [
                     'action' => $action, 'reason' => 'سبب اختباري مكتوب لمنع تنفيذ تعديل بلا صلاحية',
                 ])->assertStatus(422);
@@ -427,6 +446,7 @@ class CustomerCenterTest extends TestCase
         // كتابة ملاحظة صلاحية دعمٍ منفصلة وصريحة، وليست أثراً عرضياً لقراءة
         // الملف. هذا يثبت أن المصفوفة لا تمنع الدعم من عمله المشروع.
         $this->actingAs($reader->fresh(), 'user')
+            ->withHeader('Idempotency-Key', 'cc-support-add-note-0000001')
             ->postJson("/admin/amial/customer/{$this->customer->id}/action", [
                 'action' => 'add_note', 'reason' => 'ملاحظة دعم موثقة بعد تواصل العميل مع المركز',
             ])->assertOk();
@@ -516,6 +536,7 @@ class CustomerCenterTest extends TestCase
         $agent = User::factory()->create(['type' => AGENT_TYPE, 'phone' => '770003411']);
 
         $this->actingAs($this->staff, 'user')
+            ->withHeader('Idempotency-Key', 'cc-agent-target-guard-000001')
             ->postJson("/admin/amial/customer/{$agent->id}/action", [
                 'action' => 'freeze',
                 'reason' => 'اختبار منع توجيه إجراء العميل نحو وكيل',
@@ -751,9 +772,16 @@ class CustomerCenterTest extends TestCase
             ->json('meta.items');
 
         $sources = array_unique(array_column($items, 'source'));
+        $meta = $this->actingAs($this->staff, 'user')
+            ->getJson("/admin/amial/customer/{$this->customer->id}/tab/audit")
+            ->json('meta');
 
         $this->assertContains('قرار', $sources, 'قرارات الموظّفين غائبة عن الخطّ الزمنيّ');
         $this->assertContains('اطّلاع', $sources, 'سجلّ من اطّلع على الملفّ غائب');
+        $this->assertNotContains('اطّلاع', array_column($meta['event_items'], 'source'),
+            'سجلّ الاطلاع يجب ألا يختلط بأحداث وقرارات العميل');
+        $this->assertContains('اطّلاع', array_column($meta['access_items'], 'source'),
+            'يجب فصل سجلّ الاطلاع في مجموعة مستقلة');
     }
 
     // ── الصلاحية ────────────────────────────────────────────────────────
