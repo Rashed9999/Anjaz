@@ -138,6 +138,9 @@
     const DEVICE_UNBLOCK_URL = @json(route('admin.support-center.devices.unblock', ['deviceRowId' => '__DEVICE__']));
     const CAN_MANAGE_TICKETS = @json((bool) auth('user')->user()?->hasPlatformPermission('platform.tickets.manage'));
     const TICKET_UPDATE_URL = @json(route('admin.support-center.tickets.update', ['id' => '__TICKET__']));
+    const CAN_AML_DECIDE = @json((bool) auth('user')->user()?->hasPlatformPermission('platform.aml.decide'));
+    const AML_FLAG_APPROVE_URL = @json(route('admin.amial.aml.flagged.approve', ['ulid' => '__FLAG__']));
+    const AML_FLAG_REJECT_URL = @json(route('admin.amial.aml.flagged.reject', ['ulid' => '__FLAG__']));
     const ALLOWED_TABS = @json($tabs);
     const ALLOWED_ACTIONS = @json($actions);
     const esc = s => String(s ?? '—').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -443,6 +446,61 @@
             }
         } catch (error) {
             await dialog.show(error.message || 'تعذّر تحديث التذكرة.', 'تعذّر الإجراء');
+        } finally {
+            button.disabled = false;
+            button.dataset.busy = '0';
+            button.textContent = originalText;
+        }
+    });
+
+    document.addEventListener('click', async e => {
+        const button = e.target.closest('.js-cc-flag-review');
+        if (!button || button.dataset.busy === '1') return;
+
+        const dialog = window.amialDialog;
+        if (!dialog || !CAN_AML_DECIDE) return;
+
+        const flagUlid = button.dataset.flagUlid;
+        const decision = button.dataset.decision;
+        if (!/^[A-Z0-9]{26}$/.test(flagUlid || '')
+            || !['approve', 'reject'].includes(decision)) return;
+
+        const originalText = button.textContent;
+        const customerId = current;
+        const sequence = customerSequence;
+        button.dataset.busy = '1';
+        button.disabled = true;
+
+        try {
+            const note = await dialog.request(
+                'اكتب سبب قرار المراجعة (١٠ أحرف على الأقل):',
+                {title: decision === 'approve' ? 'تسجيل قبول المراجعة' : 'تسجيل رفض المراجعة', okLabel: 'متابعة'},
+            );
+            if (note === null) return;
+            if (note.trim().length < 10) {
+                await dialog.show('سبب القرار إلزامي ويجب أن يتكوّن من ١٠ أحرف على الأقل.', 'بيانات ناقصة');
+                return;
+            }
+
+            const confirmed = await dialog.ask(
+                'سيُسجَّل قرار ' + (decision === 'approve' ? 'قبول' : 'رفض') + ' المراجعة فقط. لن يُعاد تنفيذ التحويل المرفوض. هل تريد المتابعة؟',
+                {title: 'تأكيد قرار المخاطر', okLabel: 'تسجيل القرار', danger: decision === 'reject'},
+            );
+            if (!confirmed) return;
+
+            button.textContent = 'جارٍ التسجيل…';
+            const template = decision === 'approve' ? AML_FLAG_APPROVE_URL : AML_FLAG_REJECT_URL;
+            const endpoint = template.replace('__FLAG__', encodeURIComponent(flagUlid));
+            const result = await postUrl(endpoint, {note: note.trim()});
+            if (!result.success) throw new Error(result.message || 'رفض الخادم قرار المراجعة');
+
+            await dialog.show(result.message || 'تم تسجيل قرار المراجعة.', 'تم');
+            if (customerId === current && sequence === customerSequence
+                && document.querySelector('.js-cc-tab.active')?.dataset.tab === 'risk') {
+                await loadTab('risk', sequence);
+            }
+        } catch (error) {
+            await dialog.show(error.message || 'تعذّر تسجيل قرار المراجعة.', 'تعذّر الإجراء');
         } finally {
             button.disabled = false;
             button.dataset.busy = '0';
@@ -1361,6 +1419,26 @@
 
         risk(m, body) {
             const p = m.profile;
+            const flagged = m.flagged || [];
+            const investigations = m.investigations || [];
+            const flagHeaders = ['المرجع', 'دور العميل', 'نوع العملية', 'المبلغ', 'الخطر', 'الحالة'];
+            if (CAN_AML_DECIDE) flagHeaders.push('قرار المراجعة');
+            const flagRows = flagged.map(f => {
+                const pending = f.status === 'pending_review';
+                const actions = CAN_AML_DECIDE && pending
+                    ? `<button type="button" class="btn btn-sm btn-outline-success m-1 js-cc-flag-review"
+                            data-flag-ulid="${esc(f.flag_ulid)}" data-decision="approve">تسجيل قبول المراجعة</button>
+                       <button type="button" class="btn btn-sm btn-outline-danger m-1 js-cc-flag-review"
+                            data-flag-ulid="${esc(f.flag_ulid)}" data-decision="reject">تسجيل رفض المراجعة</button>`
+                    : '—';
+                return `<tr><td class="font-monospace small">${esc(String(f.flag_ulid).slice(0, 10))}…</td>
+                    <td class="small">${esc(f.customer_role_label || '—')}</td>
+                    <td class="small">${esc(f.transaction_type || '—')}</td>
+                    <td>${money(f.amount)}</td><td>${esc(f.risk_score)}</td>
+                    <td class="small">${esc(f.status)}</td>
+                    ${CAN_AML_DECIDE ? `<td class="text-nowrap">${actions}</td>` : ''}
+                </tr>`;
+            }).join('');
             body.innerHTML = `
                 <div class="row g-3 mb-3">
                     ${card('درجة الخطر',
@@ -1374,18 +1452,15 @@
                         return card('العقوبات', esc(labels[m.sanction_status] || 'حالة غير موثقة'),
                             m.sanction_status === 'not_screened' ? 'لا نتيجة فحص قابلة للإثبات' : '',
                             m.sanction_status === 'blocked' ? 'border-danger' : (m.sanction_status === 'not_screened' ? 'border-warning' : '')); })()}
-                    ${card('تحقيقات', m.investigations.length)}
+                    ${card('تحقيقات', investigations.length)}
                 </div>
+                ${CAN_AML_DECIDE ? '<div class="alert alert-info py-2 small">قرار قبول/رفض المراجعة يسجّل نتيجة التدقيق فقط؛ لا يعيد تنفيذ العملية المالية التي رُفضت سابقاً.</div>' : ''}
                 <div class="row g-3">
                     <div class="col-lg-6"><div class="card p-3"><h6>عمليات معلّقة</h6>
-                        ${table(['المرجع', 'دور العميل', 'نوع العملية', 'المبلغ', 'الخطر', 'الحالة'],
-                            m.flagged.map(f => `<tr><td class="font-monospace small">${esc(String(f.flag_ulid).slice(0, 10))}…</td>
-                            <td class="small">${esc(f.customer_role_label || '—')}</td><td class="small">${esc(f.transaction_type || '—')}</td>
-                            <td>${money(f.amount)}</td><td>${esc(f.risk_score)}</td><td class="small">${esc(f.status)}</td></tr>`).join(''),
-                            'لا شيء')}</div></div>
+                        ${table(flagHeaders, flagRows, 'لا شيء')}</div></div>
                     <div class="col-lg-6"><div class="card p-3"><h6>القضايا</h6>
                         ${table(['القضية', 'الحالة', 'الأولوية', 'العمر'],
-                            m.investigations.map(i => `<tr><td class="font-monospace small">${esc(i.case_number)}</td>
+                            investigations.map(i => `<tr><td class="font-monospace small">${esc(i.case_number)}</td>
                             <td class="small">${esc(i.status)}</td><td class="small">${esc(i.priority)}</td>
                             <td class="small">${i.age_hours} س</td></tr>`).join(''), 'لا قضايا')}</div></div>
                 </div>`;

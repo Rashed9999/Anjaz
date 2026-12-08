@@ -221,6 +221,11 @@ class CustomerCenterTest extends TestCase
         $this->assertStringContainsString("route('admin.support-center.tickets.update'", $view);
         $this->assertStringContainsString("hasPlatformPermission('platform.tickets.manage')", $view);
         $this->assertStringContainsString('js-cc-ticket-status', $view);
+        $this->assertStringContainsString("route('admin.amial.aml.flagged.approve'", $view);
+        $this->assertStringContainsString("route('admin.amial.aml.flagged.reject'", $view);
+        $this->assertStringContainsString("hasPlatformPermission('platform.aml.decide')", $view);
+        $this->assertStringContainsString('js-cc-flag-review', $view);
+        $this->assertStringContainsString('لن يُعاد تنفيذ التحويل المرفوض', $view);
     }
 
     /** زر «تعديل» القديم لا يعود إلى قالب محذوف؛ يفتح العميل في مركزه الحديث. */
