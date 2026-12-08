@@ -814,33 +814,33 @@ class CustomerCenterService
         }
 
         $revealPii = $this->canRevealPii($actorId);
+        $deviceQuery = DB::table('user_log_histories')
+            ->where('user_id', $customer->id)
+            ->orderByDesc('is_active');
+        if (Schema::hasColumn('user_log_histories', 'last_seen_at')) {
+            $deviceQuery->orderByDesc('last_seen_at');
+        }
+        $devices = $deviceQuery->orderByDesc('created_at')->limit(50)->get()
+            ->map(fn ($d) => [
+                'id' => (int) $d->id,
+                'device_id' => $revealPii ? (string) $d->device_id : '••••' . mb_substr((string) $d->device_id, -6),
+                'device_model' => (string) ($d->device_model ?: '—'),
+                'os' => (string) ($d->os ?: '—'),
+                'app_version' => $d->app_version ?? null,
+                'ip_address' => $revealPii ? (string) ($d->ip_address ?? '') : $this->maskIp((string) ($d->ip_address ?? '')),
+                'is_active' => (bool) ($d->is_active ?? false),
+                'is_trusted' => (bool) ($d->is_trusted ?? false),
+                'is_blocked' => (bool) ($d->is_blocked ?? false),
+                // لا نكشف هوية الموظف الذي اتخذ القرار؛ نرسل فقط إشارة
+                // تمنع صاحب الحظر من رفعه بنفسه (مبدأ الشخصين).
+                'blocked_by_current_actor' => (int) ($d->blocked_by_user_id ?? 0) === $actorId,
+                'block_reason' => $d->block_reason ?? null,
+                'last_seen_at' => $d->last_seen_at ?? null,
+            ])->all();
 
-        return [
-            'status' => 'available',
-            'devices' => DB::table('user_log_histories')
-                ->where('user_id', $customer->id)
-                ->orderByDesc('is_active')->orderByDesc('updated_at')
-                ->limit(50)->get()
-                ->map(fn ($d) => [
-                    'id' => (int) $d->id,
-                    'device_id' => $revealPii ? (string) $d->device_id : '••••' . mb_substr((string) $d->device_id, -6),
-                    'device_model' => (string) ($d->device_model ?: '—'),
-                    'os' => (string) ($d->os ?: '—'),
-                    'app_version' => $d->app_version ?? null,
-                    'ip_address' => $revealPii ? (string) ($d->ip_address ?: '—') : $this->maskIp($d->ip_address),
-                    'is_active' => (bool) $d->is_active,
-                    'is_trusted' => (bool) ($d->is_trusted ?? false),
-                    'is_blocked' => (bool) ($d->is_blocked ?? false),
-                    // لا نكشف هوية الموظف الذي اتخذ القرار؛ نرسل فقط إشارة
-                    // تمنع صاحب الحظر من رفعه بنفسه (مبدأ الشخصين).
-                    'blocked_by_current_actor' => (int) ($d->blocked_by_user_id ?? 0) === $actorId,
-                    'block_reason' => $d->block_reason ?? null,
-                    'last_seen_at' => $d->last_seen_at,
-                ])->all(),
-        ];
+        return ['status' => 'available', 'devices' => $devices];
     }
 
-    // ── التبويب ٥: المصادقة ─────────────────────────────────────────────
 
     public function authentication(User $customer, int $actorId): array
     {
