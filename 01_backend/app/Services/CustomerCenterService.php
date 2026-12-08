@@ -183,10 +183,10 @@ class CustomerCenterService
         $revealPii = $actor?->hasPlatformPermission('platform.customers.pii.reveal') ?? false;
         $canViewWallets = $actor?->hasPlatformPermission('platform.customers.wallets.view') ?? false;
         $canViewKyc = $actor?->hasPlatformPermission('platform.customers.kyc.view') ?? false;
-        $canViewRisk = $actor?->hasPlatformPermission('platform.audit.view') ?? false;
+        $canViewRisk = $actor?->hasPlatformPermission('platform.aml.investigate') ?? false;
+        $canViewDevices = $actor?->hasPlatformPermission('platform.customers.devices.view') ?? false;
         $canViewSecurity = $actor?->hasPlatformPermission('platform.customers.security.view') ?? false;
-        $canViewSupport = ($actor?->hasPlatformPermission('platform.tickets.manage') ?? false)
-            || ($actor?->hasPlatformPermission('platform.customers.notes.create') ?? false);
+        $canViewSupport = $actor?->hasPlatformPermission('platform.tickets.view') ?? false;
 
         $wallet = $canViewWallets ? EMoney::where('user_id', $customer->id)->first() : null;
         $financialTruth = $canViewWallets
@@ -329,7 +329,7 @@ class CustomerCenterService
                 'open_investigations' => $countIfAvailable($canViewRisk, 'aml_investigations', fn () => AmlInvestigation::where('subject_user_id', $customer->id)->open()->count()),
                 'pending_kyc_docs' => $countIfAvailable($canViewKyc, 'kyc_documents', fn () => KycDocument::where('user_id', $customer->id)
                     ->where('status', KycDocument::STATUS_PENDING)->count()),
-                'blocked_devices' => $countIfAvailable($canViewSecurity, 'user_log_histories', fn () => DB::table('user_log_histories')
+                'blocked_devices' => $countIfAvailable($canViewDevices, 'user_log_histories', fn () => DB::table('user_log_histories')
                     ->where('user_id', $customer->id)->where('is_blocked', 1)->count()),
             ],
         ];

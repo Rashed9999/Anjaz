@@ -158,6 +158,27 @@ class CustomerCenterTest extends TestCase
     }
 
     /** @test */
+    public function risk_and_device_tabs_use_domain_permissions_not_audit_or_security_fallbacks(): void
+    {
+        $risk = $this->platformOperator('967770003306', 'platform_risk');
+
+        $this->actingAs($risk, 'user')
+            ->getJson("/admin/amial/customer/{$this->customer->id}/tab/risk")
+            ->assertOk();
+        $this->actingAs($risk, 'user')
+            ->getJson("/admin/amial/customer/{$this->customer->id}/tab/devices")
+            ->assertOk();
+
+        $support = $this->platformOperator('967770003307', 'platform_support');
+        $this->actingAs($support, 'user')
+            ->getJson("/admin/amial/customer/{$this->customer->id}/tab/risk")
+            ->assertForbidden();
+        $this->actingAs($support, 'user')
+            ->getJson("/admin/amial/customer/{$this->customer->id}/tab/devices")
+            ->assertForbidden();
+    }
+
+    /** @test */
     public function all_ten_tabs_answer_from_the_one_screen(): void
     {
         // الشرط الحرفيّ في الفصل. ولو سقط تبويبٌ واحد لعاد الموظّف يقفز بين
