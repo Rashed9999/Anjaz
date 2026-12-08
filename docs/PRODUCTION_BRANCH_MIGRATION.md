@@ -13,7 +13,7 @@
 
 ## Current change
 
-The production deployment and stable Android publication gates are being aligned with the protected `main` branch. The workflow's mocked deployment test data is aligned with `main` as well.
+The production deployment and stable Android publication gates are being aligned with the protected `main` branch. The workflow's mocked deployment test data is aligned with `main` as well. The operator screen is also corrected: legacy roles are preselected for legacy accounts, while accounts using individual permission grants no longer show a role selector that cannot affect their authorization. The old POS-manager list is labelled accurately instead of being presented as the platform RBAC matrix.
 
 The deployment job remains fail-closed: it verifies the repository, configured Coolify branch, current GitHub head, deployment receipt, deployed commit SHA, and healthy application status. A mismatch or missing credential must fail the job rather than deploy an unverified revision.
 
