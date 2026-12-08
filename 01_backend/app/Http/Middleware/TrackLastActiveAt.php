@@ -5,23 +5,34 @@ namespace App\Http\Middleware;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 class TrackLastActiveAt
 {
+    private const TOUCH_INTERVAL_SECONDS = 60;
+
     /**
-     * Handle an incoming request.
+     * Record real activity without writing the users row on every API call.
      *
-     * @param  Request  $request
-     * @param  Closure  $next
-     * @return mixed
+     * A request may arrive every few seconds during an active session. Updating
+     * last_active_at and updated_at on every request creates avoidable write
+     * amplification and makes updated_at look like a profile edit. We touch
+     * last_active_at at most once per minute and leave updated_at unchanged.
      */
     public function handle(Request $request, Closure $next): mixed
     {
-        if ($request->user()->last_active_at == null || Carbon::parse($request->user()->last_active_at)->isPast()) {
-            $request->user()->update([
-                'last_active_at' => now(),
-            ]);
+        $user = $request->user();
+        $lastActiveAt = $user?->last_active_at;
+
+        if ($user && (
+            $lastActiveAt === null
+            || Carbon::parse($lastActiveAt)->lte(now()->subSeconds(self::TOUCH_INTERVAL_SECONDS))
+        )) {
+            DB::table('users')
+                ->where('id', $user->getAuthIdentifier())
+                ->update(['last_active_at' => now()]);
         }
+
         return $next($request);
     }
 }
