@@ -1169,4 +1169,19 @@ class CustomerCenterTest extends TestCase
             'البحث بمرجع العملية يجب أن يجد العميل المستلم أيضاً، لا منشئ الحركة فقط');
     }
 
+
+    /** @test */
+    public function customer_search_does_not_reveal_kyc_status_without_kyc_permission(): void
+    {
+        $this->customer->forceFill(['is_kyc_verified' => 1])->save();
+        $support = $this->platformOperator('967770003393', 'platform_support');
+
+        $items = $this->actingAs($support, 'user')
+            ->getJson('/admin/amial/customer/search?q=770003302')
+            ->assertOk()->json('meta.items');
+
+        $this->assertCount(1, $items);
+        $this->assertNull($items[0]['is_kyc_verified']);
+    }
+
 }
