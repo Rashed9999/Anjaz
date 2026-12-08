@@ -345,6 +345,11 @@ class KycDocumentController extends Controller
             abort(403, 'عرض مستندات الهوية يتطلب صلاحية KYC.');
         }
 
+        if ($document->doc_type === KycDocument::TYPE_SELFIE
+            && !$viewer->hasPlatformPermission('platform.customers.kyc.biometric.view')) {
+            abort(403, 'صورة الوجه محمية بصلاحية بيومترية مستقلة.');
+        }
+
         try {
             app(\App\Services\Kyc\KycPrivacyService::class)
                 ->assertReviewerAccess($document->user_id, $viewer, $decision);
