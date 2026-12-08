@@ -304,8 +304,7 @@ class CustomerCenterService
                 'zone_code' => in_array(strtoupper((string) ($customer->zone_code ?? '')), ['', 'UNKNOWN', 'NULL'], true)
                     ? 'غير مسند' : (string) $customer->zone_code,
                 'registered_at' => $customer->created_at?->toIso8601String(),
-                'last_active_at' => $customer->last_active_at?->toIso8601String()
-                    ?? $customer->updated_at?->toIso8601String(),
+                'last_active_at' => $customer->last_active_at?->toIso8601String(),
             ],
             'status' => $status,
             'wallet' => $canViewWallets ? [
@@ -452,8 +451,8 @@ class CustomerCenterService
 
     private function sanctionStatus(User $customer): string
     {
-        // القيمة الافتراضية clear في users لا تثبت أن فحصاً وقع. لا يتحول
-        // "لم نفحص" إلى براءة لمجرد default في هجرة قديمة.
+        // وجود قيمة clear في users لا يثبت وقوع فحص؛ عند وجود جدول السجل
+        // يصبح أحدث screening log هو الدليل الإلزامي على النتيجة.
         if (!Schema::hasColumn('users', 'sanction_status')
             || !Schema::hasColumn('users', 'sanction_checked')
             || !(bool) $customer->sanction_checked) {
@@ -463,11 +462,17 @@ class CustomerCenterService
         if (Schema::hasTable('sanction_screening_logs')) {
             $latest = DB::table('sanction_screening_logs')->where('user_id', $customer->id)
                 ->orderByDesc('screened_at')->value('result');
-            if ($latest === 'confirmed_match') return 'blocked';
-            if ($latest === 'potential_match') return 'flagged';
-            if ($latest === 'clear') return 'clear';
+
+            return match ($latest) {
+                'confirmed_match' => 'blocked',
+                'potential_match' => 'flagged',
+                'clear' => 'clear',
+                default => 'not_screened',
+            };
         }
 
+        // توافقٌ مع قواعد قديمة لا تحتوي جدول سجل الفحص؛ لا نستخدم
+        // هذا المسار إذا كان جدول الأدلة موجوداً لكنه بلا سجل لهذا العميل.
         return in_array($customer->sanction_status, ['clear', 'flagged', 'blocked'], true)
             ? (string) $customer->sanction_status : 'not_screened';
     }
@@ -590,7 +595,7 @@ class CustomerCenterService
             'source' => $measured ? 'aml_risk_profile' : null,
             // قد تكون القائمة السوداء اليدوية موجودة قبل دورة التقييم؛ لا
             // نخفيها لمجرد أن الدرجة لم تُحسب.
-            'override' => (string) ($profile->manual_override ?? 'none'),
+            'override' => $profile === null ? null : (string) ($profile->manual_override ?? 'none'),
             'override_reason' => $profile?->override_reason,
         ];
     }
@@ -607,8 +612,23 @@ class CustomerCenterService
         $limits = $tierService->getLimitsForUser($customer);
         $hasDatabasePolicy = Schema::hasTable('kyc_tier_limits')
             && DB::table('kyc_tier_limits')->where('tier', $tier)->where('is_active', true)->exists();
+        $limitStates = [];
+        foreach (['max_balance', 'max_single_transaction', 'max_daily_total', 'max_monthly_total', 'max_annual_total'] as $field) {
+            $value = (string) ($limits[$field] ?? '0');
+            if (bccomp($value, '0', 4) !== 0) {
+                $limitStates[$field] = 'configured';
+            } elseif ($field === 'max_annual_total' && in_array($tier, [1, 2], true)) {
+                // الصفر السنوي في المستويين 1 و2 يعني عدم وجود سقف سنوي إضافي.
+                $limitStates[$field] = 'unlimited';
+            } else {
+                // الصفر في بقية الحدود، وكذلك جميع حدود Tier 0، يعني التعطيل.
+                $limitStates[$field] = 'disabled';
+            }
+        }
 
         return [
+            'tier' => $tier,
+            'limit_states' => $limitStates,
             'source' => $override !== []
                 ? 'استثناء خاصّ بالعميل ضمن سقف المستوى'
                 : ($hasDatabasePolicy ? 'سياسة مستوى التوثيق' : 'سياسة افتراضية مضمّنة في النظام'),
@@ -731,7 +751,7 @@ class CustomerCenterService
         $this->logAccess($actorId, $customer->id, 'transactions');
 
         if (!Schema::hasTable('transactions')) {
-            return ['status' => 'unavailable', 'items' => [], 'has_more' => false, 'next_cursor' => null, 'types' => []];
+            return ['status' => 'unavailable', 'coverage_state' => 'unavailable', 'coverage_note' => null, 'items' => [], 'has_more' => false, 'next_cursor' => null, 'types' => []];
         }
 
         $limit = max(1, min(100, (int) ($filters['limit'] ?? 100)));
@@ -773,6 +793,8 @@ class CustomerCenterService
 
         return [
             'status' => 'available',
+            'coverage_state' => 'partial',
+            'coverage_note' => 'هذا السجل يعرض صفوف جدول transactions فقط؛ لا يشمل بالضرورة القيود أو التسويات أو التعديلات التي لم تُنشأ كسجل معاملة هنا. استخدم مركز الدفتر والتقارير للتحقق المالي الكامل.',
             'items' => $items,
             'types' => DB::table('transactions')->distinct()
                 ->orderBy('transaction_type')->pluck('transaction_type')->filter()->values()->all(),
@@ -813,7 +835,7 @@ class CustomerCenterService
                     // تمنع صاحب الحظر من رفعه بنفسه (مبدأ الشخصين).
                     'blocked_by_current_actor' => (int) ($d->blocked_by_user_id ?? 0) === $actorId,
                     'block_reason' => $d->block_reason ?? null,
-                    'last_seen_at' => $d->last_seen_at ?? $d->updated_at,
+                    'last_seen_at' => $d->last_seen_at,
                 ])->all(),
         ];
     }
