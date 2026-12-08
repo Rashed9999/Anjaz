@@ -355,12 +355,22 @@ class CustomerCenterService
     private function securityEventLabel(?string $type): string
     {
         return match ((string) $type) {
-            'PHONE_CHANGED' => 'تم تغيير رقم الهاتف',
+            'PHONE_CHANGED', 'PHONE_CHANGE_APPLIED' => 'تم تغيير رقم الهاتف',
+            'PHONE_CHANGE_REQUESTED' => 'طُلب تغيير رقم الهاتف',
             'PIN_CHANGED' => 'تم تغيير الرمز السرّي',
+            'PIN_RESET' => 'أُعيد تعيين الرمز السرّي',
             'PIN_FAILED' => 'محاولة رمز سرّي فاشلة',
+            'PIN_LOCKED' => 'قُفل الرمز السرّي',
+            'PIN_UNLOCKED' => 'فُتح قفل الرمز السرّي',
             'LOGIN_FAILED' => 'محاولة دخول فاشلة',
             'LOGIN_SUCCESS' => 'تسجيل دخول ناجح',
+            'LOGIN_NEW_DEVICE' => 'دخول من جهاز جديد',
+            'OTP_FAILED', 'OTP_VERIFICATION_FAILED' => 'فشل التحقق برمز لمرة واحدة',
             'PASSWORD_CHANGED' => 'تم تغيير كلمة المرور',
+            'TOKEN_REVOKED_ALL' => 'أُبطلت رموز الدخول',
+            'SECURITY_HOLD_APPLIED' => 'فُرض تعليق أمني',
+            'SECURITY_HOLD_LIFTED' => 'رُفع التعليق الأمني',
+            'KYC_RESUBMITTED' => 'أُعيد تقديم مستندات الهوية',
             default => 'حدث أمني',
         };
     }
@@ -368,9 +378,68 @@ class CustomerCenterService
     private function notificationTypeLabel(?string $type): string
     {
         return match ((string) $type) {
-            'transaction' => 'عملية مالية', 'payment_request' => 'طلب أموال',
-            'kyc' => 'الهوية والتحقق', 'security' => 'أمان الحساب',
-            'support' => 'الدعم', default => 'إشعار',
+            'transaction', 'transaction_success', 'transfer_received', 'transfer_sent' => 'عملية مالية',
+            'payment_request', 'payment_request_received', 'payment_request_paid' => 'طلب أموال',
+            'kyc', 'kyc_verification', 'kyc_approved', 'kyc_rejected' => 'الهوية والتحقق',
+            'security', 'security_alert', 'login_alert' => 'أمان الحساب',
+            'support', 'support_ticket' => 'الدعم',
+            'bill_payment', 'bill_pay' => 'سداد الفواتير',
+            default => 'إشعار',
+        };
+    }
+
+    private function deliveryStatusLabel(?string $status, bool $available): string
+    {
+        if (!$available) return 'بيانات التسليم غير متاحة';
+        if ($status === null || $status === '') return 'لا يوجد سجل تسليم';
+
+        return match ($status) {
+            'queued', 'pending' => 'بانتظار الإرسال',
+            'sending', 'processing' => 'جارٍ الإرسال',
+            'provider_accepted' => 'قبله مزود الخدمة',
+            'delivered' => 'تم التسليم',
+            'read' => 'تمت القراءة',
+            'provider_failed' => 'فشل لدى مزود الخدمة',
+            'permanent_failure' => 'فشل نهائي',
+            default => 'حالة التسليم غير معروفة',
+        };
+    }
+
+    private function auditAccessLabel(string $field): string
+    {
+        return match ($field) {
+            'customer_center:overview' => 'فتح النظرة العامة',
+            'customer_center:wallets' => 'فتح المحافظ',
+            'customer_center:transactions' => 'فتح العمليات',
+            'customer_center:devices' => 'فتح الأجهزة',
+            'customer_center:authentication' => 'فتح المصادقة',
+            'customer_center:kyc' => 'فتح الهوية',
+            'customer_center:risk' => 'فتح المخاطر',
+            'customer_center:support' => 'فتح الدعم',
+            'customer_center:notifications' => 'فتح الإشعارات',
+            'customer_center:audit' => 'فتح سجل التدقيق',
+            'customer_search' => 'البحث عن عميل',
+            default => 'اطلاع على بيانات العميل',
+        };
+    }
+
+    private function auditActionLabel(string $action): string
+    {
+        return match ($action) {
+            'CUSTOMER_FREEZE' => 'تجميد الحساب',
+            'CUSTOMER_UNFREEZE' => 'طلب إلغاء التجميد',
+            'CUSTOMER_SUSPEND' => 'إيقاف الحساب مؤقتاً',
+            'CUSTOMER_ACTIVATE' => 'تفعيل الحساب',
+            'CUSTOMER_CLOSE' => 'طلب إغلاق الحساب',
+            'CUSTOMER_MARK_DECEASED' => 'فتح معاملة وفاة',
+            'CUSTOMER_RESET_PIN' => 'طلب إعادة تعيين PIN',
+            'CUSTOMER_REVOKE_SESSIONS' => 'إلغاء الجلسات المسجلة',
+            'CUSTOMER_REQUIRE_KYC' => 'طلب تحديث الهوية',
+            'CUSTOMER_UPDATE_LIMITS' => 'تعديل حدود العميل',
+            'CUSTOMER_ADD_NOTE' => 'إضافة ملاحظة',
+            'CUSTOMER_ESCALATE_RISK' => 'تصعيد إلى المخاطر',
+            'KYC_TIER_LIMITS_UPDATED' => 'تعديل سياسة حدود التوثيق',
+            default => 'قرار إداري',
         };
     }
 
@@ -574,9 +643,14 @@ class CustomerCenterService
     public function devices(User $customer, int $actorId): array
     {
         $this->logAccess($actorId, $customer->id, 'devices');
+        if (!Schema::hasTable('user_log_histories')) {
+            return ['status' => 'unavailable', 'devices' => []];
+        }
+
         $revealPii = $this->canRevealPii($actorId);
 
         return [
+            'status' => 'available',
             'devices' => DB::table('user_log_histories')
                 ->where('user_id', $customer->id)
                 ->orderByDesc('is_active')->orderByDesc('updated_at')
@@ -602,41 +676,55 @@ class CustomerCenterService
     public function authentication(User $customer, int $actorId): array
     {
         $this->logAccess($actorId, $customer->id, 'authentication');
-
-        $events = Schema::hasTable('account_security_events')
+        $available = Schema::hasTable('account_security_events');
+        $events = $available
             ? DB::table('account_security_events')
                 ->where('user_id', $customer->id)
                 ->orderByDesc('id')->limit(100)->get()
             : collect();
 
+        $groups = [
+            'phone_changes' => [],
+            'pin_changes' => [],
+            'failed_attempts' => [],
+            'other' => [],
+        ];
+        $revealPii = $this->canRevealPii($actorId);
+
+        foreach ($events as $event) {
+            $category = $this->securityEventCategory((string) $event->event_type);
+            $groups[$category][] = $this->securityEvent($event, $revealPii);
+        }
+
         return [
+            'status' => $available ? 'available' : 'unavailable',
+            'event_count' => $available ? $events->count() : null,
             'pin' => [
-                'is_set' => !empty($customer->pin_code ?? $customer->pin ?? null),
+                'is_set' => !empty($customer->transaction_pin),
+                'requires_setup' => (bool) ($customer->requires_pin_setup ?? false),
                 'failed_attempts' => (int) ($customer->pin_failed_attempts ?? 0),
                 'locked_until' => $customer->pin_locked_until ?? null,
             ],
-            // يُفرَّق بين أنواع الأحداث لا تُعرض كتلةً واحدة: تغييرُ الهاتف
-            // أخطر ما يقع على حساب — وهو مدفون بين مئة محاولة دخول لو خُلطا.
-            'phone_changes' => $events->filter(fn ($e) => str_contains((string) $e->event_type, 'PHONE'))
-                ->map(fn ($e) => $this->securityEvent($e))->values()->all(),
-            'pin_changes' => $events->filter(fn ($e) => str_contains((string) $e->event_type, 'PIN')
-                && !str_contains((string) $e->event_type, 'FAILED'))
-                ->map(fn ($e) => $this->securityEvent($e))->values()->all(),
-            'failed_attempts' => $events->filter(fn ($e) => str_contains((string) $e->event_type, 'FAILED'))
-                ->map(fn ($e) => $this->securityEvent($e))->values()->all(),
-            'other' => $events->filter(fn ($e) => !str_contains((string) $e->event_type, 'PHONE')
-                && !str_contains((string) $e->event_type, 'PIN'))
-                ->map(fn ($e) => $this->securityEvent($e))->take(30)->values()->all(),
-        ];
+        ] + $groups;
     }
 
-    private function securityEvent($e): array
+    private function securityEventCategory(string $type): string
+    {
+        return match ($type) {
+            'PHONE_CHANGED', 'PHONE_CHANGE_REQUESTED', 'PHONE_CHANGE_APPLIED' => 'phone_changes',
+            'PIN_CHANGED', 'PIN_RESET', 'PIN_LOCKED', 'PIN_UNLOCKED' => 'pin_changes',
+            'PIN_FAILED', 'LOGIN_FAILED', 'OTP_FAILED', 'OTP_VERIFICATION_FAILED' => 'failed_attempts',
+            default => 'other',
+        };
+    }
+
+    private function securityEvent($e, bool $revealPii = false): array
     {
         return [
             'type' => $this->securityEventLabel($e->event_type),
             'technical_type' => (string) $e->event_type,
             'severity' => (string) ($e->severity ?? 'info'),
-            'ip' => (string) ($e->ip_address ?? '—'),
+            'ip' => $revealPii ? (string) ($e->ip_address ?? '—') : $this->maskIp($e->ip_address ?? null),
             'note' => (string) ($e->note ?? ''),
             'at' => (string) $e->created_at,
         ];
