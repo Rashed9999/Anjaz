@@ -92,7 +92,8 @@ class CustomerCenterController extends Controller
                 'type' => (int) $u->type,
                 'is_frozen' => (int) ($u->is_temp_blocked ?? 0) === 1,
                 // 2 = مرفوض و3 = لم يقدّم؛ كلاهما ليس توثيقاً.
-                'is_kyc_verified' => (int) ($u->is_kyc_verified ?? 0) === 1,
+                'is_kyc_verified' => $request->user()->hasPlatformPermission('platform.customers.kyc.view')
+                    ? (int) ($u->is_kyc_verified ?? 0) === 1 : null,
             ])->all(),
         ]);
     }
