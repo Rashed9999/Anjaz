@@ -968,6 +968,9 @@ class CustomerCenterTest extends TestCase
             ->assertOk()->json('meta.wallets');
         $this->assertNull(collect($invitedRows)->firstWhere('kind', 'shared'),
             'الدعوة غير المقبولة لا تمنح رؤية رصيد الصندوق');
+        $personal = collect($invitedRows)->firstWhere('kind', 'personal');
+        $this->assertNull($personal['balance'],
+            'غياب محفظة تشغيلية لا يجوز عرضه كرصيد صفري مؤكد');
     }
 
     /** @test */
