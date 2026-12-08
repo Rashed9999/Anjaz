@@ -713,7 +713,7 @@ Route::prefix('kyc')->name('kyc.')->group(function () {
             ->middleware('platform:platform.customers.kyc.request')->name('open');
         Route::post('/{id}/decide', [ProfileChangeRequestController::class, 'decide'])
             ->where('id', '[0-9]+')
-            ->middleware('platform:platform.approvals.decide')->name('decide');
+            ->middleware(['platform:platform.customers.kyc.view', 'platform:platform.approvals.decide'])->name('decide');
         Route::get('/users/{userId}/identity-state', [ProfileChangeRequestController::class, 'identityState'])
             ->where('userId', '[0-9]+')
             ->middleware('platform:platform.customers.kyc.view')->name('identity-state');
