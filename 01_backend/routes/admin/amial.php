@@ -676,17 +676,17 @@ Route::prefix('kyc')->name('kyc.')->group(function () {
         ->middleware(['platform:platform.customers.kyc.view', 'platform:platform.customers.freeze', 'throttle:3,1'])
         ->name('center.ai.run');
     // باب قديم للتوافق فقط، لا يظهر ضمن التنقّل اليومي.
-    Route::get('/classic', [$kyc, 'page'])->middleware('platform:platform.customers.freeze')->name('classic');
-    Route::get('/queue', [$kyc, 'queue'])->middleware('platform:platform.customers.freeze')->name('queue');
+    Route::get('/classic', [$kyc, 'page'])->middleware('platform:platform.customers.kyc.view')->name('classic');
+    Route::get('/queue', [$kyc, 'queue'])->middleware('platform:platform.customers.kyc.view')->name('queue');
 
     // القرار النهائي منفصل عن اعتماد المستند المفرد؛ مسار المركز أعلاه هو
     // المدخل اليومي، والمساران التاليان لتوافق الواجهات القديمة فقط.
     Route::get('/activation-queue', [$kyc, 'activationQueue'])
-        ->middleware('platform:platform.customers.freeze')
+        ->middleware('platform:platform.customers.kyc.view')
         ->name('activation-queue');
     Route::post('/users/{id}/activate', [$kyc, 'activateAccount'])
         ->where('id', '[0-9]+')
-        ->middleware(['platform:platform.approvals.decide', 'amial.idempotency'])
+        ->middleware(['platform:platform.customers.kyc.view', 'platform:platform.approvals.decide', 'amial.idempotency'])
         ->name('activate');
 
     Route::get('/documents/{id}/file', [$kyc, 'file'])
