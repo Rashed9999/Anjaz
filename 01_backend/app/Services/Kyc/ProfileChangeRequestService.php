@@ -206,6 +206,9 @@ class ProfileChangeRequestService
             throw new DomainException('الطلبُ ليس بانتظار المراجعة');
         }
 
+        $subject = User::findOrFail((int) $row->user_id);
+        app(KycPrivacyService::class)->assertReviewerAccess($subject, $reviewer, true);
+
         if ((int) $row->user_id === (int) $reviewer->id) {
             throw new DomainException('FOUR_EYES_VIOLATION');
         }
@@ -328,6 +331,31 @@ class ProfileChangeRequestService
                 'r.created_at', 'r.opened_by', 'r.supporting_document_id',
                 'u.f_name', 'u.l_name', 'u.phone',
             ])->map(fn ($r) => (array) $r)->all();
+    }
+
+    /**
+     * طابور المراجع بعد تطبيق حارس الخصوصية على كل عميل.
+     *
+     * @return array<int,array<string,mixed>>
+     */
+    public function pendingQueueForReviewer(User $reviewer, int $limit = 100): array
+    {
+        $privacy = app(KycPrivacyService::class);
+        $visible = [];
+
+        foreach ($this->pendingQueue($limit) as $row) {
+            $subject = User::find((int) $row['user_id']);
+            if (!$subject) continue;
+
+            try {
+                $privacy->assertReviewerAccess($subject, $reviewer, false);
+                $visible[] = $row;
+            } catch (DomainException) {
+                // لا نكشف وجود طلب العميل المقيد لمن لا يملك صلاحية رؤيته.
+            }
+        }
+
+        return $visible;
     }
 
     private function find(int $id): object
