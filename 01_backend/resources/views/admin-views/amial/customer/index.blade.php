@@ -1283,7 +1283,7 @@
             b.dataset.busy = '0';
             b.textContent = originalText;
         }
-    });});
+    });
     if (Number.isInteger(requestedCustomer) && requestedCustomer > 0) {
         openCustomer(requestedCustomer);
     }
