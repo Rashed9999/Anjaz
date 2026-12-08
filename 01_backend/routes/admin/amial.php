@@ -292,7 +292,7 @@ Route::prefix('customer')->name('customer.')->middleware('platform:platform.cust
         $cc = App\Http\Controllers\Admin\CustomerCenterController::class;
 
         Route::get('/', [$cc, 'page'])->name('page');
-        Route::get('/search', [$cc, 'search'])->name('search');
+        Route::get('/search', [$cc, 'search'])->middleware('throttle:60,1')->name('search');
 
         // AMIAL-CUSTOMER-CENTER-OPS-001 — الطوابير العامة داخل المركز نفسه.
         Route::get('/ops/kyc', [$cc, 'operationsKyc'])
@@ -304,7 +304,8 @@ Route::prefix('customer')->name('customer.')->middleware('platform:platform.cust
 
         Route::get('/{id}/tab/{tab}', [$cc, 'tab'])
             ->where(['id' => '[0-9]+', 'tab' => '[a-z]+'])->name('tab');
-        Route::post('/{id}/action', [$cc, 'act'])->where('id', '[0-9]+')->name('action');
+        Route::post('/{id}/action', [$cc, 'act'])->where('id', '[0-9]+')
+            ->middleware('amial.idempotency')->name('action');
     });
 
 
@@ -699,9 +700,9 @@ Route::prefix('kyc')->name('kyc.')->group(function () {
         ->where('id', '[0-9]+')->middleware('platform:platform.customers.freeze')->name('reread');
 
     Route::post('/documents/{id}/approve', [$kyc, 'approve'])
-        ->where('id', '[0-9]+')->middleware('platform:platform.customers.freeze')->name('approve');
+        ->where('id', '[0-9]+')->middleware(['platform:platform.customers.freeze', 'amial.idempotency'])->name('approve');
     Route::post('/documents/{id}/reject', [$kyc, 'reject'])
-        ->where('id', '[0-9]+')->middleware('platform:platform.customers.freeze')->name('reject');
+        ->where('id', '[0-9]+')->middleware(['platform:platform.customers.freeze', 'amial.idempotency'])->name('reject');
 
     // AMIAL-PROFILE-CHANGE-003 — الدعم يفتح الطلب، صاحب الحساب يملؤه،
     // ومراجع آخر يحسمه. لا تعديل مباشر للهوية من لوحة الإدارة.
