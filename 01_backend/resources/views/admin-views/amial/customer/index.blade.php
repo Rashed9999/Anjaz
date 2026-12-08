@@ -1138,8 +1138,11 @@
         },
 
         notifications(m, body) {
-            // «أُرسل» و«قُرئ» عمودان لا واحد: شكوى «لم يصلني إشعار» تُحسم
-            // بالفرق بينهما.
+            if (m.status === 'unavailable') {
+                body.innerHTML = '<div class="alert alert-warning">مصدر الإشعارات غير متاح؛ لا يمكن استنتاج عدم وجود إشعارات.</div>';
+                return;
+            }
+            // إنشاء الإشعار وقبول مزوّد الخدمة وقراءة العميل ثلاث حالات منفصلة.
             body.innerHTML = table(['النوع', 'العنوان', 'إنشاء الإشعار', 'حالة التسليم', 'القراءة'],
                 m.items.map(n => `<tr class="${n.is_read ? '' : 'table-light'}">
                     <td class="small font-monospace">${esc(n.type)}</td>
