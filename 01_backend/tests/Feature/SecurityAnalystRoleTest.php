@@ -305,7 +305,7 @@ class SecurityAnalystRoleTest extends TestCase
         );
 
         $this->assertMatchesRegularExpression(
-            '/<option value="' . $supportRoleId . '" selected>/',
+            '/<option value="' . $supportRoleId . '"\\s+selected>/',
             $html,
             'الدور الحالي لا يظهر محدداً؛ قد يظن المدير أن الموظف بلا دور'
         );
