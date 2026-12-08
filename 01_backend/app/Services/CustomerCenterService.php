@@ -998,10 +998,17 @@ class CustomerCenterService
             'profile' => $this->riskSummary($profile),
             'sanction_status' => $this->sanctionStatus($customer),
             'flagged' => Schema::hasTable('aml_flagged_transactions')
-                ? AmlFlaggedTransaction::where('actor_user_id', $customer->id)
+                ? AmlFlaggedTransaction::where(fn ($q) => $q
+                    ->where('actor_user_id', $customer->id)
+                    ->orWhere('counterparty_user_id', $customer->id))
                     ->orderByDesc('id')->limit(30)->get()
                     ->map(fn ($f) => [
                         'flag_ulid' => $f->flag_ulid,
+                        'customer_role' => (int) $f->actor_user_id === (int) $customer->id
+                            ? 'initiator' : 'counterparty',
+                        'customer_role_label' => (int) $f->actor_user_id === (int) $customer->id
+                            ? 'صاحب العملية' : 'الطرف المقابل',
+                        'transaction_type' => (string) $f->transaction_type,
                         'amount' => (string) $f->amount,
                         'risk_score' => (string) $f->total_risk_score,
                         'status' => $f->current_status,
