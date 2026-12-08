@@ -690,7 +690,7 @@ Route::prefix('kyc')->name('kyc.')->group(function () {
         ->name('activate');
 
     Route::get('/documents/{id}/file', [$kyc, 'file'])
-        ->where('id', '[0-9]+')->middleware('platform:platform.customers.freeze')->name('file');
+        ->where('id', '[0-9]+')->middleware('platform:platform.customers.kyc.view')->name('file');
     // AMIAL-KYC-OCR-001 — الحقول المستخرَجة وإقرارها
     Route::get('/documents/{id}/ocr', [$kyc, 'ocr'])
         ->where('id', '[0-9]+')->middleware('platform:platform.customers.freeze')->name('ocr');
