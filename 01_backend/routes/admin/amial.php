@@ -695,9 +695,9 @@ Route::prefix('kyc')->name('kyc.')->group(function () {
     Route::get('/documents/{id}/ocr', [$kyc, 'ocr'])
         ->where('id', '[0-9]+')->middleware('platform:platform.customers.kyc.view')->name('ocr');
     Route::post('/documents/{id}/fields', [$kyc, 'confirmFields'])
-        ->where('id', '[0-9]+')->middleware(['platform:platform.customers.freeze', 'platform:platform.customers.kyc.view'])->name('fields');
+        ->where('id', '[0-9]+')->middleware(['platform:platform.customers.freeze', 'platform:platform.customers.kyc.view', 'amial.idempotency'])->name('fields');
     Route::post('/documents/{id}/reread', [$kyc, 'reread'])
-        ->where('id', '[0-9]+')->middleware(['platform:platform.customers.freeze', 'platform:platform.customers.kyc.view'])->name('reread');
+        ->where('id', '[0-9]+')->middleware(['platform:platform.customers.freeze', 'platform:platform.customers.kyc.view', 'amial.idempotency'])->name('reread');
 
     Route::post('/documents/{id}/approve', [$kyc, 'approve'])
         ->where('id', '[0-9]+')->middleware(['platform:platform.customers.freeze', 'platform:platform.customers.kyc.view', 'amial.idempotency'])->name('approve');
