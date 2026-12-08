@@ -58,13 +58,15 @@ class CustomerCenterService
     public function ownerDashboard(): array
     {
         $customers = User::query()->where('type', CUSTOMER_TYPE);
+        $hasFrozenColumn = Schema::hasColumn('users', 'is_temp_blocked');
+        $hasKycColumn = Schema::hasColumn('users', 'is_kyc_verified');
         $aggregate = (clone $customers)->selectRaw('COUNT(*) as total_customers');
 
-        if (Schema::hasColumn('users', 'is_temp_blocked')) {
+        if ($hasFrozenColumn) {
             $aggregate->selectRaw('SUM(CASE WHEN is_temp_blocked = 1 THEN 1 ELSE 0 END) as frozen_customers');
         }
 
-        if (Schema::hasColumn('users', 'is_kyc_verified')) {
+        if ($hasKycColumn) {
             $aggregate->selectRaw('SUM(CASE WHEN is_kyc_verified = 1 THEN 1 ELSE 0 END) as kyc_verified_customers');
         }
 
@@ -109,10 +111,10 @@ class CustomerCenterService
 
         return [
             'total_customers' => (int) ($counts->total_customers ?? 0),
-            'frozen_customers' => isset($counts->frozen_customers)
-                ? (int) $counts->frozen_customers : null,
-            'kyc_verified_customers' => isset($counts->kyc_verified_customers)
-                ? (int) $counts->kyc_verified_customers : null,
+            'frozen_customers' => $hasFrozenColumn
+                ? (int) ($counts->frozen_customers ?? 0) : null,
+            'kyc_verified_customers' => $hasKycColumn
+                ? (int) ($counts->kyc_verified_customers ?? 0) : null,
             'new_customers_30_days' => (int) $newCustomers,
             'registration_trend' => $trend,
             'zones' => $zones,
