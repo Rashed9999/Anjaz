@@ -458,6 +458,9 @@ class AdminCompliancePanelsTest extends TestCase
         $this->actingAs($compliance, 'user')
             ->get("/admin/amial/kyc/documents/{$doc->id}/file")
             ->assertForbidden();
+        $this->actingAs($compliance, 'user')
+            ->getJson("/admin/amial/kyc/documents/{$doc->id}/ocr")
+            ->assertForbidden();
     }
 
 }
