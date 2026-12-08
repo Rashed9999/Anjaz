@@ -326,7 +326,7 @@
 
         const action = button.dataset.action;
         const deviceId = button.dataset.deviceId;
-        if (!['block', 'unblock'].includes(action) || !/^\\d+$/.test(deviceId || '')) return;
+        if (!['block', 'unblock'].includes(action) || !/^\d+$/.test(deviceId || '')) return;
 
         const originalText = button.textContent;
         const customerId = current;
