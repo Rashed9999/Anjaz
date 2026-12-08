@@ -648,7 +648,10 @@
     const RENDER = {
         overview(m, body) {
             currentOverview = m;
-            const p = m.profile, s = m.status, w = m.wallet, l = m.limits, f = m.financial_truth;
+            const p = m.profile, s = m.status, w = m.wallet || {}, l = m.limits || {}, f = m.financial_truth || {};
+            const walletVisible = w.status !== 'restricted';
+            const riskVisible = m.risk?.state !== 'restricted';
+            const kycVisible = m.kyc?.status !== 'restricted';
 
             // كلّ الأسباب لا الحالة الظاهرة وحدها: من يرى «مجمَّد» ولا يعرف
             // أنّ هويّته مرفوضة أيضاً سيرفع التجميد ثمّ يتفاجأ.
@@ -678,35 +681,38 @@
 
             body.innerHTML = `
                 <div class="row g-3 mb-3">
-                    ${card('الرصيد التشغيلي', money(w.current_balance),
+                    ${walletVisible ? card('الرصيد التشغيلي', money(w.current_balance),
                         f.state === 'reconciled' ? 'مطابق للدفتر' : (f.reason || 'يتطلب تحققاً'),
-                        f.state === 'reconciled' ? 'border-success' : 'border-danger')}
-                    ${card('المتاح فعلاً', money(w.available_balance), 'محجوز ' + money(w.held_balance),
-                           String(w.held_balance || '0') !== '0' ? 'border-warning' : '')}
-                    ${card('درجة الخطر',
+                        f.state === 'reconciled' ? 'border-success' : 'border-danger')
+                        : card('الأرصدة', 'محجوبة', 'تتطلب صلاحية عرض المحافظ')}
+                    ${walletVisible ? card('المتاح فعلاً', money(w.available_balance), 'محجوز ' + money(w.held_balance),
+                           String(w.held_balance || '0') !== '0' ? 'border-warning' : '') : ''}
+                    ${riskVisible ? card('درجة الخطر',
                            m.risk.state === 'measured' ? esc(m.risk.score) : '—',
                            m.risk.state === 'measured' ? esc(m.risk.level) : 'لم يُحتسب بعد',
                            m.risk.state === 'unassessed' ? 'border-warning'
-                               : (['high','very_high','critical'].includes(m.risk.level) ? 'border-danger' : ''))}
-                    ${card('حالة الهوية', esc(m.kyc.reconciliation.label), esc(m.kyc.reconciliation.description),
+                               : (['high','very_high','critical'].includes(m.risk.level) ? 'border-danger' : ''))
+                           : card('درجة الخطر', 'محجوبة', 'تتطلب صلاحية المخاطر')}
+                    ${kycVisible ? card('حالة الهوية', esc(m.kyc.reconciliation.label), esc(m.kyc.reconciliation.description),
                            m.kyc.reconciliation.severity === 'success' ? 'border-success'
-                               : (m.kyc.reconciliation.severity === 'danger' ? 'border-danger' : 'border-warning'))}
-                    ${card('تذاكر مفتوحة', m.counters.open_tickets)}
-                    ${card('تحقيقات مفتوحة', m.counters.open_investigations, '',
+                               : (m.kyc.reconciliation.severity === 'danger' ? 'border-danger' : 'border-warning'))
+                           : card('حالة الهوية', 'محجوبة', 'تتطلب صلاحية الامتثال')}
+                    ${card('تذاكر مفتوحة', m.counters.open_tickets ?? '—')}
+                    ${card('تحقيقات مفتوحة', m.counters.open_investigations ?? '—', '',
                            m.counters.open_investigations > 0 ? 'border-danger' : '')}
-                    ${card('مستندات تنتظر', m.counters.pending_kyc_docs)}
-                    ${card('أجهزة محظورة', m.counters.blocked_devices)}
+                    ${card('مستندات تنتظر', m.counters.pending_kyc_docs ?? '—')}
+                    ${card('أجهزة محظورة', m.counters.blocked_devices ?? '—')}
                 </div>
 
                 <div class="row g-3">
                     <div class="col-lg-6"><div class="card p-3">
                         <h6>الحدود <span class="badge bg-${l.has_override ? 'warning text-dark' : 'secondary'}">${esc(l.source)}</span></h6>
-                        ${l.state === 'configured' ? table(['الحدّ', 'القيمة'], [
+                        ${['configured', 'default_policy'].includes(l.state) ? table(['الحدّ', 'القيمة'], [
                             ['أقصى رصيد', l.max_balance], ['أقصى عملية', l.max_single_transaction],
                             ['يوميّ', l.max_daily_total], ['شهريّ', l.max_monthly_total],
                             ['سنويّ', l.max_annual_total],
                         ].map(r => `<tr><td>${r[0]}</td><td class="text-end">${r[0] === 'سنويّ' && Number(r[1] || 0) === 0 ? 'لا سقف سنوي إضافي' : money(r[1])}</td></tr>`).join(''), '')
-                        : '<div class="alert alert-warning mb-0 small">لا توجد سياسة حدود نافذة لهذا العميل؛ لا يُفسَّر ذلك كحدّ صفري.</div>'}
+                        : (l.state === 'restricted' ? '<div class="alert alert-secondary mb-0 small">تفاصيل الحدود المالية محجوبة عن هذه الصلاحية.</div>' : '<div class="alert alert-warning mb-0 small">لا توجد سياسة حدود نافذة لهذا العميل؛ لا يُفسَّر ذلك كحدّ صفري.</div>')}
                         {{--
                             AMIAL-LIMIT-SCOPE-001 — **حدٌّ يُعرَض بلا نطاقه.**
 
@@ -741,12 +747,12 @@
 
                     <div class="col-lg-6"><div class="card p-3">
                         <h6>الملاحظات</h6>
-                        <div style="max-height:260px;overflow:auto">${m.notes.length ? m.notes.map(n => `
+                        <div style="max-height:260px;overflow:auto">${m.notes_status === 'restricted' ? '<div class="text-muted small">ملاحظات الدعم محجوبة عن هذه الصلاحية.</div>' : (m.notes.length ? m.notes.map(n => `
                             <div class="border-bottom py-2">
                                 ${n.is_pinned ? '<span class="badge bg-warning text-dark">مثبّتة</span> ' : ''}
                                 <span class="small">${esc(n.body)}</span>
                                 <div class="small text-muted">${esc(n.author)} — ${dt(n.created_at)}</div>
-                            </div>`).join('') : '<div class="text-muted small">لا ملاحظات</div>'}</div>
+                            </div>`).join('') : '<div class="text-muted small">لا ملاحظات</div>')}</div>
                     </div></div>
                 </div>`;
         },
