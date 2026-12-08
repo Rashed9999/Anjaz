@@ -1243,6 +1243,12 @@ class CustomerCenterTest extends TestCase
 
         $compliance = $this->platformOperator('967770003395', 'platform_compliance');
         $this->assertSame([], $service->pendingQueueForReviewer($compliance));
+        try {
+            $service->decide($requestId, $compliance, true);
+            $this->fail('لا يجوز حسم طلب عميل في مراجعة مقيدة دون صلاحية القرار المقيد.');
+        } catch (\DomainException $e) {
+            $this->assertStringContainsString('KYC_RESTRICTED_DECIDE_REQUIRED', $e->getMessage());
+        }
 
         $hidden = $this->actingAs($compliance, 'user')
             ->getJson('/admin/amial/customer/ops/changes')
