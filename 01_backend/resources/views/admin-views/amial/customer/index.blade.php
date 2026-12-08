@@ -151,15 +151,53 @@
         if (!response.ok && body.success === undefined) throw new Error('تعذّر الاتصال بالخادم');
         return body;
     }
+    // تحفظ مفاتيح الطلبات غير المحسومة داخل الصفحة نفسها: إذا انقطع الاتصال
+    // وأعاد الموظف المحاولة بالجسم نفسه، يصل المفتاح نفسه إلى وسيط الخادم.
+    const pendingIdempotencyKeys = new Map();
+
+    function createIdempotencyKey() {
+        if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+            return window.crypto.randomUUID();
+        }
+        if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
+            const bytes = new Uint8Array(16);
+            window.crypto.getRandomValues(bytes);
+            return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+        }
+        return 'cc-' + Date.now() + '-' + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+    }
+
     async function post(p, b) {
+        const requestBody = b || {};
+        const fingerprint = p + ':' + JSON.stringify(requestBody);
+        let idempotencyKey = pendingIdempotencyKeys.get(fingerprint);
+        if (!idempotencyKey) {
+            idempotencyKey = createIdempotencyKey();
+            pendingIdempotencyKeys.set(fingerprint, idempotencyKey);
+        }
+
         const response = await fetch(BASE + p, {
             method: 'POST',
-            headers: {'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': CSRF},
-            body: JSON.stringify(b || {}),
+            headers: {
+                'Accept': 'application/json',
+                'Content-Type': 'application/json',
+                'X-CSRF-TOKEN': CSRF,
+                'Idempotency-Key': idempotencyKey,
+            },
+            body: JSON.stringify(requestBody),
         });
-        const body = await response.json().catch(() => ({}));
-        if (!response.ok && body.success === undefined) throw new Error('تعذّر الاتصال بالخادم');
-        return body;
+        const payload = await response.json().catch(() => ({}));
+
+        if (response.ok && payload.success === true) {
+            pendingIdempotencyKeys.delete(fingerprint);
+        } else if (response.status >= 400 && response.status < 500
+            && payload.code !== 'IDEMPOTENCY_IN_PROGRESS') {
+            // الأخطاء النهائية تحتاج مفتاحاً جديداً بعد تصحيح السبب أو الحالة.
+            pendingIdempotencyKeys.delete(fingerprint);
+        }
+
+        if (!response.ok && payload.success === undefined) throw new Error('تعذّر الاتصال بالخادم');
+        return payload;
     }
 
     async function postUrl(url, body) {
