@@ -1193,8 +1193,8 @@
         if (!ALLOWED_ACTIONS.length || !currentOverview) return;
         const status = currentOverview.status || {};
         const reasons = status.reasons || [];
-        const lifecycle = status.status || '';
-        const frozen = reasons.some(r => String(r).includes('مجمَّد'));
+        const lifecycle = String(status.lifecycle_state || status.status || '').toUpperCase();
+        const frozen = Boolean(status.is_frozen);
         const terminal = ['CLOSED', 'DECEASED'].includes(lifecycle);
         const actions = ALLOWED_ACTIONS.filter(a => {
             if (terminal) return a.code === 'add_note';
