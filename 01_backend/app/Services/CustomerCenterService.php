@@ -261,8 +261,11 @@ class CustomerCenterService
         $pendingBalance = $canViewWallets && $wallet
             ? (string) ($wallet->pending_balance ?? '0')
             : null;
-        $availableBalance = $operationalBalance !== null && $heldBalance !== null
-            ? bcsub((string) $operationalBalance, $heldBalance, 4)
+        // FinancialGuardService::hold() ينقل المبلغ من current_balance
+        // إلى held_balance، ومسار السحب ينقله إلى pending_balance؛ لذلك
+        // current_balance هو المتاح فعلاً. طرح held/pending هنا يخصم الحجز مرتين.
+        $availableBalance = $operationalBalance !== null
+            ? (string) $operationalBalance
             : null;
 
         $countIfAvailable = static function (bool $allowed, string $table, callable $query): ?int {

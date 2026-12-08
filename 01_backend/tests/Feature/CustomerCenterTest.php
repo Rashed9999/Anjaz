@@ -113,6 +113,20 @@ class CustomerCenterTest extends TestCase
             ->assertForbidden();
     }
 
+    /** @test */
+    public function overview_does_not_subtract_held_balance_twice_from_available_balance(): void
+    {
+        $response = $this->actingAs($this->staff, 'user')
+            ->getJson("/admin/amial/customer/{$this->customer->id}/tab/overview")
+            ->assertOk()
+            ->assertJsonPath('meta.wallet.current_balance', '150000.0000')
+            ->assertJsonPath('meta.wallet.held_balance', '20000.0000')
+            ->assertJsonPath('meta.wallet.available_balance', '150000.0000');
+
+        $this->assertSame('unverifiable', $response->json('meta.financial_truth.state'),
+            'غياب حساب الدفتر يجب أن يظهر كغير قابل للتحقق، لا كرصيد متصالح.');
+    }
+
     // ── شرط الوثيقة: شاشة واحدة ─────────────────────────────────────────
 
     /** @test */
