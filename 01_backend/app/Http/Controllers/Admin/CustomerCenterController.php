@@ -265,7 +265,7 @@ class CustomerCenterController extends Controller
         $reveal = $request->user()->hasPlatformPermission('platform.customers.pii.reveal');
 
         $items = collect(
-            app(\App\Services\Kyc\ProfileChangeRequestService::class)->pendingQueue()
+            app(\App\Services\Kyc\ProfileChangeRequestService::class)->pendingQueueForReviewer($request->user())
         )->map(function (array $row) use ($reveal): array {
             return [
                 'id' => (int) $row['id'],
