@@ -167,16 +167,31 @@
         return 'cc-' + Date.now() + '-' + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
     }
 
-    async function post(p, b) {
-        const requestBody = b || {};
-        const fingerprint = p + ':' + JSON.stringify(requestBody);
+    function idempotencyFor(url, requestBody) {
+        const fingerprint = url + ':' + JSON.stringify(requestBody);
         let idempotencyKey = pendingIdempotencyKeys.get(fingerprint);
         if (!idempotencyKey) {
             idempotencyKey = createIdempotencyKey();
             pendingIdempotencyKeys.set(fingerprint, idempotencyKey);
         }
+        return {fingerprint, idempotencyKey};
+    }
 
-        const response = await fetch(BASE + p, {
+    function settleIdempotency(fingerprint, response, payload) {
+        if (response.ok && payload.success !== false) {
+            pendingIdempotencyKeys.delete(fingerprint);
+        } else if (response.status >= 400 && response.status < 500
+            && payload.code !== 'IDEMPOTENCY_IN_PROGRESS') {
+            // الأخطاء النهائية تحتاج مفتاحاً جديداً بعد تصحيح السبب أو الحالة.
+            pendingIdempotencyKeys.delete(fingerprint);
+        }
+    }
+
+    async function post(p, b) {
+        const requestBody = b || {};
+        const requestUrl = BASE + p;
+        const {fingerprint, idempotencyKey} = idempotencyFor(requestUrl, requestBody);
+        const response = await fetch(requestUrl, {
             method: 'POST',
             headers: {
                 'Accept': 'application/json',
@@ -187,26 +202,27 @@
             body: JSON.stringify(requestBody),
         });
         const payload = await response.json().catch(() => ({}));
-
-        if (response.ok && payload.success === true) {
-            pendingIdempotencyKeys.delete(fingerprint);
-        } else if (response.status >= 400 && response.status < 500
-            && payload.code !== 'IDEMPOTENCY_IN_PROGRESS') {
-            // الأخطاء النهائية تحتاج مفتاحاً جديداً بعد تصحيح السبب أو الحالة.
-            pendingIdempotencyKeys.delete(fingerprint);
-        }
+        settleIdempotency(fingerprint, response, payload);
 
         if (!response.ok && payload.success === undefined) throw new Error('تعذّر الاتصال بالخادم');
         return payload;
     }
 
     async function postUrl(url, body) {
+        const requestBody = body || {};
+        const {fingerprint, idempotencyKey} = idempotencyFor(url, requestBody);
         const response = await fetch(url, {
             method: 'POST',
-            headers: {'Accept':'application/json','Content-Type':'application/json','X-CSRF-TOKEN':CSRF},
-            body: JSON.stringify(body || {}),
+            headers: {
+                'Accept': 'application/json',
+                'Content-Type': 'application/json',
+                'X-CSRF-TOKEN': CSRF,
+                'Idempotency-Key': idempotencyKey,
+            },
+            body: JSON.stringify(requestBody),
         });
         const payload = await response.json().catch(() => ({}));
+        settleIdempotency(fingerprint, response, payload);
         if (!response.ok) throw new Error(payload.message || ('خطأ ' + response.status));
         return payload;
     }
