@@ -1180,6 +1180,7 @@ class CustomerCenterService
                 ->where('user_id', $customer->id)
                 ->orderByDesc('id')->limit(50)->get()
                 ->map(fn ($t) => [
+                    'id' => (int) $t->id,
                     'ticket_number' => (string) ($t->ticket_number ?? $t->id),
                     'subject' => (string) ($t->subject ?? '—'),
                     'status' => (string) ($t->status ?? '—'),

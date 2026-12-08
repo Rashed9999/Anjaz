@@ -136,6 +136,8 @@
     const CAN_MANAGE_DEVICE_SESSIONS = @json((bool) auth('user')->user()?->hasPlatformPermission('platform.customers.sessions'));
     const DEVICE_BLOCK_URL = @json(route('admin.support-center.devices.block', ['deviceRowId' => '__DEVICE__']));
     const DEVICE_UNBLOCK_URL = @json(route('admin.support-center.devices.unblock', ['deviceRowId' => '__DEVICE__']));
+    const CAN_MANAGE_TICKETS = @json((bool) auth('user')->user()?->hasPlatformPermission('platform.tickets.manage'));
+    const TICKET_UPDATE_URL = @json(route('admin.support-center.tickets.update', ['id' => '__TICKET__']));
     const ALLOWED_TABS = @json($tabs);
     const ALLOWED_ACTIONS = @json($actions);
     const esc = s => String(s ?? '—').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -383,6 +385,64 @@
             }
         } catch (error) {
             await dialog.show(error.message || 'تعذّر تنفيذ الإجراء. لم نعتبره ناجحاً.', 'تعذّر الإجراء');
+        } finally {
+            button.disabled = false;
+            button.dataset.busy = '0';
+            button.textContent = originalText;
+        }
+    });
+
+    document.addEventListener('click', async e => {
+        const button = e.target.closest('.js-cc-ticket-status');
+        if (!button || button.dataset.busy === '1') return;
+
+        const dialog = window.amialDialog;
+        if (!dialog || !CAN_MANAGE_TICKETS) return;
+
+        const ticketId = button.dataset.ticketId;
+        const nextStatus = button.dataset.nextStatus;
+        const label = button.dataset.label || 'تحديث التذكرة';
+        if (!/^\\d+$/.test(ticketId || '')
+            || !['investigating', 'waiting_customer', 'resolved', 'closed'].includes(nextStatus)) return;
+
+        const reason = await dialog.request(
+            'اكتب ملاحظة توثّق «' + label + '» (١٠ أحرف على الأقل):',
+            {title: 'تحديث تذكرة الدعم', okLabel: 'متابعة'},
+        );
+        if (reason === null) return;
+        if (reason.trim().length < 10) {
+            await dialog.show('الملاحظة إلزامية ويجب أن تتكوّن من ١٠ أحرف على الأقل.', 'بيانات ناقصة');
+            return;
+        }
+
+        const confirmed = await dialog.ask(
+            'سيتم تغيير حالة التذكرة إلى «' + label + '». هل تريد المتابعة؟',
+            {title: 'تأكيد تحديث التذكرة', okLabel: 'تحديث'},
+        );
+        if (!confirmed) return;
+
+        const originalText = button.textContent;
+        const customerId = current;
+        const sequence = customerSequence;
+        button.dataset.busy = '1';
+        button.disabled = true;
+        button.textContent = 'جارٍ الحفظ…';
+
+        try {
+            const endpoint = TICKET_UPDATE_URL.replace('__TICKET__', encodeURIComponent(ticketId));
+            const result = await postUrl(endpoint, {
+                status: nextStatus,
+                resolution_note: reason.trim(),
+            });
+            if (!result.success) throw new Error(result.message || 'رفض الخادم تحديث التذكرة');
+
+            await dialog.show(result.message || 'تم تحديث التذكرة.', 'تم');
+            if (customerId === current && sequence === customerSequence
+                && document.querySelector('.js-cc-tab.active')?.dataset.tab === 'support') {
+                await loadTab('support', sequence);
+            }
+        } catch (error) {
+            await dialog.show(error.message || 'تعذّر تحديث التذكرة.', 'تعذّر الإجراء');
         } finally {
             button.disabled = false;
             button.dataset.busy = '0';
@@ -1334,6 +1394,36 @@
         support(m, body) {
             const directions = {outgoing: 'طلبه العميل', incoming: 'طُلب منه'};
             const statuses = {pending: 'بانتظار الموافقة', paid: 'مدفوع', declined: 'مرفوض', cancelled: 'ملغى', expired: 'منتهٍ'};
+            const ticketStatuses = {
+                open: 'مفتوحة', investigating: 'قيد المعالجة',
+                waiting_customer: 'بانتظار العميل', resolved: 'تم الحل', closed: 'مغلقة',
+            };
+            const transitions = {
+                open: [['investigating', 'بدء المعالجة']],
+                investigating: [['waiting_customer', 'انتظار العميل'], ['resolved', 'حل التذكرة']],
+                waiting_customer: [['investigating', 'استئناف المعالجة'], ['resolved', 'حل التذكرة']],
+                resolved: [['closed', 'إغلاق التذكرة']],
+                closed: [],
+            };
+            const ticketHeaders = ['الرقم', 'الموضوع', 'الحالة', 'الأولوية', 'آخر تحديث'];
+            if (CAN_MANAGE_TICKETS) ticketHeaders.push('الإجراء');
+            const ticketRows = (m.tickets || []).map(t => {
+                const id = Number(t.id);
+                const canUpdate = CAN_MANAGE_TICKETS && Number.isSafeInteger(id) && id > 0;
+                const buttons = canUpdate ? (transitions[t.status] || []).map(([nextStatus, label]) =>
+                    `<button type="button" class="btn btn-sm btn-outline-primary m-1 js-cc-ticket-status"
+                        data-ticket-id="${id}" data-next-status="${nextStatus}" data-label="${esc(label)}">${esc(label)}</button>`
+                ).join('') : '';
+                return `<tr>
+                    <td class="font-monospace small">${esc(t.ticket_number)}</td>
+                    <td>${esc(t.subject)}</td>
+                    <td>${esc(ticketStatuses[t.status] || t.status)}</td>
+                    <td>${esc(t.priority)}</td>
+                    <td class="small">${dt(t.updated_at)}</td>
+                    ${CAN_MANAGE_TICKETS ? `<td class="text-nowrap">${buttons || '—'}</td>` : ''}
+                </tr>`;
+            }).join('');
+
             body.innerHTML = `
                 <div class="card p-3 mb-3"><h6>طلبات الأموال المرتبطة بالعميل</h6>
                     ${table(['الرمز', 'الاتجاه/الطرف', 'المبلغ', 'الحالة', 'رقم العملية', 'التاريخ'],
@@ -1348,10 +1438,10 @@
                         'لا طلبات أموال', 'cc-payment-requests')}
                 </div>
                 <div class="card p-3"><h6>تذاكر الدعم</h6>
-                    ${table(['الرقم', 'الموضوع', 'الحالة', 'الأولوية', 'آخر تحديث'],
-                        m.tickets.map(t => `<tr><td class="font-monospace small">${esc(t.ticket_number)}</td>
-                            <td>${esc(t.subject)}</td><td>${esc(t.status)}</td><td>${esc(t.priority)}</td>
-                            <td class="small">${dt(t.updated_at)}</td></tr>`).join(''), 'لا تذاكر', 'cc-support')}
+                    ${CAN_MANAGE_TICKETS
+                        ? '<div class="small text-muted mb-2">يمكن تحديث حالة التذكرة مع تسجيل سبب الإجراء في سجلها.</div>'
+                        : '<div class="small text-muted mb-2">عرض فقط — إدارة التذاكر تتطلب صلاحية مستقلة.</div>'}
+                    ${table(ticketHeaders, ticketRows, 'لا تذاكر', 'cc-support')}
                 </div>`;
         },
 

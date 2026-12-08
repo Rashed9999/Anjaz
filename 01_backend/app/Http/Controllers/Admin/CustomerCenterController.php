@@ -29,7 +29,7 @@ class CustomerCenterController extends Controller
         'authentication' => 'platform.customers.security.view',
         'kyc' => 'platform.customers.kyc.view',
         'risk' => 'platform.audit.view',
-        'support' => 'platform.tickets.manage',
+        'support' => 'platform.tickets.view',
         'notifications' => 'platform.customers.notifications.view',
         'audit' => 'platform.audit.view',
     ];

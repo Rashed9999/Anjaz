@@ -116,6 +116,48 @@ class CustomerCenterTest extends TestCase
     // ── شرط الوثيقة: شاشة واحدة ─────────────────────────────────────────
 
     /** @test */
+    public function support_tab_is_readable_by_support_and_ticket_updates_are_audited(): void
+    {
+        $ticketId = DB::table('support_tickets')->insertGetId([
+            'ticket_number' => 'TKT-CC-000001',
+            'user_id' => $this->customer->id,
+            'opened_by_admin_id' => $this->staff->id,
+            'assigned_admin_id' => $this->staff->id,
+            'category' => 'other',
+            'priority' => 'normal',
+            'status' => 'open',
+            'subject' => 'اختبار تذكرة مركز العملاء',
+            'description' => 'تذكرة اختبار للتحقق من ربط إجراءات الدعم.',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $support = $this->platformOperator('967770003305', 'platform_support');
+        $this->actingAs($support, 'user')
+            ->getJson("/admin/amial/customer/{$this->customer->id}/tab/support")
+            ->assertOk()
+            ->assertJsonPath('meta.tickets.0.id', $ticketId);
+
+        $this->actingAs($this->staff, 'user')
+            ->postJson("/admin/support-center/tickets/{$ticketId}/update", [
+                'status' => 'investigating',
+                'resolution_note' => 'بدأ الموظف مراجعة البلاغ والتواصل مع العميل لتحديد الحل المناسب.',
+            ])
+            ->assertOk()
+            ->assertJsonPath('success', true);
+
+        $this->assertDatabaseHas('support_tickets', [
+            'id' => $ticketId,
+            'status' => 'investigating',
+        ]);
+        $this->assertDatabaseHas('support_ticket_events', [
+            'ticket_id' => $ticketId,
+            'event_type' => 'status_changed',
+            'new_value' => 'investigating',
+        ]);
+    }
+
+    /** @test */
     public function all_ten_tabs_answer_from_the_one_screen(): void
     {
         // الشرط الحرفيّ في الفصل. ولو سقط تبويبٌ واحد لعاد الموظّف يقفز بين
@@ -176,6 +218,9 @@ class CustomerCenterTest extends TestCase
         $this->assertStringContainsString("get('/dashboard')", $view);
         $supportController = file_get_contents(app_path('Http/Controllers/Api/V1/Amial/SupportConsoleController.php'));
         $this->assertStringContainsString('FOUR_EYES_VIOLATION', $supportController);
+        $this->assertStringContainsString("route('admin.support-center.tickets.update'", $view);
+        $this->assertStringContainsString("hasPlatformPermission('platform.tickets.manage')", $view);
+        $this->assertStringContainsString('js-cc-ticket-status', $view);
     }
 
     /** زر «تعديل» القديم لا يعود إلى قالب محذوف؛ يفتح العميل في مركزه الحديث. */
