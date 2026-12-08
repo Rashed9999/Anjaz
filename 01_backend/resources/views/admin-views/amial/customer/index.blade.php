@@ -721,9 +721,11 @@
                         <div class="small text-muted">${esc(p.type)} • ${esc(p.zone_code)} • مسجَّل ${dt(p.registered_at)}</div>
                         <div class="small mt-1">
                             <strong>حالة الاسم:</strong> ${esc(p.legal_name_status_label || '—')}
-                            ${p.verified_legal_name
-                                ? '<span class="badge bg-success ms-1">اسم قانوني موثق</span>'
-                                : '<span class="badge bg-warning text-dark ms-1">غير موثق بالهوية</span>'}
+                            ${p.legal_name_status === 'restricted'
+                                ? '<span class="badge bg-secondary ms-1">حالة الاسم محجوبة</span>'
+                                : (p.verified_legal_name
+                                    ? '<span class="badge bg-success ms-1">اسم قانوني موثق</span>'
+                                    : '<span class="badge bg-warning text-dark ms-1">غير موثق بالهوية</span>')}
                         </div>
                         ${p.declared_legal_name && p.verified_legal_name && p.declared_legal_name !== p.verified_legal_name
                             ? `<div class="small text-warning mt-1"><strong>المصرّح به:</strong> ${esc(p.declared_legal_name)}</div>`
