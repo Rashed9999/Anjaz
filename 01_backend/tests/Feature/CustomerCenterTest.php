@@ -1111,7 +1111,10 @@ class CustomerCenterTest extends TestCase
         $view = file_get_contents(resource_path('views/admin-views/amial/customer/index.blade.php'));
 
         $this->assertStringContainsString('const pendingIdempotencyKeys = new Map();', $view);
-        $this->assertStringContainsString("'Idempotency-Key': idempotencyKey", $view);
+        $this->assertSame(2, substr_count($view, "'Idempotency-Key': idempotencyKey"),
+            'كل مساري POST في مركز العملاء يجب أن يرسلا مفتاح منع التكرار');
+        $this->assertStringContainsString('idempotencyFor(requestUrl, requestBody)', $view);
+        $this->assertStringContainsString('idempotencyFor(url, requestBody)', $view);
         $this->assertStringContainsString('pendingIdempotencyKeys.get(fingerprint)', $view);
         $this->assertStringContainsString('pendingIdempotencyKeys.delete(fingerprint)', $view);
     }
