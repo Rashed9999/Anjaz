@@ -178,6 +178,19 @@ class CustomerCenterService
 
         $notesVisible = $actor?->hasPlatformPermission('platform.customers.notes.create') ?? false;
 
+        $operationalBalance = $canViewWallets
+            ? ($financialTruth['operational_balance'] ?? $wallet?->current_balance)
+            : null;
+        $heldBalance = $canViewWallets && $wallet
+            ? (string) ($wallet->held_balance ?? '0')
+            : null;
+        $pendingBalance = $canViewWallets && $wallet
+            ? (string) ($wallet->pending_balance ?? '0')
+            : null;
+        $availableBalance = $operationalBalance !== null && $heldBalance !== null
+            ? bcsub((string) $operationalBalance, $heldBalance, 4)
+            : null;
+
         $countIfAvailable = static function (bool $allowed, string $table, callable $query): ?int {
             if (!$allowed || !Schema::hasTable($table)) {
                 return null;
@@ -216,14 +229,10 @@ class CustomerCenterService
             'status' => $status,
             'wallet' => $canViewWallets ? [
                 'status' => 'available',
-                'current_balance' => (string) ($financialTruth['operational_balance'] ?? $wallet?->current_balance ?? '0'),
-                'held_balance' => (string) ($wallet?->held_balance ?? '0'),
-                'pending_balance' => (string) ($wallet?->pending_balance ?? '0'),
-                'available_balance' => bcsub(
-                    (string) ($wallet?->current_balance ?? '0'),
-                    (string) ($wallet?->held_balance ?? '0'),
-                    4,
-                ),
+                'current_balance' => $operationalBalance === null ? null : (string) $operationalBalance,
+                'held_balance' => $heldBalance,
+                'pending_balance' => $pendingBalance,
+                'available_balance' => $availableBalance,
             ] : ['status' => 'restricted'],
             'kyc' => $kyc,
             'risk' => $canViewRisk
@@ -570,9 +579,10 @@ class CustomerCenterService
             'name' => 'المحفظة الشخصية',
             'kind' => 'personal',
             'ownership_label' => 'شخصية',
-            'balance' => (string) ($financialTruth['operational_balance'] ?? $main?->current_balance ?? '0'),
-            'reserved' => (string) ($main?->held_balance ?? '0'),
-            'pending' => (string) ($main?->pending_balance ?? '0'),
+            'balance' => $financialTruth['operational_balance'] ?? $main?->current_balance,
+            'ledger_balance' => $financialTruth['ledger_balance'] ?? null,
+            'reserved' => $main ? (string) ($main->held_balance ?? '0') : null,
+            'pending' => $main ? (string) ($main->pending_balance ?? '0') : null,
             'currency' => 'YER',
             'status' => (int) ($customer->is_temp_blocked ?? 0) === 1 ? 'مجمَّدة' : 'نشطة',
             'reconciliation_state' => (string) ($financialTruth['state'] ?? 'unavailable'),
