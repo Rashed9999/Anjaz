@@ -74,10 +74,9 @@ class FreeApkBuildStaysGuardTest extends TestCase
     {
         $apk = $this->workflow()['jobs']['apk'];
         $this->assertSame('ubuntu-latest', $apk['runs-on']);
-        $this->assertStringContainsString("github.base_ref == 'claude/project-code-review-yjagv'", $apk['if']);
-        $this->assertStringContainsString("github.ref == 'refs/heads/claude/project-code-review-yjagv'", $apk['if']);
         $this->assertStringContainsString("github.base_ref == 'main'", $apk['if']);
         $this->assertStringContainsString("github.ref == 'refs/heads/main'", $apk['if']);
+        $this->assertStringNotContainsString('claude/project-code-review-yjagv', $apk['if']);
         $this->assertStringContainsString('workflow_dispatch', $apk['if']);
     }
 
