@@ -211,6 +211,11 @@ class ProfileChangeRequestService
             throw new DomainException('الطلبُ ليس بانتظار المراجعة');
         }
 
+        if (!$trustedMuwathaqDecision
+            && !$reviewer->hasPlatformPermission('platform.customers.kyc.view')) {
+            throw new DomainException('KYC_VIEW_REQUIRED');
+        }
+
         if (!$trustedMuwathaqDecision) {
             $subject = User::findOrFail((int) $row->user_id);
             app(KycPrivacyService::class)->assertReviewerAccess($subject, $reviewer, true);
@@ -347,6 +352,10 @@ class ProfileChangeRequestService
      */
     public function pendingQueueForReviewer(User $reviewer, int $limit = 100): array
     {
+        if (!$reviewer->hasPlatformPermission('platform.customers.kyc.view')) {
+            return [];
+        }
+
         $privacy = app(KycPrivacyService::class);
         $rows = $this->pendingQueue($limit);
         $subjects = User::query()
