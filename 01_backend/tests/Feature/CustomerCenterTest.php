@@ -136,7 +136,8 @@ class CustomerCenterTest extends TestCase
         $this->assertStringContainsString('js-cc-device-act', $view);
         $this->assertStringContainsString("postUrl(endpoint, {reason: reason.trim()})", $view);
         $this->assertStringContainsString('blocked_by_current_actor', $view);
-        $this->assertStringContainsString('FOUR_EYES', file_get_contents(app_path('Http/Controllers/Api/V1/Amial/SupportConsoleController.php')) === false ? '' : 'FOUR_EYES');
+        $supportController = file_get_contents(app_path('Http/Controllers/Api/V1/Amial/SupportConsoleController.php'));
+        $this->assertStringContainsString('FOUR_EYES_VIOLATION', $supportController);
     }
 
     /** زر «تعديل» القديم لا يعود إلى قالب محذوف؛ يفتح العميل في مركزه الحديث. */
