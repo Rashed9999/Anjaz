@@ -46,8 +46,13 @@ class OperatorRolesController extends Controller
         $pinStatuses = $this->loginPins->statusForUsers($operators->pluck('id')->all());
 
         $operators = $operators->map(function ($u) use ($pinStatuses) {
-            $u->role_ids = DB::table('admin_user_roles')
-                ->where('user_id', $u->id)->pluck('role_id')->all();
+            $u->platform_role_ids = DB::table('admin_user_roles')
+                ->where('user_id', $u->id)
+                ->pluck('role_id')
+                ->map(fn ($id) => (int) $id)
+                ->all();
+            // يُحتفظ بالاسم القديم لأيّ مستهلكٍ آخر، لكن القالب يقرأ القائمة الموحّدة أعلاه.
+            $u->role_ids = $u->platform_role_ids;
             $u->login_pin_status = $pinStatuses[$u->id] ?? null;
             $u->tab_access = $this->tabAccess->for($u);
             // **وما مُنح فعلاً** — ملخّصُ التبويبات لا يعرف أنّ الموظّف
