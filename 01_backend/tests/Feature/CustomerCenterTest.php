@@ -807,4 +807,274 @@ class CustomerCenterTest extends TestCase
             'الشاشة تعمل ولا رابط لها',
         );
     }
+
+    /** @test */
+    public function overview_does_not_bypass_the_permissions_of_other_customer_tabs(): void
+    {
+        $support = $this->platformOperator('967770003390', 'platform_support');
+
+        $meta = $this->actingAs($support, 'user')
+            ->getJson("/admin/amial/customer/{$this->customer->id}/tab/overview")
+            ->assertOk()
+            ->json('meta');
+
+        $this->assertSame('restricted', $meta['wallet']['status']);
+        $this->assertSame('restricted', $meta['financial_truth']['state']);
+        $this->assertSame('restricted', $meta['kyc']['status']);
+        $this->assertSame('restricted', $meta['risk']['state']);
+        $this->assertSame('restricted', $meta['limits']['state']);
+        $this->assertNull($meta['counters']['open_investigations']);
+        $this->assertNull($meta['counters']['pending_kyc_docs']);
+        $this->assertNull($meta['counters']['blocked_devices']);
+    }
+
+    /** @test */
+    public function authentication_uses_the_real_pin_field_and_masks_ip_without_pii_permission(): void
+    {
+        $support = $this->platformOperator('967770003391', 'platform_support');
+        $roleId = DB::table('roles')->whereNull('merchant_user_id')
+            ->where('code', 'platform_support')->value('id');
+        $permissions = DB::table('permissions')
+            ->whereIn('code', ['platform.customers.pii.reveal', 'platform.customers.security.view'])
+            ->pluck('id', 'code');
+
+        DB::table('role_permissions')
+            ->where('role_id', $roleId)
+            ->where('permission_id', $permissions['platform.customers.pii.reveal'])
+            ->delete();
+        DB::table('role_permissions')->updateOrInsert([
+            'role_id' => $roleId,
+            'permission_id' => $permissions['platform.customers.security.view'],
+        ], ['created_at' => now(), 'updated_at' => now()]);
+
+        DB::table('users')->where('id', $this->customer->id)->update([
+            'transaction_pin' => Hash::make('4821'),
+            'requires_pin_setup' => false,
+            'pin_failed_attempts' => 2,
+        ]);
+        DB::table('account_security_events')->insert([
+            [
+                'user_id' => $this->customer->id,
+                'event_type' => 'LOGIN_FAILED',
+                'ip_address' => '203.0.113.42',
+                'note' => 'محاولة دخول فاشلة',
+                'severity' => 'warning',
+                'created_at' => now(),
+            ],
+            [
+                'user_id' => $this->customer->id,
+                'event_type' => 'PIN_CHANGED',
+                'ip_address' => '203.0.113.43',
+                'note' => 'تغيير PIN',
+                'severity' => 'info',
+                'created_at' => now()->subMinute(),
+            ],
+        ]);
+
+        $meta = $this->actingAs($support->fresh(), 'user')
+            ->getJson("/admin/amial/customer/{$this->customer->id}/tab/authentication")
+            ->assertOk()
+            ->json('meta');
+
+        $this->assertTrue($meta['pin']['is_set'], 'يجب قراءة transaction_pin الفعلي لا حقول PIN القديمة');
+        $this->assertFalse($meta['pin']['requires_setup']);
+        $this->assertCount(1, $meta['failed_attempts']);
+        $this->assertCount(0, $meta['other'], 'لا يجوز تكرار LOGIN_FAILED في فئتين');
+        $this->assertNotSame('203.0.113.42', $meta['failed_attempts'][0]['ip'],
+            'عنوان IP الكامل يجب أن يُحجب دون صلاحية PII');
+
+        $privileged = $this->actingAs($this->staff, 'user')
+            ->getJson("/admin/amial/customer/{$this->customer->id}/tab/authentication")
+            ->assertOk()
+            ->json('meta');
+        $this->assertSame('203.0.113.42', $privileged['failed_attempts'][0]['ip']);
+    }
+
+    /** @test */
+    public function family_fund_balances_are_shared_and_only_active_members_can_see_them(): void
+    {
+        $fundId = DB::table('family_funds')->insertGetId([
+            'fund_ulid' => (string) Str::ulid(),
+            'name' => 'صندوق الأسرة',
+            'owner_user_id' => $this->customer->id,
+            'balance' => '50000.0000',
+            'held_balance' => '5000.0000',
+            'zone_code' => 'SOUTH',
+            'status' => 'active',
+            'require_owner_approval_for_disbursement' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $activeMember = User::factory()->create(['type' => CUSTOMER_TYPE, 'phone' => '770003455']);
+        DB::table('family_fund_members')->insert([
+            'fund_id' => $fundId,
+            'user_id' => $activeMember->id,
+            'role' => 'member',
+            'status' => 'active',
+            'total_contributed' => '12000.0000',
+            'total_disbursed' => '2000.0000',
+            'invited_at' => now(),
+            'joined_at' => now(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $invited = User::factory()->create(['type' => CUSTOMER_TYPE, 'phone' => '770003456']);
+        DB::table('family_fund_members')->insert([
+            'fund_id' => $fundId,
+            'user_id' => $invited->id,
+            'role' => 'viewer',
+            'status' => 'invited',
+            'total_contributed' => '0.0000',
+            'total_disbursed' => '0.0000',
+            'invited_at' => now(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $ownerRows = $this->actingAs($this->staff, 'user')
+            ->getJson("/admin/amial/customer/{$this->customer->id}/tab/wallets")
+            ->assertOk()->json('meta.wallets');
+        $ownerFund = collect($ownerRows)->firstWhere('kind', 'shared');
+        $this->assertNotNull($ownerFund, 'يجب أن يرى مالك الصندوق صندوقه حتى إن لم يوجد صف عضوية منفصل');
+        $this->assertSame('مالك الصندوق', $ownerFund['member_role']);
+        $this->assertSame('50000.0000', $ownerFund['balance']);
+        $this->assertSame('رصيد جماعي — ليس رصيداً شخصياً', $ownerFund['ownership_label']);
+
+        $memberRows = $this->actingAs($this->staff, 'user')
+            ->getJson("/admin/amial/customer/{$activeMember->id}/tab/wallets")
+            ->assertOk()->json('meta.wallets');
+        $memberFund = collect($memberRows)->firstWhere('kind', 'shared');
+        $this->assertSame('12000.0000', $memberFund['total_contributed']);
+        $this->assertSame('2000.0000', $memberFund['total_disbursed']);
+
+        $invitedRows = $this->actingAs($this->staff, 'user')
+            ->getJson("/admin/amial/customer/{$invited->id}/tab/wallets")
+            ->assertOk()->json('meta.wallets');
+        $this->assertNull(collect($invitedRows)->firstWhere('kind', 'shared'),
+            'الدعوة غير المقبولة لا تمنح رؤية رصيد الصندوق');
+    }
+
+    /** @test */
+    public function transactions_tab_uses_cursor_pagination_without_silently_truncating_history(): void
+    {
+        for ($i = 0; $i < 3; $i++) {
+            DB::table('transactions')->insert([
+                'user_id' => $this->customer->id,
+                'transaction_type' => 'send_money',
+                'debit' => '100.00',
+                'credit' => '0.00',
+                'balance' => (string) (1000 - ($i * 100)),
+                'from_user_id' => $this->customer->id,
+                'to_user_id' => null,
+                'created_at' => now()->subMinutes($i),
+                'updated_at' => now()->subMinutes($i),
+            ]);
+        }
+
+        $first = $this->actingAs($this->staff, 'user')
+            ->getJson("/admin/amial/customer/{$this->customer->id}/tab/transactions?limit=2")
+            ->assertOk()->json('meta');
+
+        $this->assertCount(2, $first['items']);
+        $this->assertTrue($first['has_more']);
+        $this->assertNotNull($first['next_cursor']);
+
+        $second = $this->actingAs($this->staff, 'user')
+            ->getJson("/admin/amial/customer/{$this->customer->id}/tab/transactions?limit=2&cursor={$first['next_cursor']}")
+            ->assertOk()->json('meta');
+
+        $this->assertCount(1, $second['items']);
+        $this->assertFalse($second['has_more']);
+        $this->assertNotSame($first['items'][0]['row_id'], $second['items'][0]['row_id']);
+    }
+
+    /** @test */
+    public function an_approved_but_expired_kyc_document_is_not_presented_as_usable(): void
+    {
+        $document = KycDocument::create([
+            'user_id' => $this->customer->id,
+            'doc_type' => 'national_id_front',
+            'encrypted_path' => 'encrypted/test-document',
+            'status' => KycDocument::STATUS_APPROVED,
+            'document_expires_at' => today()->subDay()->toDateString(),
+        ]);
+
+        $meta = $this->actingAs($this->staff, 'user')
+            ->getJson("/admin/amial/customer/{$this->customer->id}/tab/kyc")
+            ->assertOk()->json('meta');
+
+        $row = collect($meta['documents'])->firstWhere('id', $document->id);
+        $this->assertNotNull($row);
+        $this->assertFalse($row['is_usable']);
+        $this->assertSame('معتمد لكن منتهي', $row['status_label']);
+    }
+
+    /** @test */
+    public function notification_tab_distinguishes_creation_from_provider_acceptance_and_reading(): void
+    {
+        $notification = AmialNotification::create([
+            'user_id' => $this->customer->id,
+            'type' => 'payment_request_received',
+            'title' => 'طلب أموال جديد',
+            'body' => 'تم استلام طلب أموال',
+        ]);
+        DB::table('notification_delivery_logs')->insert([
+            'user_id' => $this->customer->id,
+            'notification_id' => $notification->id,
+            'channel' => 'fcm',
+            'status' => 'provider_accepted',
+            'attempt' => 1,
+            'http_status' => 200,
+            'accepted_at' => now(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $meta = $this->actingAs($this->staff, 'user')
+            ->getJson("/admin/amial/customer/{$this->customer->id}/tab/notifications")
+            ->assertOk()->json('meta');
+
+        $this->assertSame('طلب أموال', $meta['items'][0]['type']);
+        $this->assertSame('قبله مزود الخدمة', $meta['items'][0]['delivery_label']);
+        $this->assertSame('fcm', $meta['items'][0]['delivery_channel']);
+        $this->assertArrayHasKey('created_at', $meta['items'][0]);
+        $this->assertArrayHasKey('is_read', $meta['items'][0]);
+    }
+
+    /** @test */
+    public function customer_actions_require_a_client_key_and_replay_without_duplicate_notes(): void
+    {
+        $url = "/admin/amial/customer/{$this->customer->id}/action";
+        $payload = [
+            'action' => 'add_note',
+            'reason' => 'ملاحظة دعم متكررة لا يجب حفظها مرتين',
+        ];
+
+        $this->actingAs($this->staff, 'user')
+            ->postJson($url, $payload)
+            ->assertStatus(400)
+            ->assertJsonPath('code', 'IDEMPOTENCY_KEY_REQUIRED');
+
+        $key = 'cc-customer-action-replay-000001';
+        $first = $this->actingAs($this->staff, 'user')
+            ->withHeader('Idempotency-Key', $key)
+            ->postJson($url, $payload)
+            ->assertOk();
+
+        $second = $this->actingAs($this->staff, 'user')
+            ->withHeader('Idempotency-Key', $key)
+            ->postJson($url, $payload)
+            ->assertOk()
+            ->assertHeader('X-Idempotent-Replay', '1');
+
+        $this->assertSame($first->json('meta'), $second->json('meta'));
+        $this->assertDatabaseCount('customer_notes', 1);
+        $this->assertDatabaseHas('customer_notes', [
+            'user_id' => $this->customer->id,
+            'author_id' => $this->staff->id,
+        ]);
+    }
+
 }
