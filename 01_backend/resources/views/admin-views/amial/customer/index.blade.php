@@ -648,30 +648,53 @@
         if (!decision) return;
 
         const action = decision.dataset.action;
+        const dialog = window.amialDialog;
+        if (!dialog || decision.disabled) return;
+
+        const originalText = decision.textContent;
+        decision.disabled = true;
         let payload = {};
-        if (action === 'approve') {
-            const expires = prompt('تاريخ انتهاء الوثيقة YYYY-MM-DD — اتركه فارغاً إن لم تكن تنتهي:') || '';
-            if (expires.trim()) payload.expires_at = expires.trim();
-            if (!confirm('اعتماد هذا المستند؟ اعتماد المستند لا يعني اعتماد الحساب النهائي.')) return;
-        } else {
-            const reason = prompt('سبب الرفض — سيظهر للعميل:') || '';
-            if (reason.trim().length < 3) {
-                alert('سبب الرفض مطلوب (3 أحرف على الأقل).');
-                return;
-            }
-            payload.reason = reason.trim();
-        }
 
         try {
+            if (action === 'approve') {
+                const expires = await dialog.request(
+                    'تاريخ انتهاء الوثيقة YYYY-MM-DD — اتركه فارغاً إن لم تكن تنتهي:',
+                    {title: 'اعتماد مستند الهوية', okLabel: 'التالي'},
+                );
+                if (expires === null) return;
+                if (expires.trim()) payload.expires_at = expires.trim();
+
+                const confirmed = await dialog.ask(
+                    'اعتماد هذا المستند؟ اعتماد المستند لا يعني اعتماد الحساب النهائي.',
+                    {title: 'تأكيد اعتماد المستند', okLabel: 'اعتماد'},
+                );
+                if (!confirmed) return;
+            } else {
+                const reason = await dialog.request(
+                    'سبب الرفض — سيظهر للعميل:',
+                    {title: 'رفض مستند الهوية', okLabel: 'رفض', danger: true},
+                );
+                if (reason === null) return;
+                if (reason.trim().length < 3) {
+                    await dialog.show('سبب الرفض مطلوب (3 أحرف على الأقل).', 'بيانات ناقصة');
+                    return;
+                }
+                payload.reason = reason.trim();
+            }
+
+            decision.textContent = 'جارٍ الحفظ…';
             const result = await postUrl(
                 KYC_REVIEW_BASE + '/' + encodeURIComponent(decision.dataset.id) + '/' + action,
                 payload,
             );
-            alert(result.message || 'تم');
+            await dialog.show(result.message || 'تم', 'تم القرار');
             opsLoaded.kyc = null;
             await loadOperationPanel('kyc', true);
         } catch (error) {
-            alert(error.message || 'تعذر تنفيذ القرار');
+            await dialog.show(error.message || 'تعذر تنفيذ القرار', 'تعذر القرار');
+        } finally {
+            decision.disabled = false;
+            decision.textContent = originalText;
         }
     });
 
