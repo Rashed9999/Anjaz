@@ -758,23 +758,25 @@
         },
 
         wallets(m, body) {
-            body.innerHTML = table(['المحفظة', 'الرصيد', 'محجوز', 'معلَّق', 'العملة', 'الحالة'],
-                m.wallets.map(w => `<tr><td>${esc(w.name)}</td><td class="text-end fw-bold">${money(w.balance)}</td>
+            body.innerHTML = '<div class="alert alert-info py-2 small">رصيد الصندوق العائلي رصيد مشترك، وليس ملكية مالية فردية للعميل.</div>' + table(['المحفظة / الصندوق', 'صفة العميل', 'الرصيد', 'محجوز', 'معلَّق', 'العملة', 'الحالة', 'مساهمات / مطابقة'],
+                m.wallets.map(w => `<tr><td>${esc(w.name)}<div class="small text-muted">${esc(w.ownership_label || '')}</div></td><td>${esc(w.member_role || 'مالك المحفظة')}</td><td class="text-end fw-bold">${money(w.balance)}</td>
                     <td class="text-end">${money(w.reserved)}</td><td class="text-end">${money(w.pending)}</td>
-                    <td>${esc(w.currency)}</td><td>${esc(w.status)}</td></tr>`).join(''),
-                'لا محافظ', 'cc-wallets');
+                    <td>${esc(w.currency)}</td><td>${esc(w.status)}</td><td class="small">${w.kind === 'shared' ? 'مساهمات ' + money(w.total_contributed) + ' • منصرف ' + money(w.total_disbursed) : (w.reconciliation_state === 'reconciled' ? 'مطابق للدفتر' : esc(w.reconciliation_reason || 'يتطلب مطابقة'))}</td></tr>`).join(''),
+                'لا محافظ أو عضويات نشطة', 'cc-wallets');
         },
 
         transactions(m, body) {
+            if (m.status === 'unavailable') { body.innerHTML = '<div class="alert alert-warning">مصدر العمليات غير متاح؛ لا يمكن استنتاج عدم وجود عمليات.</div>'; return; }
             body.innerHTML = table(['المرجع', 'النوع', 'مدين', 'دائن', 'الرصيد', 'التاريخ'],
                 m.items.map(t => `<tr><td class="font-monospace small">${esc(t.transaction_id)}</td>
                     <td>${esc(t.type)}</td><td class="text-end">${money(t.debit)}</td>
                     <td class="text-end">${money(t.credit)}</td><td class="text-end">${money(t.balance)}</td>
                     <td class="small">${dt(t.created_at)}</td></tr>`).join(''),
-                'لا عمليات', 'cc-transactions');
+                'لا عمليات في هذه الصفحة', 'cc-transactions') + (m.has_more ? '<div class="text-end mt-2"><button type="button" class="btn btn-sm btn-outline-primary js-cc-tx-more" data-cursor="' + esc(m.next_cursor) + '">تحميل المزيد</button></div>' : '');
         },
 
         devices(m, body) {
+            if (m.status === 'unavailable') { body.innerHTML = '<div class="alert alert-warning">سجل الأجهزة غير متاح؛ لا يمكن استنتاج عدم وجود أجهزة.</div>'; return; }
             body.innerHTML = table(['الجهاز', 'النظام', 'IP', 'آخر ظهور', 'الحالة'],
                 m.devices.map(d => `<tr class="${d.is_blocked ? 'table-danger' : ''}">
                     <td>${esc(d.device_model)}<div class="small text-muted font-monospace">${esc(String(d.device_id).slice(0, 14))}…</div></td>
@@ -789,6 +791,7 @@
         },
 
         authentication(m, body) {
+            const sourceAlert = m.status === 'unavailable' ? '<div class="alert alert-warning py-2 small">مصدر أحداث الأمان غير متاح؛ لا يمكن اعتبار ذلك دليلاً على عدم وجود أحداث.</div>' : '';
             const list = (title, rows, cls) => `
                 <div class="col-lg-6 mb-3"><div class="card p-3">
                     <h6 class="${cls || ''}">${title} <span class="badge bg-secondary">${rows.length}</span></h6>
@@ -800,7 +803,7 @@
                         </div>`).join('') : '<div class="text-muted small">لا شيء</div>'}</div>
                 </div></div>`;
 
-            body.innerHTML = `
+            body.innerHTML = sourceAlert + `
                 <div class="row g-0">
                     ${list('تغييرات الهاتف', m.phone_changes, 'text-danger')}
                     ${list('تغييرات الرمز السرّي', m.pin_changes)}
@@ -808,7 +811,7 @@
                     ${list('أحداث أخرى', m.other)}
                 </div>
                 <div class="alert alert-secondary py-2 small">
-                    الرمز ${m.pin.is_set ? 'معيَّن' : 'غير معيَّن'} •
+                    الرمز ${m.pin.requires_setup ? 'يتطلب الإعداد' : (m.pin.is_set ? 'معيَّن' : 'غير معيَّن')} •
                     ${m.pin.failed_attempts} محاولة فاشلة
                     ${m.pin.locked_until ? '• <strong>مقفول</strong>' : ''}
                 </div>`;
@@ -965,7 +968,7 @@
                             <td>${esc(d.doc_label)}
                                 <div><a target="_blank" rel="noopener" class="small" href="{{ url('admin/amial/kyc/documents') }}/${encodeURIComponent(d.id)}/file">عرض آمن</a></div>
                             </td>
-                            <td><span class="badge bg-${d.status === 'approved' ? 'success' : (d.status === 'rejected' ? 'danger' : 'warning text-dark')}">${esc(d.status)}</span>
+                            <td><span class="badge bg-${d.status === 'approved' ? 'success' : (d.status === 'rejected' ? 'danger' : 'warning text-dark')}">${esc(d.status_label || d.status)}</span>
                                 ${d.rejection_reason ? `<div class="small text-muted">${esc(d.rejection_reason)}</div>` : ''}</td>
                             <td class="small">${esc(d.ocr_status)}</td>
                             <td class="small">${esc(d.expires_at || '—')}</td>
@@ -1080,11 +1083,12 @@
         notifications(m, body) {
             // «أُرسل» و«قُرئ» عمودان لا واحد: شكوى «لم يصلني إشعار» تُحسم
             // بالفرق بينهما.
-            body.innerHTML = table(['النوع', 'العنوان', 'أُرسل', 'قُرئ'],
+            body.innerHTML = table(['النوع', 'العنوان', 'إنشاء الإشعار', 'حالة التسليم', 'القراءة'],
                 m.items.map(n => `<tr class="${n.is_read ? '' : 'table-light'}">
                     <td class="small font-monospace">${esc(n.type)}</td>
                     <td class="small">${esc(n.title)}<div class="text-muted">${esc(n.body)}</div></td>
-                    <td class="small">${dt(n.sent_at)}</td>
+                    <td class="small">${dt(n.created_at)}</td>
+                    <td class="small">${esc(n.delivery_label || 'غير متاح')}<div class="text-muted">${esc(n.delivery_channel || '')}</div></td>
                     <td class="small">${n.is_read ? dt(n.read_at) : '<span class="badge bg-warning text-dark">لم يُقرأ</span>'}</td>
                     </tr>`).join(''), 'لا إشعارات', 'cc-notifications');
         },
