@@ -453,6 +453,11 @@ class AdminCompliancePanelsTest extends TestCase
             ->get("/admin/amial/kyc/documents/{$doc->id}/file");
         $this->assertNotSame(403, $response->getStatusCode(),
             'صلاحية عرض KYC يجب أن تتيح المعاينة الآمنة دون صلاحية تجميد الحساب');
+
+        app(\App\Services\Kyc\KycPrivacyService::class)->choose($customer, 'restricted_review');
+        $this->actingAs($compliance, 'user')
+            ->get("/admin/amial/kyc/documents/{$doc->id}/file")
+            ->assertForbidden();
     }
 
 }
