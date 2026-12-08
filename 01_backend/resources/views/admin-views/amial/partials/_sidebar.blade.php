@@ -96,10 +96,9 @@
                 ['🔒 حارس الأمان', route('admin.amial.sentinel.index'), 'platform.security.act'],
                 ['🔑 استعادة الحسابات', route('admin.amial.recovery.index'), 'platform.recovery.view'],
                 // الصلاحيات كانت رابطين متجاورين يفعلان شيئاً متقارباً:
-                // «الأدوار» تُسند، و«RBAC» تعرض المصفوفة. جُمعا هنا بأسماءٍ
-                // تقول الفرق بدل أن يتركا للتخمين.
-                ['👥 أدوار الموظّفين (إسناد)', route('admin.amial.ops.roles.index'), 'platform.settings.update'],
-                ['🛡️ مصفوفة الصلاحيات (RBAC)', route('admin.amial.surface.rbac'), 'platform.settings.update'],
+                // إدارة أدوار وصلاحيات موظفي المنصّة، وقائمة مدراء نقاط البيع منفصلة عنها.
+                ['👥 أدوار الموظّفين وصلاحياتهم', route('admin.amial.ops.roles.index'), 'platform.settings.update'],
+                ['🏪 مدراء نقاط البيع', route('admin.amial.surface.rbac'), 'platform.settings.update'],
             ],
         ],
         [
