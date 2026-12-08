@@ -416,8 +416,8 @@ jobs:
     needs: flutter
     if: >-
       (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'apk_only') ||
-      (github.event_name == 'pull_request' && (github.base_ref == 'main' || github.base_ref == 'main')) ||
-      (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/main' || contains(github.event.head_commit.message, '[build-apk]')))
+      (github.event_name == 'pull_request' && github.base_ref == 'main') ||
+      (github.event_name == 'push' && (github.ref == 'refs/heads/main' || contains(github.event.head_commit.message, '[build-apk]')))
     env:
       APK_BUILD_REQUEST: ${{ github.event_name == 'workflow_dispatch' && inputs.build_type || 'installable' }}
     defaults:
