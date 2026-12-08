@@ -292,6 +292,8 @@ Route::prefix('customer')->name('customer.')->middleware('platform:platform.cust
         $cc = App\Http\Controllers\Admin\CustomerCenterController::class;
 
         Route::get('/', [$cc, 'page'])->name('page');
+        Route::get('/dashboard', [$cc, 'dashboard'])
+            ->middleware('platform:platform.audit.view')->name('dashboard');
         Route::get('/search', [$cc, 'search'])->middleware('throttle:60,1')->name('search');
 
         // AMIAL-CUSTOMER-CENTER-OPS-001 — الطوابير العامة داخل المركز نفسه.
