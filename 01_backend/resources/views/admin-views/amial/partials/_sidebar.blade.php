@@ -97,7 +97,7 @@
                 ['🔑 استعادة الحسابات', route('admin.amial.recovery.index'), 'platform.recovery.view'],
                 // الصلاحيات كانت رابطين متجاورين يفعلان شيئاً متقارباً:
                 // إدارة أدوار وصلاحيات موظفي المنصّة، وقائمة مدراء نقاط البيع منفصلة عنها.
-                ['👥 أدوار الموظّفين وصلاحياتهم', route('admin.amial.ops.roles.index'), 'platform.settings.update'],
+                ['👥 أدوار الموظّفين وصلاحياتهم', route('admin.amial.ops.roles.index'), 'platform.staff.view'],
                 ['🏪 مدراء نقاط البيع', route('admin.amial.surface.rbac'), 'platform.settings.update'],
             ],
         ],
