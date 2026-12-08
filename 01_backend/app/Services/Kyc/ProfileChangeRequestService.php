@@ -341,10 +341,14 @@ class ProfileChangeRequestService
     public function pendingQueueForReviewer(User $reviewer, int $limit = 100): array
     {
         $privacy = app(KycPrivacyService::class);
+        $rows = $this->pendingQueue($limit);
+        $subjects = User::query()
+            ->whereIn('id', array_unique(array_column($rows, 'user_id')))
+            ->get()->keyBy('id');
         $visible = [];
 
-        foreach ($this->pendingQueue($limit) as $row) {
-            $subject = User::find((int) $row['user_id']);
+        foreach ($rows as $row) {
+            $subject = $subjects->get((int) $row['user_id']);
             if (!$subject) continue;
 
             try {
