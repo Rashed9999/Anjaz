@@ -163,6 +163,19 @@ class CustomerCenterController extends Controller
         })->limit(25)->get($columns);
     }
 
+    /**
+     * مؤشرات مجمّعة لمالك المنصة؛ لا نعيد بيانات تعريفية عن العملاء.
+     * المسار محروس بصلاحية التدقيق إضافةً إلى صلاحية فتح مركز العملاء.
+     */
+    public function dashboard(Request $request): JsonResponse
+    {
+        if (!$request->user()->hasPlatformPermission('platform.audit.view')) {
+            return $this->error('لا تملك صلاحية عرض مؤشرات قاعدة العملاء', 403);
+        }
+
+        return $this->ok($this->center->ownerDashboard());
+    }
+
     public function tab(Request $request, int $id, string $tab): JsonResponse
     {
         $permission = self::TAB_PERMISSIONS[$tab] ?? null;
