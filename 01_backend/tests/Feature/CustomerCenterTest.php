@@ -213,6 +213,7 @@ class CustomerCenterTest extends TestCase
     /** @test */
     public function devices_tab_exposes_safe_unblock_eligibility_and_owner_controls(): void
     {
+        $lastSeen = now()->subMinutes(5);
         $deviceId = DB::table('user_log_histories')->insertGetId([
             'user_id' => $this->customer->id,
             'device_id' => 'DEV-CENTER-0001',
@@ -225,7 +226,34 @@ class CustomerCenterTest extends TestCase
             'blocked_at' => now(),
             'blocked_by_user_id' => $this->staff->id,
             'block_reason' => 'بلاغ أمني قيد المراجعة',
-            'created_at' => now(),
+            'last_seen_at' => $lastSeen,
+            'created_at' => now()->subDays(2),
+            'updated_at' => now()->subMinutes(4),
+        ]);
+        DB::table('user_log_histories')->insert([
+            'user_id' => $this->customer->id,
+            'device_id' => 'DEV-CENTER-0002',
+            'device_model' => 'Older Phone',
+            'os' => 'Android 14',
+            'ip_address' => '10.0.0.3',
+            'is_active' => 0,
+            'is_trusted' => 0,
+            'is_blocked' => 0,
+            'last_seen_at' => now()->subHours(1),
+            'created_at' => now()->subDays(3),
+            'updated_at' => now(),
+        ]);
+        $legacyDeviceId = DB::table('user_log_histories')->insertGetId([
+            'user_id' => $this->customer->id,
+            'device_id' => 'DEV-CENTER-LEGACY',
+            'device_model' => 'Legacy Phone',
+            'os' => 'Android 13',
+            'ip_address' => '10.0.0.4',
+            'is_active' => 0,
+            'is_trusted' => 0,
+            'is_blocked' => 0,
+            'last_seen_at' => null,
+            'created_at' => now()->subDays(4),
             'updated_at' => now(),
         ]);
 
@@ -235,10 +263,15 @@ class CustomerCenterTest extends TestCase
             ->assertJsonPath('meta.devices.0.id', $deviceId)
             ->assertJsonPath('meta.devices.0.is_blocked', true)
             ->assertJsonPath('meta.devices.0.blocked_by_current_actor', true)
-            ->assertJsonPath('meta.devices.0.last_seen_at', null);
+            ->assertJsonPath('meta.devices.0.last_seen_at', $lastSeen->toDateTimeString());
 
         $this->assertArrayNotHasKey('blocked_by_user_id', $response->json('meta.devices.0'),
             'لا نكشف هوية الموظف الذي حظر الجهاز إلى واجهة مركز العملاء.');
+        $items = $response->json('meta.devices');
+        $legacy = array_values(array_filter($items, fn (array $item) => (int) $item['id'] === $legacyDeviceId))[0] ?? null;
+        $this->assertNotNull($legacy);
+        $this->assertNull($legacy['last_seen_at'],
+            'لا نستخدم updated_at كبديل مضلل عن آخر استعمال للجهاز.');
     }
 
     /** واجهة مركز العملاء تربط إجراءات الأجهزة بمسارات الخادم المعتمدة ولا تعرضها لغير المخوّل. */
