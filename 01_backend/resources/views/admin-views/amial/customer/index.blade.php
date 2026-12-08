@@ -402,33 +402,33 @@
         const ticketId = button.dataset.ticketId;
         const nextStatus = button.dataset.nextStatus;
         const label = button.dataset.label || 'تحديث التذكرة';
-        if (!/^\\d+$/.test(ticketId || '')
+        if (!/^\d+$/.test(ticketId || '')
             || !['investigating', 'waiting_customer', 'resolved', 'closed'].includes(nextStatus)) return;
-
-        const reason = await dialog.request(
-            'اكتب ملاحظة توثّق «' + label + '» (١٠ أحرف على الأقل):',
-            {title: 'تحديث تذكرة الدعم', okLabel: 'متابعة'},
-        );
-        if (reason === null) return;
-        if (reason.trim().length < 10) {
-            await dialog.show('الملاحظة إلزامية ويجب أن تتكوّن من ١٠ أحرف على الأقل.', 'بيانات ناقصة');
-            return;
-        }
-
-        const confirmed = await dialog.ask(
-            'سيتم تغيير حالة التذكرة إلى «' + label + '». هل تريد المتابعة؟',
-            {title: 'تأكيد تحديث التذكرة', okLabel: 'تحديث'},
-        );
-        if (!confirmed) return;
 
         const originalText = button.textContent;
         const customerId = current;
         const sequence = customerSequence;
         button.dataset.busy = '1';
         button.disabled = true;
-        button.textContent = 'جارٍ الحفظ…';
 
         try {
+            const reason = await dialog.request(
+                'اكتب ملاحظة توثّق «' + label + '» (١٠ أحرف على الأقل):',
+                {title: 'تحديث تذكرة الدعم', okLabel: 'متابعة'},
+            );
+            if (reason === null) return;
+            if (reason.trim().length < 10) {
+                await dialog.show('الملاحظة إلزامية ويجب أن تتكوّن من ١٠ أحرف على الأقل.', 'بيانات ناقصة');
+                return;
+            }
+
+            const confirmed = await dialog.ask(
+                'سيتم تغيير حالة التذكرة إلى «' + label + '». هل تريد المتابعة؟',
+                {title: 'تأكيد تحديث التذكرة', okLabel: 'تحديث'},
+            );
+            if (!confirmed) return;
+
+            button.textContent = 'جارٍ الحفظ…';
             const endpoint = TICKET_UPDATE_URL.replace('__TICKET__', encodeURIComponent(ticketId));
             const result = await postUrl(endpoint, {
                 status: nextStatus,
