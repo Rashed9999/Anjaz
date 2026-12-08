@@ -888,6 +888,49 @@
             const reuse = m.reuse_findings || {blockers: [], warnings: [], matches: []};
             const changes = m.profile_change_requests || [];
             const policies = m.tier_policies || [];
+            const contactHtml = contact.hidden
+                ? '<div class="alert alert-warning small mb-0">حالة إثبات الهاتف والبريد محجوبة ضمن المراجعة المقيدة.</div>'
+                : '<div class="d-flex justify-content-between border-bottom py-2"><span>رقم الهاتف</span>' + yesNo(contact.phone_verified) + '</div>'
+                    + '<div class="d-flex justify-content-between py-2"><span>البريد الإلكتروني</span>' + yesNo(contact.email_verified) + '</div>'
+                    + (contact.email_verified_at ? '<div class="small text-muted">آخر إثبات بريد: ' + dt(contact.email_verified_at) + '</div>' : '');
+            const residenceHtml = residence.hidden
+                ? '<div class="alert alert-warning small mb-0">تفاصيل إثبات الإقامة محجوبة ضمن المراجعة المقيدة.</div>'
+                : '<div class="mb-2">الحالة: ' + stateBadge(residence.status, ['verified']) + '</div>'
+                    + '<div class="small">الميلاد: <strong>' + esc(residence.birth_governorate_name || '—') + '</strong></div>'
+                    + '<div class="small">السكن المعلن: <strong>' + esc(residence.declared_governorate_name || '—') + '</strong></div>'
+                    + '<div class="small">السكن المعتمد: <strong>' + esc(residence.verified_governorate_name || '—') + '</strong></div>'
+                    + '<div class="small">المديرية: ' + esc(residence.residence_district || '—') + ' • الحي: ' + esc(residence.residence_area || '—') + '</div>'
+                    + '<div class="mt-2">' + (residence.operational ? '<span class="badge bg-success">داخل نطاق التشغيل</span>' : '<span class="badge bg-secondary">خارج نطاق التشغيل/غير محسوم</span>') + '</div>';
+            const expiryHtml = expiry.hidden
+                ? '<div class="alert alert-warning small mb-0">تفاصيل صلاحية الهوية محجوبة ضمن المراجعة المقيدة.</div>'
+                : '<div class="mb-2">الحالة: ' + stateBadge(expiry.state, ['valid']) + '</div>'
+                    + '<div class="small">تاريخ الانتهاء: <strong>' + esc(expiry.expires_at || 'غير مسجل') + '</strong></div>'
+                    + '<div class="small">الأيام: <strong>' + (expiry.days === null || expiry.days === undefined ? '—' : esc(expiry.days)) + '</strong></div>'
+                    + '<div class="small text-muted">المصدر: ' + esc(expiry.source || '—') + '</div>'
+                    + (m.update_required ? '<div class="alert alert-danger py-2 mt-2 mb-0 small">إعادة التوثيق مطلوبة لهذا الحساب.</div>' : '');
+            const regulatoryHtml = regulatory.hidden
+                ? '<div class="alert alert-warning small mb-0">الملف الرقابي وحقوله الشخصية محجوبة ضمن المراجعة المقيدة.</div>'
+                : '<div class="d-flex align-items-center flex-wrap gap-2 mb-2"><h6 class="mb-0">📋 ملف «اعرف عميلك» الرقابي</h6>'
+                    + '<span class="badge bg-' + ((regulatory.missing || []).length ? 'warning text-dark' : 'success') + '">'
+                    + ((regulatory.missing || []).length ? regulatory.missing.length + ' حقول ناقصة' : 'مكتمل رقابياً') + '</span></div>'
+                    + ((regulatory.missing || []).length ? '<div class="alert alert-warning py-2 small"><strong>ما ينقص:</strong> ' + regulatory.missing.map(esc).join(' • ') + '</div>' : '')
+                    + '<div class="row g-2">' + (regulatory.fields || []).map(field => '<div class="col-md-4"><div class="border rounded p-2 h-100">'
+                        + '<div class="small text-muted">' + esc(field.label) + '</div><div class="fw-bold">' + esc(field.value || 'غير مدخل') + '</div></div></div>').join('') + '</div>'
+                    + (regulatory.updated_at ? '<div class="small text-muted mt-2">آخر تحديث لحقول KYC: ' + dt(regulatory.updated_at) + '</div>' : '');
+            const changesHtml = m.profile_change_requests_hidden
+                ? '<div class="alert alert-warning small mb-0">طلبات تحديث البيانات محجوبة ضمن المراجعة المقيدة.</div>'
+                : table(['الحقل', 'الحالة', 'السبب', 'وثيقة داعمة', 'فُتح', 'حُسم'],
+                    changes.map(x => '<tr><td class="font-monospace small">' + esc(x.field) + '</td>'
+                        + '<td>' + stateBadge(x.status, ['APPROVED']) + '</td><td class="small">' + esc(x.reason || '—') + '</td>'
+                        + '<td>' + (x.supporting_document_id ? '#' + esc(x.supporting_document_id) : '—') + '</td>'
+                        + '<td class="small">' + dt(x.created_at) + '</td><td class="small">' + dt(x.decided_at) + '</td></tr>').join(''),
+                    'لا طلبات تحديث لهذا العميل', 'cc-profile-changes');
+            const dossiersHtml = m.registration_dossiers_hidden
+                ? '<div class="alert alert-warning small mb-0">ملفات التسجيل المؤرشفة محجوبة ضمن المراجعة المقيدة.</div>'
+                : card('ملفات التسجيل المؤرشفة',
+                    table(['المرجع', 'المصدر', 'الحالة', 'ورقي', 'أنشئ'],
+                        (m.registration_dossiers || []).map(d => '<tr><td class="font-monospace">' + esc(d.reference) + '</td><td>' + esc(d.source) + '</td><td>' + esc(d.state) + '</td><td>' + (d.has_paper_form ? 'نعم' : '—') + '</td><td>' + dt(d.created_at) + '</td></tr>').join(''),
+                        'لا ملف تسجيل مرتبط بهذا العميل', 'cc-registration-dossiers'));
 
             const yesNo = value => value
                 ? '<span class="badge bg-success">موثّق</span>'
@@ -912,70 +955,33 @@
                 <div class="alert alert-${esc(r.severity || 'secondary')} py-2" data-testid="cc-kyc-reconciliation">
                     <div class="d-flex flex-wrap align-items-center gap-2">
                         <strong>${esc(r.label || 'حالة التوثيق')}</strong>
-                        <span class="badge bg-dark">${tierName(m.tier)}</span>
+                        ${m.tier === null || m.tier === undefined ? '<span class="badge bg-secondary">تفاصيل المستوى محجوبة</span>' : '<span class="badge bg-dark">' + tierName(m.tier) + '</span>'}
                     </div>
                     <div class="small mt-1">${esc(r.description || '')}</div>
                     <div class="small mt-2">
-                        فئة ملف المستندات: ${esc(m.document_target_tier)} •
-                        ${c.complete ? 'مستندات الفئة ' + esc(c.tier) + ' مكتملة'
-                            : 'المطلوب للاستكمال: ' + (c.missing || []).map(esc).join('، ')}
+                        فئة ملف المستندات: ${m.document_target_tier === null || m.document_target_tier === undefined ? 'محجوبة' : esc(m.document_target_tier)} •
+                        ${c.complete === null || c.complete === undefined ? 'اكتمال التوثيق محجوب' : (c.complete ? 'مستندات الفئة ' + esc(c.tier) + ' مكتملة' : 'المطلوب للاستكمال: ' + (c.missing || []).map(esc).join('، '))}
                     </div>
                 </div>
 
                 <div class="row g-3 mb-3">
                     <div class="col-lg-4"><div class="card h-100 p-3">
                         <h6>📞 التحقق من وسائل الاتصال</h6>
-                        <div class="d-flex justify-content-between border-bottom py-2">
-                            <span>رقم الهاتف</span>${yesNo(contact.phone_verified)}
-                        </div>
-                        <div class="d-flex justify-content-between py-2">
-                            <span>البريد الإلكتروني</span>${yesNo(contact.email_verified)}
-                        </div>
-                        ${contact.email_verified_at ? `<div class="small text-muted">آخر إثبات بريد: ${dt(contact.email_verified_at)}</div>` : ''}
+                        ${contactHtml}
                     </div></div>
 
                     <div class="col-lg-4"><div class="card h-100 p-3">
                         <h6>🏠 إثبات الإقامة</h6>
-                        <div class="mb-2">الحالة: ${stateBadge(residence.status, ['verified'])}</div>
-                        <div class="small">الميلاد: <strong>${esc(residence.birth_governorate_name || '—')}</strong></div>
-                        <div class="small">السكن المعلن: <strong>${esc(residence.declared_governorate_name || '—')}</strong></div>
-                        <div class="small">السكن المعتمد: <strong>${esc(residence.verified_governorate_name || '—')}</strong></div>
-                        <div class="small">المديرية: ${esc(residence.residence_district || '—')} • الحي: ${esc(residence.residence_area || '—')}</div>
-                        <div class="mt-2">${residence.operational
-                            ? '<span class="badge bg-success">داخل نطاق التشغيل</span>'
-                            : '<span class="badge bg-secondary">خارج نطاق التشغيل/غير محسوم</span>'}</div>
+                        ${residenceHtml}
                     </div></div>
 
                     <div class="col-lg-4"><div class="card h-100 p-3">
                         <h6>🪪 صلاحية الهوية</h6>
-                        <div class="mb-2">الحالة: ${stateBadge(expiry.state, ['valid'])}</div>
-                        <div class="small">تاريخ الانتهاء: <strong>${esc(expiry.expires_at || 'غير مسجل')}</strong></div>
-                        <div class="small">الأيام: <strong>${expiry.days === null || expiry.days === undefined ? '—' : esc(expiry.days)}</strong></div>
-                        <div class="small text-muted">المصدر: ${esc(expiry.source || '—')}</div>
-                        ${m.update_required ? '<div class="alert alert-danger py-2 mt-2 mb-0 small">إعادة التوثيق مطلوبة لهذا الحساب.</div>' : ''}
+                        ${expiryHtml}
                     </div></div>
                 </div>
 
-                <div class="card p-3 mb-3">
-                    <div class="d-flex align-items-center flex-wrap gap-2 mb-2">
-                        <h6 class="mb-0">📋 ملف «اعرف عميلك» الرقابي</h6>
-                        <span class="badge bg-${(regulatory.missing || []).length ? 'warning text-dark' : 'success'}">
-                            ${(regulatory.missing || []).length ? (regulatory.missing.length + ' حقول ناقصة') : 'مكتمل رقابياً'}
-                        </span>
-                    </div>
-                    ${(regulatory.missing || []).length
-                        ? `<div class="alert alert-warning py-2 small"><strong>ما ينقص:</strong> ${regulatory.missing.map(esc).join(' • ')}</div>`
-                        : ''}
-                    <div class="row g-2">
-                        ${(regulatory.fields || []).map(f => `
-                            <div class="col-md-4">
-                                <div class="border rounded p-2 h-100">
-                                    <div class="small text-muted">${esc(f.label)}</div>
-                                    <div class="fw-bold">${esc(f.value || 'غير مدخل')}</div>
-                                </div>
-                            </div>`).join('')}
-                    </div>
-                    ${regulatory.updated_at ? `<div class="small text-muted mt-2">آخر تحديث لحقول KYC: ${dt(regulatory.updated_at)}</div>` : ''}
+                <div class="card p-3 mb-3">${regulatoryHtml}</div>
                 </div>
 
                 <div class="row g-3 mb-3">
@@ -1035,17 +1041,7 @@
                             <td class="small">${dt(d.uploaded_at)}</td></tr>`).join(''),
                         'لا مستندات', 'cc-kyc')}
 
-                <div class="card p-3 mb-3">
-                    <h6>🔄 طلبات تحديث بيانات هذا العميل</h6>
-                    ${table(['الحقل', 'الحالة', 'السبب', 'وثيقة داعمة', 'فُتح', 'حُسم'],
-                        changes.map(x => `<tr>
-                            <td class="font-monospace small">${esc(x.field)}</td>
-                            <td>${stateBadge(x.status, ['APPROVED'])}</td>
-                            <td class="small">${esc(x.reason || '—')}</td>
-                            <td>${x.supporting_document_id ? '#' + esc(x.supporting_document_id) : '—'}</td>
-                            <td class="small">${dt(x.created_at)}</td>
-                            <td class="small">${dt(x.decided_at)}</td>
-                        </tr>`).join(''), 'لا طلبات تحديث لهذا العميل', 'cc-profile-changes')}
+                <div class="card p-3 mb-3"><h6>🔄 طلبات تحديث بيانات هذا العميل</h6>${changesHtml}</div>
                 </div>
 
                 <div class="card p-3 mb-3">
@@ -1059,10 +1055,7 @@
                         </tr>`).join(''), 'لا سياسات مستويات')}
                 </div>
 
-                ${card('ملفات التسجيل المؤرشفة',
-                    table(['المرجع', 'المصدر', 'الحالة', 'ورقي', 'أنشئ'],
-                        (m.registration_dossiers || []).map(d => `<tr><td class="font-monospace">${esc(d.reference)}</td><td>${esc(d.source)}</td><td>${esc(d.state)}</td><td>${d.has_paper_form ? 'نعم' : '—'}</td><td>${dt(d.created_at)}</td></tr>`),
-                        'لا ملف تسجيل مرتبط بهذا العميل', 'cc-registration-dossiers'),
+                ${dossiersHtml}
                     '')}
 
                 <div class="card p-3 mt-3">
