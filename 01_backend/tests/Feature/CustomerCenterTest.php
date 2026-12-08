@@ -95,7 +95,7 @@ class CustomerCenterTest extends TestCase
         }
     }
 
-    /** تبويب الأجهزة يقدّم إجراء الحظر من نفس ملف العميل مع احترام مبدأ الشخصين. */
+    /** @test */
     public function devices_tab_exposes_safe_unblock_eligibility_and_owner_controls(): void
     {
         $deviceId = DB::table('user_log_histories')->insertGetId([
