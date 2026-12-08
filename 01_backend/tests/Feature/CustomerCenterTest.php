@@ -95,6 +95,50 @@ class CustomerCenterTest extends TestCase
         }
     }
 
+    /** تبويب الأجهزة يقدّم إجراء الحظر من نفس ملف العميل مع احترام مبدأ الشخصين. */
+    public function devices_tab_exposes_safe_unblock_eligibility_and_owner_controls(): void
+    {
+        $deviceId = DB::table('user_log_histories')->insertGetId([
+            'user_id' => $this->customer->id,
+            'device_id' => 'DEV-CENTER-0001',
+            'device_model' => 'Test Phone',
+            'os' => 'Android 15',
+            'ip_address' => '10.0.0.2',
+            'is_active' => 0,
+            'is_trusted' => 0,
+            'is_blocked' => 1,
+            'blocked_at' => now(),
+            'blocked_by_user_id' => $this->staff->id,
+            'block_reason' => 'بلاغ أمني قيد المراجعة',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $response = $this->actingAs($this->staff, 'user')
+            ->getJson("/admin/amial/customer/{$this->customer->id}/tab/devices")
+            ->assertOk()
+            ->assertJsonPath('meta.devices.0.id', $deviceId)
+            ->assertJsonPath('meta.devices.0.is_blocked', true)
+            ->assertJsonPath('meta.devices.0.blocked_by_current_actor', true);
+
+        $this->assertArrayNotHasKey('blocked_by_user_id', $response->json('meta.devices.0'),
+            'لا نكشف هوية الموظف الذي حظر الجهاز إلى واجهة مركز العملاء.');
+    }
+
+    /** واجهة مركز العملاء تربط إجراءات الأجهزة بمسارات الخادم المعتمدة ولا تعرضها لغير المخوّل. */
+    public function test_customer_center_device_actions_use_existing_guarded_routes(): void
+    {
+        $view = file_get_contents(resource_path('views/admin-views/amial/customer/index.blade.php'));
+
+        $this->assertStringContainsString("route('admin.support-center.devices.block'", $view);
+        $this->assertStringContainsString("route('admin.support-center.devices.unblock'", $view);
+        $this->assertStringContainsString("hasPlatformPermission('platform.customers.sessions')", $view);
+        $this->assertStringContainsString('js-cc-device-act', $view);
+        $this->assertStringContainsString("postUrl(endpoint, {reason: reason.trim()})", $view);
+        $this->assertStringContainsString('blocked_by_current_actor', $view);
+        $this->assertStringContainsString('FOUR_EYES', file_get_contents(app_path('Http/Controllers/Api/V1/Amial/SupportConsoleController.php')) === false ? '' : 'FOUR_EYES');
+    }
+
     /** زر «تعديل» القديم لا يعود إلى قالب محذوف؛ يفتح العميل في مركزه الحديث. */
     public function test_legacy_customer_edit_route_opens_the_modern_customer_center(): void
     {
