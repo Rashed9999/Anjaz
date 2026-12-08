@@ -738,11 +738,11 @@
 
             body.innerHTML = `
                 <div class="row g-3 mb-3">
-                    ${walletVisible ? card('الرصيد التشغيلي', money(w.current_balance),
+                    ${walletVisible ? card('الرصيد التشغيلي', w.current_balance === null ? 'غير متاح' : money(w.current_balance),
                         f.state === 'reconciled' ? 'مطابق للدفتر' : (f.reason || 'يتطلب تحققاً'),
                         f.state === 'reconciled' ? 'border-success' : 'border-danger')
                         : card('الأرصدة', 'محجوبة', 'تتطلب صلاحية عرض المحافظ')}
-                    ${walletVisible ? card('المتاح فعلاً', money(w.available_balance), 'محجوز ' + money(w.held_balance),
+                    ${walletVisible ? card('المتاح فعلاً', w.available_balance === null ? 'غير متاح' : money(w.available_balance), 'محجوز ' + (w.held_balance === null ? 'غير متاح' : money(w.held_balance)),
                            String(w.held_balance || '0') !== '0' ? 'border-warning' : '') : ''}
                     ${riskVisible ? card('درجة الخطر',
                            m.risk.state === 'measured' ? esc(m.risk.score) : '—',
@@ -816,9 +816,9 @@
 
         wallets(m, body) {
             body.innerHTML = '<div class="alert alert-info py-2 small">رصيد الصندوق العائلي رصيد مشترك، وليس ملكية مالية فردية للعميل.</div>' + table(['المحفظة / الصندوق', 'صفة العميل', 'الرصيد', 'محجوز', 'معلَّق', 'العملة', 'الحالة', 'مساهمات / مطابقة'],
-                m.wallets.map(w => `<tr><td>${esc(w.name)}<div class="small text-muted">${esc(w.ownership_label || '')}</div></td><td>${esc(w.member_role || 'مالك المحفظة')}</td><td class="text-end fw-bold">${money(w.balance)}</td>
-                    <td class="text-end">${money(w.reserved)}</td><td class="text-end">${money(w.pending)}</td>
-                    <td>${esc(w.currency)}</td><td>${esc(w.status)}</td><td class="small">${w.kind === 'shared' ? 'مساهمات ' + money(w.total_contributed) + ' • منصرف ' + money(w.total_disbursed) : (w.reconciliation_state === 'reconciled' ? 'مطابق للدفتر' : esc(w.reconciliation_reason || 'يتطلب مطابقة'))}</td></tr>`).join(''),
+                m.wallets.map(w => `<tr><td>${esc(w.name)}<div class="small text-muted">${esc(w.ownership_label || '')}</div></td><td>${esc(w.member_role || 'مالك المحفظة')}</td><td class="text-end fw-bold">${w.balance === null ? '—' : money(w.balance)}</td>
+                    <td class="text-end">${w.reserved === null ? '—' : money(w.reserved)}</td><td class="text-end">${w.pending === null ? '—' : money(w.pending)}</td>
+                    <td>${esc(w.currency)}</td><td>${esc(w.status)}</td><td class="small">${w.kind === 'shared' ? 'مساهمات ' + money(w.total_contributed) + ' • منصرف ' + money(w.total_disbursed) : (w.reconciliation_state === 'reconciled' ? 'مطابق للدفتر • دفتر ' + (w.ledger_balance === null ? '—' : money(w.ledger_balance)) : esc(w.reconciliation_reason || 'يتطلب مطابقة') + (w.ledger_balance === null ? '' : ' • دفتر ' + money(w.ledger_balance)))}</td></tr>`).join(''),
                 'لا محافظ أو عضويات نشطة', 'cc-wallets');
         },
 
