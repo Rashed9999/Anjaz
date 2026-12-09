@@ -199,6 +199,7 @@ class KycDocumentController extends Controller
     {
         $doc = KycDocument::findOrFail($id);
         $viewer = $request->user();
+        $this->assertDocumentAccess($doc, $viewer, false);
 
         if ($doc->doc_type === KycDocument::TYPE_SELFIE
             && !$viewer->hasPlatformPermission('platform.customers.kyc.biometric.view')) {
@@ -240,6 +241,7 @@ class KycDocumentController extends Controller
     public function ocr(Request $request, int $id): JsonResponse
     {
         $doc = KycDocument::findOrFail($id);
+        $this->assertDocumentAccess($doc, $request->user(), false);
 
         return response()->json([
             'success' => true,
@@ -251,6 +253,7 @@ class KycDocumentController extends Controller
     public function confirmFields(Request $request, int $id): JsonResponse
     {
         $doc = KycDocument::findOrFail($id);
+        $this->assertDocumentAccess($doc, $request->user(), true);
 
         try {
             $doc = app(\App\Services\KycOcrService::class)
@@ -273,6 +276,7 @@ class KycDocumentController extends Controller
     public function reread(Request $request, int $id): JsonResponse
     {
         $doc = KycDocument::findOrFail($id);
+        $this->assertDocumentAccess($doc, $request->user(), false);
         $doc = app(\App\Services\KycOcrService::class)->process($doc);
 
         return response()->json([
@@ -286,6 +290,7 @@ class KycDocumentController extends Controller
     public function approve(Request $request, int $id): JsonResponse
     {
         $doc = KycDocument::findOrFail($id);
+        $this->assertDocumentAccess($doc, $request->user(), true);
 
         try {
             $doc = $this->kyc->approve(
@@ -316,6 +321,7 @@ class KycDocumentController extends Controller
         $request->validate(['reason' => 'required|string|min:3']);
 
         $doc = KycDocument::findOrFail($id);
+        $this->assertDocumentAccess($doc, $request->user(), true);
 
         try {
             $doc = $this->kyc->reject($doc, $request->user(), (string) $request->input('reason'));
@@ -332,4 +338,24 @@ class KycDocumentController extends Controller
             'data' => ['id' => $doc->id, 'reason' => $doc->rejection_reason],
         ]);
     }
+
+    private function assertDocumentAccess(KycDocument $document, ?User $viewer, bool $decision): void
+    {
+        if (!$viewer || !$viewer->hasPlatformPermission('platform.customers.kyc.view')) {
+            abort(403, 'عرض مستندات الهوية يتطلب صلاحية KYC.');
+        }
+
+        if ($document->doc_type === KycDocument::TYPE_SELFIE
+            && !$viewer->hasPlatformPermission('platform.customers.kyc.biometric.view')) {
+            abort(403, 'صورة الوجه محمية بصلاحية بيومترية مستقلة.');
+        }
+
+        try {
+            app(\App\Services\Kyc\KycPrivacyService::class)
+                ->assertReviewerAccess($document->user_id, $viewer, $decision);
+        } catch (DomainException $e) {
+            abort(403, $e->getMessage());
+        }
+    }
+
 }

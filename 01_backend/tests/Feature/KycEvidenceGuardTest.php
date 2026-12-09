@@ -39,21 +39,59 @@ class KycEvidenceGuardTest extends TestCase
     use RefreshDatabase;
     use EstablishesKycEvidence;
 
-    /** الشيفرةُ بلا تعليقات — فالتعليقُ يصف العطلَ ولا يكونه. */
-    private function codeOnly(string $php): string
+    /**
+     * Detect real PHP writes, not SQL comparison text embedded in string literals.
+     *
+     * The guard catches property assignment and array-based mass assignment,
+     * while allowing read-only SQL such as CASE WHEN is_kyc_verified = 1.
+     */
+    private function writesVerificationFlag(string $php): bool
     {
-        $out = '';
+        $tokens = [];
 
         foreach (token_get_all($php) as $token) {
-            if (is_array($token)
-                && in_array($token[0], [T_COMMENT, T_DOC_COMMENT], true)) {
+            if (is_array($token)) {
+                if (in_array($token[0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true)) {
+                    continue;
+                }
+
+                $tokens[] = ['id' => $token[0], 'text' => $token[1]];
                 continue;
             }
 
-            $out .= is_array($token) ? $token[1] : $token;
+            $tokens[] = ['id' => null, 'text' => $token];
         }
 
-        return $out;
+        $isForbiddenValue = static fn (array $token): bool =>
+            ($token['id'] ?? null) === T_LNUMBER
+            && in_array((int) $token['text'], [1, 2], true);
+
+        foreach ($tokens as $index => $token) {
+            if (($token['id'] ?? null) === T_STRING
+                && $token['text'] === 'is_kyc_verified'
+                && ($tokens[$index + 1]['text'] ?? null) === '='
+                && $isForbiddenValue($tokens[$index + 2] ?? [])) {
+                return true;
+            }
+
+            if (($token['id'] ?? null) !== T_CONSTANT_ENCAPSED_STRING
+                || substr($token['text'], 1, -1) !== 'is_kyc_verified') {
+                continue;
+            }
+
+            if (($tokens[$index + 1]['id'] ?? null) === T_DOUBLE_ARROW
+                && $isForbiddenValue($tokens[$index + 2] ?? [])) {
+                return true;
+            }
+
+            if (($tokens[$index + 1]['text'] ?? null) === ']'
+                && ($tokens[$index + 2]['text'] ?? null) === '='
+                && $isForbiddenValue($tokens[$index + 3] ?? [])) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function account(int $type): User
@@ -194,6 +232,31 @@ class KycEvidenceGuardTest extends TestCase
     }
 
     /** @test */
+    public function the_guard_ignores_sql_reads_but_detects_php_verification_writes(): void
+    {
+        $sqlRead = <<<'PHP'
+DB::table('users')->selectRaw('SUM(CASE WHEN is_kyc_verified = 1 THEN 1 ELSE 0 END)');
+PHP;
+
+        $propertyWrite = <<<'PHP'
+$user->is_kyc_verified = 1;
+PHP;
+
+        $massAssignment = <<<'PHP'
+DB::table('users')->update(['is_kyc_verified' => 2]);
+PHP;
+
+        $indexedWrite = <<<'PHP'
+$attributes['is_kyc_verified'] = 1;
+PHP;
+
+        $this->assertFalse($this->writesVerificationFlag($sqlRead));
+        $this->assertTrue($this->writesVerificationFlag($propertyWrite));
+        $this->assertTrue($this->writesVerificationFlag($massAssignment));
+        $this->assertTrue($this->writesVerificationFlag($indexedWrite));
+    }
+
+    /** @test */
     public function no_second_door_writes_the_verification_flag(): void
     {
         // ══════════════════════════════════════════════════════════════
@@ -238,11 +301,7 @@ class KycEvidenceGuardTest extends TestCase
                 // `CLAUDE.md` نفسُه مقلوباً: هناك مرّ حارسٌ لأنّ الكلمة
                 // في تعليق، وهنا سقط للسبب عينه. **وحارسٌ يكذب في أيّ
                 // الاتّجاهين أسوأ من غيابه.**
-                $src = $this->codeOnly((string) file_get_contents($path));
-
-                // `= 1` أو `= 2` أو `=> 1` — إسنادُ قيمةٍ ثابتة. والقراءةُ
-                // والمقارنةُ (`=== 1`, `->is_kyc_verified ?? 0`) لا تُمسّ.
-                if (preg_match('~is_kyc_verified\'?\]?\s*(=|=>)\s*[12]\b~', $src)) {
+                if ($this->writesVerificationFlag((string) file_get_contents($path))) {
                     $offenders[] = str_replace(app_path().'/', '', $path);
                 }
             }
