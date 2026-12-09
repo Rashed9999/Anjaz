@@ -805,6 +805,38 @@ class CustomerCenterTest extends TestCase
     }
 
     /** @test */
+    public function revoke_sessions_revokes_refresh_tokens_even_when_access_token_was_already_revoked(): void
+    {
+        DB::table('oauth_access_tokens')->insert([
+            'id' => 'tok_customer_center_already_revoked',
+            'user_id' => $this->customer->id,
+            'client_id' => 1,
+            'revoked' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        DB::table('oauth_refresh_tokens')->insert([
+            'id' => 'ref_customer_center_still_active',
+            'access_token_id' => 'tok_customer_center_already_revoked',
+            'revoked' => false,
+        ]);
+
+        $out = app(CustomerActionService::class)->run(
+            $this->customer,
+            $this->staff,
+            'revoke_sessions',
+            'طلب العميل إلغاء الجلسات بعد فقدان جهازه',
+        );
+
+        $this->assertSame(0, $out['context']['revoked_access_tokens']);
+        $this->assertSame(1, $out['context']['revoked_refresh_tokens']);
+        $this->assertDatabaseHas('oauth_refresh_tokens', [
+            'id' => 'ref_customer_center_still_active',
+            'revoked' => true,
+        ]);
+    }
+
+    /** @test */
     public function the_customer_action_endpoint_cannot_target_an_agent_or_employee(): void
     {
         $agent = User::factory()->create(['type' => AGENT_TYPE, 'phone' => '770003411']);

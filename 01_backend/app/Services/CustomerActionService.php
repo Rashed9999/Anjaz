@@ -68,12 +68,11 @@ class CustomerActionService
             throw new DomainException('السبب إلزاميّ (١٠ أحرف على الأقل) — يُراجَع بعد شهرٍ من لم يحضر المكالمة');
         }
 
-        $this->targetPolicy->assertActionable($customer, $actor);
-
-        // قفل العميل مع سجلّ التدقيق في المعاملة نفسها. فلا يستقر تغييرٌ حرج
+                // قفل العميل مع سجلّ التدقيق في المعاملة نفسها. فلا يستقر تغييرٌ حرج
         // بلا أثر دائم، ولا تتغلب شاشة قديمة على حالةٍ تغيّرت للتو.
         $result = DB::transaction(function () use ($customer, $actor, $action, $reason, $payload) {
             $locked = User::whereKey($customer->id)->lockForUpdate()->firstOrFail();
+            $this->targetPolicy->assertActionable($locked, $actor);
 
             $result = match ($action) {
                 'freeze' => $this->setFrozen($locked, true),
@@ -231,24 +230,30 @@ class CustomerActionService
 
     private function revokeSessions(User $c): array
     {
-        $deviceRows = DB::table('user_log_histories')->where('user_id', $c->id)
+        $deviceRows = DB::table('user_log_histories')
+            ->where('user_id', $c->id)
+            ->where('is_active', true)
             ->update(['is_active' => 0]);
 
+        // اجلب كل رموز الوصول المرتبطة بالحساب، لا النشطة فقط؛ فقد يبقى
+        // refresh token صالحاً حتى بعد إبطال access token سابقاً.
         $accessTokenIds = collect();
+        $revokedAccessTokens = 0;
         if (Schema::hasTable('oauth_access_tokens')) {
             $accessTokenIds = DB::table('oauth_access_tokens')
                 ->where('user_id', $c->id)
-                ->where('revoked', false)
                 ->pluck('id');
 
             if ($accessTokenIds->isNotEmpty()) {
-                DB::table('oauth_access_tokens')->whereIn('id', $accessTokenIds)
+                $revokedAccessTokens = DB::table('oauth_access_tokens')
+                    ->whereIn('id', $accessTokenIds)
+                    ->where('revoked', false)
                     ->update(['revoked' => true]);
             }
         }
 
-        // رمزُ التجديد بابُ عودةٍ إلى الجلسة. إلغاء access token وحده ثم
-        // ترك refresh token صالحاً يجعل عبارة «ألغيت الجلسات» غير صادقة.
+        // رمزُ التجديد بابُ عودةٍ إلى الجلسة؛ أبطِلْه لكل access token
+        // مرتبط بالحساب، حتى لو كان access token نفسه مبطلاً من قبل.
         $refreshTokens = 0;
         if ($accessTokenIds->isNotEmpty() && Schema::hasTable('oauth_refresh_tokens')) {
             $refreshTokens = DB::table('oauth_refresh_tokens')
@@ -260,10 +265,10 @@ class CustomerActionService
         return [
             'message' => sprintf(
                 'أُلغيت %d جلسة API و%d رمز تجديد، وعُطّلت %d سجلات أجهزة',
-                $accessTokenIds->count(), $refreshTokens, $deviceRows,
+                $revokedAccessTokens, $refreshTokens, $deviceRows,
             ),
             'context' => [
-                'revoked_access_tokens' => $accessTokenIds->count(),
+                'revoked_access_tokens' => $revokedAccessTokens,
                 'revoked_refresh_tokens' => $refreshTokens,
                 'deactivated_device_rows' => $deviceRows,
             ],
