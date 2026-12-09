@@ -1109,9 +1109,9 @@ class CustomerCenterTest extends TestCase
     public function deceased_request_fails_closed_when_legal_case_schema_is_unavailable(): void
     {
         Schema::shouldReceive('hasTable')
-            ->once()
-            ->with('customer_death_cases')
-            ->andReturn(false);
+            ->andReturnUsing(static fn (string $table): bool => $table === 'customer_death_cases'
+                ? false
+                : DB::connection()->getSchemaBuilder()->hasTable($table));
 
         try {
             app(CustomerActionService::class)->run(
