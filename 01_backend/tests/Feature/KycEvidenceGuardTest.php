@@ -235,18 +235,22 @@ class KycEvidenceGuardTest extends TestCase
     public function the_guard_ignores_sql_reads_but_detects_php_verification_writes(): void
     {
         $sqlRead = <<<'PHP'
+<?php
 DB::table('users')->selectRaw('SUM(CASE WHEN is_kyc_verified = 1 THEN 1 ELSE 0 END)');
 PHP;
 
         $propertyWrite = <<<'PHP'
+<?php
 $user->is_kyc_verified = 1;
 PHP;
 
         $massAssignment = <<<'PHP'
+<?php
 DB::table('users')->update(['is_kyc_verified' => 2]);
 PHP;
 
         $indexedWrite = <<<'PHP'
+<?php
 $attributes['is_kyc_verified'] = 1;
 PHP;
 
