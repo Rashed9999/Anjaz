@@ -249,9 +249,14 @@ class CustomerCenterController extends Controller
             return $row;
         };
 
+        $pendingRows = $kyc->pendingQueue();
+        $activationRows = $kyc->activationQueue();
+        $this->auditPiiQueue($request, $pendingRows, 'customer_center_kyc_pending', 'عرض طابور وثائق الهوية');
+        $this->auditPiiQueue($request, $activationRows, 'customer_center_kyc_activation', 'عرض طابور تفعيل الهوية');
+
         $data = [
-            'pending' => array_map($safe, $kyc->pendingQueue()),
-            'activation' => array_map($safe, $kyc->activationQueue()),
+            'pending' => array_map($safe, $pendingRows),
+            'activation' => array_map($safe, $activationRows),
             'restricted_pending' => [],
             'restricted_activation' => [],
             'restricted_visible' => false,
@@ -259,14 +264,12 @@ class CustomerCenterController extends Controller
 
         if ($kyc instanceof \App\Services\Kyc\GuardedKycDocumentService
             && $request->user()->hasPlatformPermission('platform.customers.kyc.restricted.view')) {
-            $data['restricted_pending'] = array_map(
-                $safe,
-                $kyc->restrictedPendingQueue($request->user()),
-            );
-            $data['restricted_activation'] = array_map(
-                $safe,
-                $kyc->restrictedActivationQueue($request->user()),
-            );
+            $restrictedPendingRows = $kyc->restrictedPendingQueue($request->user());
+            $restrictedActivationRows = $kyc->restrictedActivationQueue($request->user());
+            $this->auditPiiQueue($request, $restrictedPendingRows, 'customer_center_kyc_restricted_pending', 'عرض طابور الهوية المقيد');
+            $this->auditPiiQueue($request, $restrictedActivationRows, 'customer_center_kyc_restricted_activation', 'عرض طابور التفعيل المقيد');
+            $data['restricted_pending'] = array_map($safe, $restrictedPendingRows);
+            $data['restricted_activation'] = array_map($safe, $restrictedActivationRows);
             $data['restricted_visible'] = true;
         }
 
@@ -276,10 +279,11 @@ class CustomerCenterController extends Controller
     public function operationsChanges(Request $request): JsonResponse
     {
         $reveal = $request->user()->hasPlatformPermission('platform.customers.pii.reveal');
+        $rows = app(\App\Services\Kyc\ProfileChangeRequestService::class)
+            ->pendingQueueForReviewer($request->user());
+        $this->auditPiiQueue($request, $rows, 'customer_center_profile_changes', 'عرض طلبات تحديث بيانات العميل');
 
-        $items = collect(
-            app(\App\Services\Kyc\ProfileChangeRequestService::class)->pendingQueueForReviewer($request->user())
-        )->map(function (array $row) use ($reveal): array {
+        $items = collect($rows)->map(function (array $row) use ($reveal): array {
             return [
                 'id' => (int) $row['id'],
                 'user_id' => (int) $row['user_id'],
@@ -325,6 +329,19 @@ class CustomerCenterController extends Controller
         }
 
         return $this->ok($out, $out['message']);
+    }
+
+    private function auditPiiQueue(Request $request, array $rows, string $fieldName, string $reason): void
+    {
+        app(\App\Services\PiiAccessAuditService::class)->logBatchAccess(
+            actorUserId: (int) $request->user()->id,
+            subjectType: 'user',
+            subjectIds: array_column($rows, 'user_id'),
+            fieldName: $fieldName,
+            accessType: 'view',
+            accessReason: $reason,
+            requireRecorded: true,
+        );
     }
 
     private function ok(array $meta, string $message = 'OK'): JsonResponse

@@ -79,6 +79,26 @@ class CustomerCenterTest extends TestCase
         return $u->fresh();
     }
 
+    private function platformOperatorWithPermissions(string $phone, array $permissions): User
+    {
+        $u = User::factory()->create([
+            'type' => ADMIN_TYPE, 'role' => 'admin', 'phone' => $phone,
+        ]);
+        foreach ($permissions as $code) {
+            $permissionId = DB::table('permissions')->where('code', $code)->value('id');
+            $this->assertNotNull($permissionId, "Missing permission {$code}");
+            DB::table('admin_user_permissions')->insert([
+                'user_id' => $u->id,
+                'permission_id' => $permissionId,
+                'granted_by_user_id' => $this->staff->id,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+
+        return $u->fresh();
+    }
+
     // ── مؤشرات المالك ───────────────────────────────────────────────────
 
     /** @test */
@@ -131,6 +151,144 @@ class CustomerCenterTest extends TestCase
     }
 
     // ── شرط الوثيقة: شاشة واحدة ─────────────────────────────────────────
+
+    /** @test */
+    public function customer_center_kyc_and_profile_change_queues_mask_phone_and_audit_each_subject(): void
+    {
+        KycDocument::create([
+            'user_id' => $this->customer->id,
+            'doc_type' => KycDocument::TYPE_ID_FRONT,
+            'encrypted_path' => 'kyc/test-customer-front.enc',
+            'original_mime' => 'image/jpeg',
+            'size_bytes' => 1024,
+            'content_sha256' => str_repeat('a', 64),
+            'status' => KycDocument::STATUS_PENDING,
+        ]);
+
+        app(\App\Services\Kyc\ProfileChangeRequestService::class)->open(
+            $this->customer,
+            'residence_governorate',
+            $this->staff->id,
+            'admin',
+            'طلب العميل تحديث محافظة السكن بسبب انتقاله إلى عنوان جديد',
+        );
+
+        $reviewer = $this->platformOperatorWithPermissions('967770003399', [
+            'platform.customers.view',
+            'platform.customers.kyc.view',
+        ]);
+
+        $kyc = $this->actingAs($reviewer, 'user')
+            ->getJson(route('admin.amial.customer.ops.kyc'))
+            ->assertOk();
+        $kycRow = collect($kyc->json('meta.pending'))->firstWhere('user_id', $this->customer->id);
+        $this->assertNotNull($kycRow);
+        $this->assertNotSame($this->customer->phone, $kycRow['customer_phone']);
+
+        $changes = $this->getJson(route('admin.amial.customer.ops.changes'))->assertOk();
+        $changeRow = collect($changes->json('meta.items'))->firstWhere('user_id', $this->customer->id);
+        $this->assertNotNull($changeRow);
+        $this->assertNotSame($this->customer->phone, $changeRow['customer_phone']);
+
+        $this->assertDatabaseHas('pii_access_logs', [
+            'actor_user_id' => $reviewer->id,
+            'subject_type' => 'user',
+            'subject_id' => $this->customer->id,
+            'field_name' => 'customer_center_kyc_pending',
+            'access_type' => 'view',
+        ]);
+        $this->assertDatabaseHas('pii_access_logs', [
+            'actor_user_id' => $reviewer->id,
+            'subject_type' => 'user',
+            'subject_id' => $this->customer->id,
+            'field_name' => 'customer_center_profile_changes',
+            'access_type' => 'view',
+        ]);
+    }
+
+    /** @test */
+    public function classic_kyc_queue_masks_phone_and_audits_queue_and_ocr_reads(): void
+    {
+        $document = KycDocument::create([
+            'user_id' => $this->customer->id,
+            'doc_type' => KycDocument::TYPE_ID_FRONT,
+            'encrypted_path' => 'kyc/classic-queue-front.enc',
+            'original_mime' => 'image/jpeg',
+            'size_bytes' => 1024,
+            'content_sha256' => str_repeat('b', 64),
+            'status' => KycDocument::STATUS_PENDING,
+        ]);
+
+        $reviewer = $this->platformOperatorWithPermissions('967770003398', [
+            'platform.customers.kyc.view',
+        ]);
+
+        $queue = $this->actingAs($reviewer, 'user')
+            ->getJson(route('admin.amial.kyc.queue'))
+            ->assertOk();
+        $row = collect($queue->json('data.queue'))->firstWhere('user_id', $this->customer->id);
+        $this->assertNotNull($row);
+        $this->assertNotSame($this->customer->phone, $row['customer_phone']);
+
+        $this->assertDatabaseHas('pii_access_logs', [
+            'actor_user_id' => $reviewer->id,
+            'subject_type' => 'user',
+            'subject_id' => $this->customer->id,
+            'field_name' => 'kyc_document_pending_queue',
+            'access_type' => 'view',
+        ]);
+
+        $this->getJson(route('admin.amial.kyc.ocr', $document->id))->assertOk();
+        $this->assertDatabaseHas('pii_access_logs', [
+            'actor_user_id' => $reviewer->id,
+            'subject_type' => 'user',
+            'subject_id' => $this->customer->id,
+            'field_name' => 'kyc_ocr_fields',
+            'access_type' => 'view',
+        ]);
+    }
+
+    /** @test */
+    public function profile_change_queue_and_identity_state_are_audited_and_phone_is_masked(): void
+    {
+        app(\App\Services\Kyc\ProfileChangeRequestService::class)->open(
+            $this->customer,
+            'residence_governorate',
+            $this->staff->id,
+            'admin',
+            'طلب العميل تحديث محافظة السكن بسبب انتقاله إلى عنوان جديد',
+        );
+
+        $reviewer = $this->platformOperatorWithPermissions('967770003397', [
+            'platform.customers.kyc.view',
+        ]);
+
+        $page = $this->actingAs($reviewer, 'user')
+            ->get(route('admin.amial.kyc.changes.page'))
+            ->assertOk();
+        $maskedPhone = app(\App\Services\EncryptionService::class)
+            ->maskPhone((string) $this->customer->phone);
+        $page->assertDontSee($this->customer->phone)
+            ->assertSee($maskedPhone);
+
+        $this->assertDatabaseHas('pii_access_logs', [
+            'actor_user_id' => $reviewer->id,
+            'subject_type' => 'user',
+            'subject_id' => $this->customer->id,
+            'field_name' => 'profile_change_requests',
+            'access_type' => 'view',
+        ]);
+
+        $this->getJson(route('admin.amial.kyc.changes.identity-state', $this->customer->id))
+            ->assertOk();
+        $this->assertDatabaseHas('pii_access_logs', [
+            'actor_user_id' => $reviewer->id,
+            'subject_type' => 'user',
+            'subject_id' => $this->customer->id,
+            'field_name' => 'profile_identity_state',
+            'access_type' => 'view',
+        ]);
+    }
 
     /** @test */
     public function support_tab_is_readable_by_support_and_ticket_updates_are_audited(): void

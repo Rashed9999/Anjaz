@@ -28,13 +28,33 @@ class ProfileChangeRequestController extends Controller
     public function __construct(
         private readonly ProfileChangeRequestService $requests,
         private readonly IdentityExpiryService $expiry,
+        private readonly PiiAccessAuditService $pii,
+        private readonly EncryptionService $encryption,
     ) {
     }
 
     public function page(Request $request)
     {
+        $queue = $this->requests->pendingQueueForReviewer($request->user());
+        $this->pii->logBatchAccess(
+            actorUserId: (int) $request->user()->id,
+            subjectType: 'user',
+            subjectIds: array_column($queue, 'user_id'),
+            fieldName: 'profile_change_requests',
+            accessType: 'view',
+            accessReason: 'عرض قائمة طلبات تحديث بيانات العميل',
+            requireRecorded: true,
+        );
+
+        if (! $request->user()->hasPlatformPermission('platform.customers.pii.reveal')) {
+            foreach ($queue as &$row) {
+                $row['phone'] = $this->encryption->maskPhone((string) ($row['phone'] ?? '')) ?? '—';
+            }
+            unset($row);
+        }
+
         return view('admin-views.amial.kyc.change-requests', [
-            'queue' => $this->requests->pendingQueueForReviewer($request->user()),
+            'queue' => $queue,
             'fields' => ProfileChangeRequestService::CHANGEABLE,
             'needsDocument' => ProfileChangeRequestService::NEEDS_DOCUMENT,
             'resetsVerification' => ProfileChangeRequestService::RESETS_VERIFICATION,
@@ -113,6 +133,16 @@ class ProfileChangeRequestController extends Controller
         } catch (DomainException $e) {
             abort(403, $e->getMessage());
         }
+
+        $this->pii->logAccess(
+            actorUserId: (int) $request->user()->id,
+            subjectType: 'user',
+            subjectId: (int) $subject->id,
+            fieldName: 'profile_identity_state',
+            accessType: 'view',
+            accessReason: 'عرض حالة صلاحية هوية العميل',
+            requireRecorded: true,
+        );
 
         return response()->json([
             'success' => true,

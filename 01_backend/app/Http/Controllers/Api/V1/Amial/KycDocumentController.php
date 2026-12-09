@@ -7,6 +7,8 @@ use App\Models\KycDocument;
 use App\Models\User;
 use App\Services\Kyc\KycForensicWatermarkService;
 use App\Services\KycDocumentService;
+use App\Services\EncryptionService;
+use App\Services\PiiAccessAuditService;
 use App\Services\Verification\AccountVerificationDecisionService;
 use App\Support\YemenGovernorates;
 use DomainException;
@@ -25,6 +27,8 @@ class KycDocumentController extends Controller
 {
     public function __construct(
         private readonly KycDocumentService $kyc,
+        private readonly PiiAccessAuditService $pii,
+        private readonly EncryptionService $encryption,
     ) {
     }
 
@@ -115,9 +119,16 @@ class KycDocumentController extends Controller
     /** GET /admin/kyc/queue */
     public function queue(Request $request): JsonResponse
     {
+        $rows = $this->auditAndMaskQueue(
+            $request,
+            $this->kyc->pendingQueue(),
+            'kyc_document_pending_queue',
+            'عرض طابور مستندات الهوية',
+        );
+
         return response()->json([
             'success' => true,
-            'data' => ['queue' => $this->kyc->pendingQueue()],
+            'data' => ['queue' => $rows],
         ]);
     }
 
@@ -129,9 +140,16 @@ class KycDocumentController extends Controller
      */
     public function activationQueue(Request $request): JsonResponse
     {
+        $rows = $this->auditAndMaskQueue(
+            $request,
+            $this->kyc->activationQueue(),
+            'kyc_document_activation_queue',
+            'عرض طابور تفعيل الهوية',
+        );
+
         return response()->json([
             'success' => true,
-            'data' => ['queue' => $this->kyc->activationQueue()],
+            'data' => ['queue' => $rows],
         ]);
     }
 
@@ -242,6 +260,7 @@ class KycDocumentController extends Controller
     {
         $doc = KycDocument::findOrFail($id);
         $this->assertDocumentAccess($doc, $request->user(), false);
+        $this->auditDocumentPiiRead($request, $doc, 'kyc_ocr_fields', 'عرض حقول OCR لمستند الهوية');
 
         return response()->json([
             'success' => true,
@@ -277,6 +296,7 @@ class KycDocumentController extends Controller
     {
         $doc = KycDocument::findOrFail($id);
         $this->assertDocumentAccess($doc, $request->user(), false);
+        $this->auditDocumentPiiRead($request, $doc, 'kyc_ocr_reread', 'إعادة قراءة مستند الهوية');
         $doc = app(\App\Services\KycOcrService::class)->process($doc);
 
         return response()->json([
@@ -337,6 +357,56 @@ class KycDocumentController extends Controller
             'message' => 'رُفض المستند وأُبلغ العميل بالسبب',
             'data' => ['id' => $doc->id, 'reason' => $doc->rejection_reason],
         ]);
+    }
+
+    private function auditAndMaskQueue(
+        Request $request,
+        array $rows,
+        string $fieldName,
+        string $reason,
+    ): array {
+        $viewer = $request->user();
+        if (! $viewer || ! $viewer->hasPlatformPermission('platform.customers.kyc.view')) {
+            abort(403, 'عرض طابور الهوية يتطلب صلاحية KYC.');
+        }
+
+        $this->pii->logBatchAccess(
+            actorUserId: (int) $viewer->id,
+            subjectType: 'user',
+            subjectIds: array_column($rows, 'user_id'),
+            fieldName: $fieldName,
+            accessType: 'view',
+            accessReason: $reason,
+            requireRecorded: true,
+        );
+
+        if (! $viewer->hasPlatformPermission('platform.customers.pii.reveal')) {
+            foreach ($rows as &$row) {
+                if (array_key_exists('customer_phone', $row)) {
+                    $row['customer_phone'] = $this->encryption->maskPhone((string) $row['customer_phone']) ?? '—';
+                }
+            }
+            unset($row);
+        }
+
+        return $rows;
+    }
+
+    private function auditDocumentPiiRead(
+        Request $request,
+        KycDocument $document,
+        string $fieldName,
+        string $reason,
+    ): void {
+        $this->pii->logAccess(
+            actorUserId: (int) $request->user()->id,
+            subjectType: 'user',
+            subjectId: (int) $document->user_id,
+            fieldName: $fieldName,
+            accessType: 'view',
+            accessReason: $reason,
+            requireRecorded: true,
+        );
     }
 
     private function assertDocumentAccess(KycDocument $document, ?User $viewer, bool $decision): void
