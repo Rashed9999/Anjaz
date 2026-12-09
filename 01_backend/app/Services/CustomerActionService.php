@@ -198,6 +198,10 @@ class CustomerActionService
             throw new DomainException('NO_CHANGE: الحساب معلَّم كمتوفّى بالفعل');
         }
 
+        if (! Schema::hasTable('customer_death_cases')) {
+            throw new DomainException('CUSTOMER_DEATH_CASE_SCHEMA_UNAVAILABLE');
+        }
+
         $request = $this->approvals->submit(
             maker: $actor,
             actionType: 'mark_customer_deceased',
@@ -205,19 +209,16 @@ class CustomerActionService
             reason: $reason,
         );
 
-        if (Schema::hasTable('customer_death_cases')) {
-            DB::table('customer_death_cases')->updateOrInsert(
-                ['approval_request_id' => $request->id],
-                [
-                    'case_number' => 'DTH-' . str_pad((string) $request->id, 8, '0', STR_PAD_LEFT),
-                    'customer_user_id' => $customer->id,
-                    'opened_by' => $actor->id,
-                    'evidence_summary' => mb_substr($reason, 0, 2000),
-                    'status' => 'pending_review',
-                    'created_at' => now(), 'updated_at' => now(),
-                ],
-            );
-        }
+        // القضية القانونية جزء من الطلب نفسه؛ لا ننشئ طلب اعتماد يتيمًا.
+        DB::table('customer_death_cases')->insert([
+            'case_number' => 'DTH-' . str_pad((string) $request->id, 8, '0', STR_PAD_LEFT),
+            'approval_request_id' => $request->id,
+            'customer_user_id' => $customer->id,
+            'opened_by' => $actor->id,
+            'evidence_summary' => mb_substr($reason, 0, 2000),
+            'status' => 'pending_review',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
 
         return [
             'message' => 'فُتحت معاملة وفاة وطلب ' . $request->request_number . ' لمراجعة موظف مختلف قبل التعليم النهائي',

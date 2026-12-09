@@ -10,6 +10,8 @@ use App\Models\KycDocument;
 use App\Models\PaymentRequest;
 use App\Models\User;
 use App\Services\CustomerActionService;
+use App\Services\ApprovalService;
+use Illuminate\Support\Facades\Schema;
 use App\Services\CustomerStatusResolver;
 use DomainException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -942,6 +944,65 @@ class CustomerCenterTest extends TestCase
         $this->assertDatabaseHas('customer_death_cases', [
             'approval_request_id' => $request->id, 'status' => 'pending_review',
         ]);
+        $this->assertNotSame('deceased', $this->customer->fresh()->lifecycle_state);
+    }
+
+    /** @test */
+    public function deceased_request_fails_closed_when_legal_case_schema_is_unavailable(): void
+    {
+        Schema::shouldReceive('hasTable')
+            ->once()
+            ->with('customer_death_cases')
+            ->andReturn(false);
+
+        try {
+            app(CustomerActionService::class)->run(
+                $this->customer,
+                $this->staff,
+                'mark_deceased',
+                'وردت شهادة وفاة وتحتاج مراجعة قانونية مستقلة',
+            );
+            $this->fail('A death approval must not be created without its legal case table.');
+        } catch (DomainException $e) {
+            $this->assertSame('CUSTOMER_DEATH_CASE_SCHEMA_UNAVAILABLE', $e->getMessage());
+        }
+
+        $this->assertDatabaseMissing('approval_requests', [
+            'subject_user_id' => $this->customer->id,
+            'action_type' => 'mark_customer_deceased',
+        ]);
+    }
+
+    /** @test */
+    public function deceased_approval_cannot_mutate_the_customer_without_its_matching_pending_case(): void
+    {
+        app(CustomerActionService::class)->run(
+            $this->customer,
+            $this->staff,
+            'mark_deceased',
+            'استلمنا شهادة وفاة أصلية وتحتاج مراجعة مستقلة',
+        );
+
+        $request = DB::table('approval_requests')
+            ->where('subject_user_id', $this->customer->id)
+            ->where('action_type', 'mark_customer_deceased')
+            ->latest('id')
+            ->firstOrFail();
+
+        DB::table('customer_death_cases')
+            ->where('approval_request_id', $request->id)
+            ->delete();
+
+        $checker = $this->platformAdmin('967770003399');
+
+        try {
+            app(ApprovalService::class)->approve($checker, (int) $request->id, 'تمت مراجعة المستندات');
+            $this->fail('Approval must fail when the matching legal case is missing.');
+        } catch (DomainException $e) {
+            $this->assertSame('CUSTOMER_DEATH_CASE_MISSING', $e->getMessage());
+        }
+
+        $this->assertDatabaseHas('approval_requests', ['id' => $request->id, 'status' => 'pending']);
         $this->assertNotSame('deceased', $this->customer->fresh()->lifecycle_state);
     }
 
