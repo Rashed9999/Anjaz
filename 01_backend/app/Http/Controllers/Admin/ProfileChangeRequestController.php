@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Services\Kyc\IdentityExpiryService;
 use App\Services\Kyc\ProfileChangeRequestService;
+use App\Services\EncryptionService;
+use App\Services\PiiAccessAuditService;
 use DomainException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
