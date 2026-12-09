@@ -49,7 +49,7 @@
             ['إعدادات الأعمال', route('admin.business-settings.business-setup'), 'platform.settings.update'], ['مفاتيح التشغيل', route('admin.amial.hub.settings'), 'platform.settings.manage'], ['مركز الحدود المالية', route('admin.amial.hub.limits.index'), 'platform.customers.view'], ['التحقق والرسائل OTP', route('admin.amial.otp.page'), 'platform.settings.update'], ['حدود بوت واتساب', route('admin.amial.whatsapp.limits.page'), 'platform.settings.update'], ['نطاق التشغيل', route('admin.amial.hub.zones.index'), 'platform.zones.view'], ['إعداد Firebase', route('admin.business-settings.fcm-index'), 'platform.settings.update'], ['الشروط القانونية', route('admin.amial.legal.index'), 'platform.settings.manage'], ['حالة التشغيل', route('admin.amial.ops.index'), 'platform.ops.view'],
         ]],
         ['id'=>'staff','title'=>'الموظفون والصلاحيات','icon'=>'🔐','desc'=>'إدارة المستخدمين، المجموعات، والصلاحيات.','items'=>[
-            ['موظفو المنصة وتبويباتهم', route('admin.amial.ops.roles.index'), 'platform.staff.view'], ['مصفوفة RBAC', route('admin.amial.surface.rbac'), 'platform.settings.update'], ['المصادقة الثنائية لحسابي', route('admin.amial.2fa.page'), null],
+            ['موظفو المنصة وأدوارهم وصلاحياتهم', route('admin.amial.ops.roles.index'), 'platform.staff.view'], ['مدراء نقاط البيع', route('admin.amial.surface.rbac'), 'platform.settings.update'], ['المصادقة الثنائية لحسابي', route('admin.amial.2fa.page'), null],
         ]],
     ];
     $tabs = array_values(array_filter($tabs, fn($tab) => collect($tab['items'])->contains(fn($item) => $can($item[2]))));

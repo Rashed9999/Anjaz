@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use App\Services\PlatformRoleService;
+use App\Services\PlatformTabAccessService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
@@ -280,4 +281,43 @@ class SecurityAnalystRoleTest extends TestCase
         $this->assertSame([], $offences,
             "المدقّقُ صار يكتب بعد إضافة دورٍ جديد:\n  " . implode("\n  ", $offences));
     }
+    /** @test */
+    public function legacy_roles_are_preselected_but_direct_permission_accounts_do_not_show_the_legacy_role_form(): void
+    {
+        $admin = $this->operator(PlatformRoleService::ADMIN);
+        $legacy = $this->operator(PlatformRoleService::SUPPORT);
+        $direct = $this->operator(PlatformRoleService::SUPPORT);
+
+        // الحساب الجديد نُقل إلى الصلاحيات المباشرة؛ أدواره القديمة لا تُطبّق عليه.
+        app(PlatformTabAccessService::class)->sync(
+            $direct, [], $admin->id, ['platform.audit.view']);
+
+        $supportRoleId = (int) DB::table('roles')->whereNull('merchant_user_id')
+            ->where('code', PlatformRoleService::SUPPORT)->value('id');
+
+        $html = $this->actingAs($admin, 'user')
+            ->get(route('admin.amial.ops.roles.index'))->assertOk()->getContent();
+
+        $this->assertStringContainsString(
+            'data-testid="legacy-role-assignment-form-' . $legacy->id . '"',
+            $html,
+            'نموذج الأدوار القديمة اختفى عن حسابٍ ما زال يعمل بنظام الأدوار'
+        );
+
+        $this->assertMatchesRegularExpression(
+            '/<option value="' . $supportRoleId . '"\\s+selected>/',
+            $html,
+            'الدور الحالي لا يظهر محدداً؛ قد يظن المدير أن الموظف بلا دور'
+        );
+
+        $this->assertStringNotContainsString(
+            'data-testid="legacy-role-assignment-form-' . $direct->id . '"',
+            $html,
+            'ظهر نموذج إسناد دورٍ قديم لحسابٍ يستخدم الصلاحيات التفصيلية، مع أن تلك الأدوار لا تؤثر في إنفاذه'
+        );
+
+        $this->assertTrue($direct->fresh()->hasPlatformPermission('platform.audit.view'));
+        $this->assertFalse($direct->fresh()->hasPlatformPermission('platform.customers.view'));
+    }
+
 }

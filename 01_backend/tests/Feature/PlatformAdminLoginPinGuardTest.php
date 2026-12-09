@@ -30,7 +30,7 @@ class PlatformAdminLoginPinGuardTest extends TestCase
             'type' => ADMIN_TYPE,
             'role' => 'admin',
             'is_active' => 1,
-            'phone' => '9677000' . random_int(1000, 9999),
+            'phone' => '9677' . random_int(100000000, 999999999),
             'email' => 'operator-' . bin2hex(random_bytes(4)) . '@example.test',
             'password' => Hash::make('StrongPass123!'),
         ], $overrides));

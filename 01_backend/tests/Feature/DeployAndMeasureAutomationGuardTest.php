@@ -89,13 +89,14 @@ class DeployAndMeasureAutomationGuardTest extends TestCase
     /** @test */
     public function only_the_deployed_branch_triggers_a_release(): void
     {
-        // **وفرعُ التطوير ليس فرعَ النشر.** Coolify يستورد
-        // `claude/project-code-review-yjagv` وحدَه؛ وخطّافٌ يُطلَق من كلّ
-        // فرعٍ ينشر شيفرةً ليست هي المقصودة.
+        // فرع الإنتاج المعتمد في المستودع وCoolify هو `main`؛ يجب ألا
+        // تسمح بوابة النشر بإطلاق نشر إنتاج من فرع تطوير آخر.
         $if = (string) ($this->deployJob()['if'] ?? '');
 
-        $this->assertStringContainsString('claude/project-code-review-yjagv', $if,
-            'النشرُ يُطلَق من أيّ فرع — فقد تُنشَر شيفرةٌ غيرُ المقصودة');
+        $this->assertStringContainsString("refs/heads/main", $if,
+            'بوابة النشر لا تقيّد النشر بفرع الإنتاج main');
+        $this->assertStringNotContainsString('claude/project-code-review-yjagv', $if,
+            'ما زالت بوابة النشر تسمح بفرع الإنتاج القديم');
     }
 
     private function deployScript(): string

@@ -248,24 +248,11 @@
                                     <button class="btn btn-sm btn-primary" type="submit" @disabled((int)$op->id === $current_user_id)>حفظ التبويبات</button>
                                 </form>@endif
 
-                                {{-- ══════════════════════════════════════════════════════
-                                     AMIAL-OPS-ROLES-NAV-001 — **دورٌ يُسنَد في الخادم ولا
-                                     نموذجَ له في الشاشة.**
-
-                                     نُقلت هذه الصفحةُ إلى «التبويبات»، فسقط نموذجُ إسناد
-                                     الأدوار — **والمتحكّمُ ما زال يقبله**
-                                     (`operator_action=roles`)، و`$roles` ما زالت تُمرَّر
-                                     إلى القالب ولا تُعرَض.
-
-                                     **والصلاحيّاتُ تُشتقّ من الأدوار لا من التبويبات**
-                                     (`hasPlatformPermission` تقرأ `role_permissions`).
-                                     فموظّفٌ جديدٌ بلا دورٍ لا يفتح شيئاً، **ولا سبيلَ
-                                     لمنحه دوراً من أيّ شاشة**. ودورٌ لا يُسنَد ليس
-                                     موجوداً عمليّاً — وهي القاعدة الثانية عشرة.
-                                     ══════════════════════════════════════════════════════ --}}
-                                @if($can_manage)
+                                {{-- أدوار RBAC القديمة تُستخدم للحسابات التي لم تُنقل بعد إلى الصلاحيات التفصيلية. --}}
+                                @if($can_manage && empty($op->tab_access))
                                     <form method="POST" action="{{ route('admin.amial.ops.roles.update', $op->id) }}"
-                                          class="d-flex flex-wrap align-items-center gap-2">
+                                          class="d-flex flex-wrap align-items-center gap-2"
+                                          data-testid="legacy-role-assignment-form-{{ $op->id }}">
                                         @csrf
                                         <input type="hidden" name="operator_action" value="roles">
                                         <select name="role_ids[]" multiple size="3"
@@ -273,7 +260,7 @@
                                                 @disabled((int)$op->id === $current_user_id)>
                                             @foreach ($roles as $role)
                                                 <option value="{{ $role->id }}"
-                                                    @selected(in_array($role->id, $op->platform_role_ids ?? [], true))>
+                                                    @selected(in_array((int) $role->id, $op->platform_role_ids ?? [], true))>
                                                     {{ $role->label_ar ?? $role->code }}
                                                 </option>
                                             @endforeach
@@ -281,6 +268,10 @@
                                         <button class="btn btn-sm btn-outline-primary" type="submit"
                                                 @disabled((int)$op->id === $current_user_id)>حفظ الأدوار</button>
                                     </form>
+                                @elseif(!empty($op->tab_access))
+                                    <small class="text-muted d-block mt-2">
+                                        صلاحيات هذا الموظف مُدارة تفصيلياً أعلاه؛ الأدوار القديمة لا تغيّر صلاحياته.
+                                    </small>
                                 @endif
 
                                 @if($can_reset_pins && (int)$op->id !== $current_user_id)

@@ -230,6 +230,60 @@ class DeploymentGateGuardTest extends TestCase
     }
 
     /**
+     * @test
+     *
+     * **بوابتا الإنتاج تتبعان `main` بعد اعتماد الفرع الرئيسي.**
+     *
+     * فنجاح CI على main لا يكفي إذا ظلّ النشر وإصدار APK مربوطين بفرعٍ قديم.
+     * تُقرأ كتلة كل وظيفة وحدها، لا تعليقٌ أعلى الملف.
+     */
+    public function production_deploy_and_android_publication_are_pinned_to_main(): void
+    {
+        $yml = $this->workflow();
+
+        foreach (['publish-android', 'deploy'] as $name) {
+            $pattern = '/^  ' . preg_quote($name, '/') . ':\\s*$(.*?)(?=^  \\w|\\z)/ms';
+
+            $this->assertSame(1, preg_match($pattern, $yml, $match),
+                "وظيفة «{$name}» مفقودة من بوابة الإنتاج");
+
+            $job = (string) preg_replace('/^\\s*#.*$/m', '', $match[1]);
+
+            $this->assertStringContainsString("refs/heads/main", $job,
+                "وظيفة «{$name}» لا تعمل على الفرع الرئيسي main");
+
+            $this->assertStringNotContainsString("claude/project-code-review-yjagv", $job,
+                "وظيفة «{$name}» ما زالت مرتبطة بفرع النشر القديم");
+        }
+
+        $this->assertStringContainsString('BRANCH = "main"', $yml,
+            'فحص Coolify وقت النشر لا يتحقق من الفرع الرئيسي main');
+    }
+
+    /**
+     * @test
+     *
+     * نشر APK العام لا يتجاوز الفحص البنيوي الإلزامي؛ فنجاح بناء التطبيق
+     * والباكند وحدهما لا يكفي إذا فشل فحص المصدر أو تعارضات الدمج.
+     */
+    public function android_publication_waits_for_every_required_ci_gate(): void
+    {
+        $yml = $this->workflow();
+
+        if (! preg_match('/^  publish-android:\s*$(.*?)(?=^  \w|\z)/ms', $yml, $m)) {
+            $this->fail('وظيفة نشر APK غير موجودة في بوابة الإنتاج');
+        }
+
+        $job = (string) preg_replace('/^\s*#.*$/m', '', $m[1]);
+
+        $this->assertStringContainsString(
+            'needs: [structural, apk, backend, flutter, docker, dependency-audit]',
+            $job,
+            'نشر APK لا ينتظر جميع فحوص الإصدار الإلزامية'
+        );
+    }
+
+    /**
      * موقع الويب منتجٌ مستقل عن تطبيق Flutter. فاختبار ترجمة أو واجهة في
      * الجوال لا يجوز أن يمنع نشر إصلاح باكند اجتاز اختبارات الباكند وبناء
      * صورة Docker؛ وإلا يبقى الموقع متوقفاً بسبب عدّاد نصوص في التطبيق.
