@@ -1105,7 +1105,13 @@ class CustomerCenterTest extends TestCase
     /** @test */
     public function the_page_opens_and_is_linked_from_the_sidebar(): void
     {
-        $this->actingAs($this->staff, 'user')->get('/admin/amial/customer')->assertOk();
+        $response = $this->actingAs($this->staff, 'user')
+            ->get('/admin/amial/customer')
+            ->assertOk();
+
+        $response->assertSee('cc-customer-tabs')
+            ->assertSee('tio-dashboard')
+            ->assertSee('تحديث المؤشرات');
 
         $this->assertStringContainsString(
             "route('admin.amial.customer.page')",

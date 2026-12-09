@@ -19,6 +19,19 @@
 @section('title', 'مركز العملاء')
 
 @section('content')
+<style>
+    #cc .cc-customer-tabs {
+        display: flex;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        overflow-y: hidden;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: thin;
+        gap: .25rem;
+    }
+    #cc .cc-customer-tabs .nav-item { flex: 0 0 auto; }
+    #cc .cc-customer-tabs .nav-link { white-space: nowrap; }
+</style>
 <div class="content container-fluid" id="cc" data-testid="customer-center">
 
     <div class="d-flex align-items-center gap-3 mb-3">
@@ -59,37 +72,37 @@
             @if(auth('user')->user()?->hasPlatformPermission('platform.customers.view'))
                 <a class="btn btn-primary btn-sm"
                    href="{{ route('admin.amial.hub.customers', ['create' => 1]) }}"
-                   data-testid="cc-create-customer">+ إضافة عميل</a>
+                   data-testid="cc-create-customer"><i class="tio-add-circle me-1" aria-hidden="true"></i>إضافة عميل</a>
             @endif
         </div>
         <div class="d-flex flex-wrap gap-2" role="tablist" aria-label="أقسام مركز العملاء">
             <button type="button" class="btn btn-primary btn-sm js-cc-op active"
-                    data-op="customers" data-testid="cc-op-customers">👤 ملف العميل</button>
+                    data-op="customers" data-testid="cc-op-customers"><i class="tio-user me-1" aria-hidden="true"></i>ملف العميل</button>
             @if(auth('user')->user()?->hasPlatformPermission('platform.customers.view'))
                 <a class="btn btn-outline-dark btn-sm"
                    href="{{ route('admin.support-center.index', ['tab' => 'playbooks']) }}"
-                   data-testid="cc-support-diagnostics">🎧 تشخيص وحل المشكلة</a>
+                   data-testid="cc-support-diagnostics"><i class="tio-support me-1" aria-hidden="true"></i>تشخيص وحل المشكلة</a>
             @endif
             {{-- AMIAL-KYC-ONE-CENTER-001 — مركز موحد بدل ثلاثة أزرار متفرقة. --}}
             @if(auth('user')->user()?->hasPlatformPermission('platform.customers.kyc.view'))
                 <a class="btn btn-primary btn-sm" href="{{ route('admin.amial.hub.muwathaq-openings.index') }}"
-                   data-testid="cc-kyc-unified-center">🛡️ مركز التحقق والهوية</a>
+                   data-testid="cc-kyc-unified-center"><i class="tio-verified me-1" aria-hidden="true"></i>مركز التحقق والهوية</a>
                 <button type="button" class="btn btn-outline-primary btn-sm js-cc-op"
-                        data-op="changes" data-testid="cc-profile-changes">📝 طلبات تحديث البيانات</button>
+                        data-op="changes" data-testid="cc-profile-changes"><i class="tio-edit me-1" aria-hidden="true"></i>طلبات تحديث البيانات</button>
             @endif
             @if(auth('user')->user()?->hasPlatformPermission('platform.audit.view'))
                 <button type="button" class="btn btn-outline-secondary btn-sm js-cc-op"
-                        data-op="systems" data-testid="cc-systems-health">🧭 صحة أنظمة العميل</button>
+                        data-op="systems" data-testid="cc-systems-health"><i class="tio-settings-outlined me-1" aria-hidden="true"></i>صحة أنظمة العميل</button>
             @endif
             @if(auth('user')->user()?->hasPlatformPermission('platform.registrations.view'))
                 <a class="btn btn-outline-secondary btn-sm"
                    href="{{ route('admin.amial.registration-dossiers.page') }}"
-                   data-testid="cc-registration-archive">🗂️ الأرشيف</a>
+                   data-testid="cc-registration-archive"><i class="tio-folder me-1" aria-hidden="true"></i>الأرشيف</a>
             @endif
             @if(auth('user')->user()?->hasPlatformPermission('platform.recovery.view'))
                 <a class="btn btn-outline-danger btn-sm"
                    href="{{ route('admin.amial.recovery.index') }}"
-                   data-testid="cc-recovery">🔑 متابعة الاستعادة</a>
+                   data-testid="cc-recovery"><i class="tio-lock me-1" aria-hidden="true"></i>متابعة الاستعادة</a>
             @endif
         </div>
     </div>
@@ -288,10 +301,16 @@
 
     // ---------- الملفّ ----------
     const ALL_TABS = [
-        ['overview', '📋 نظرة عامة'], ['wallets', '💰 المحافظ'], ['transactions', '💳 العمليات'],
-        ['devices', '📱 الأجهزة'], ['authentication', '🔐 المصادقة'], ['kyc', '🪪 الهوية'],
-        ['risk', '⚠️ المخاطر'], ['support', '🎫 الدعم'], ['notifications', '🔔 الإشعارات'],
-        ['audit', '📜 التدقيق'],
+        ['overview', 'نظرة عامة', 'tio-dashboard'],
+        ['wallets', 'المحافظ', 'tio-money'],
+        ['transactions', 'العمليات', 'tio-chart-bar-4'],
+        ['devices', 'الأجهزة', 'tio-devices'],
+        ['authentication', 'المصادقة', 'tio-lock'],
+        ['kyc', 'الهوية', 'tio-verified'],
+        ['risk', 'المخاطر', 'tio-shield-outlined'],
+        ['support', 'الدعم', 'tio-support'],
+        ['notifications', 'الإشعارات', 'tio-notifications'],
+        ['audit', 'التدقيق', 'tio-history'],
     ];
     const TABS = ALL_TABS.filter(([code]) => ALLOWED_TABS.includes(code));
 
@@ -306,11 +325,15 @@
 
         document.getElementById('cc-profile').innerHTML = `
             <div id="cc-head" class="card p-3 mb-3"><div class="text-muted">جارٍ التحميل…</div></div>
-            <ul class="nav nav-tabs mb-3">${TABS.map(t => `
-                <li class="nav-item"><button class="nav-link ${t[0] === selected ? 'active' : ''} js-cc-tab"
-                    data-tab="${t[0]}" data-testid="cc-tab-${t[0]}">${t[1]}</button></li>`).join('')}
-            </ul>
-            <div id="cc-tab-body"></div>`;
+            <ul class="nav nav-tabs mb-3 cc-customer-tabs" role="tablist" aria-label="تبويبات ملف العميل">${TABS.map(t => `
+                <li class="nav-item"><button type="button" role="tab"
+                    class="nav-link ${t[0] === selected ? 'active' : ''} js-cc-tab"
+                    aria-selected="${t[0] === selected ? 'true' : 'false'}"
+                    aria-controls="cc-tab-body"
+                    data-tab="${t[0]}" data-testid="cc-tab-${t[0]}">
+                    <i class="${esc(t[2])} me-1" aria-hidden="true"></i><span>${t[1]}</span>
+                </button></li>`).join('')}</ul>
+            <div id="cc-tab-body" role="tabpanel"></div>`;
 
         if (selected) loadTab(selected, sequence);
     }
@@ -318,8 +341,12 @@
     document.addEventListener('click', e => {
         const b = e.target.closest('.js-cc-tab');
         if (!b) return;
-        document.querySelectorAll('.js-cc-tab').forEach(x => x.classList.remove('active'));
+        document.querySelectorAll('.js-cc-tab').forEach(x => {
+            x.classList.remove('active');
+            x.setAttribute('aria-selected', 'false');
+        });
         b.classList.add('active');
+        b.setAttribute('aria-selected', 'true');
         loadTab(b.dataset.tab, customerSequence);
     });
 
