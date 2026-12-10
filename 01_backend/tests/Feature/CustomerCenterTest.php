@@ -84,17 +84,15 @@ class CustomerCenterTest extends TestCase
         $u = User::factory()->create([
             'type' => ADMIN_TYPE, 'role' => 'admin', 'phone' => $phone,
         ]);
-        foreach ($permissions as $code) {
-            $permissionId = DB::table('permissions')->where('code', $code)->value('id');
-            $this->assertNotNull($permissionId, "Missing permission {$code}");
-            DB::table('admin_user_permissions')->insert([
-                'user_id' => $u->id,
-                'permission_id' => $permissionId,
-                'granted_by_user_id' => $this->staff->id,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
-        }
+        // Use the same production grant service as the operator screen.
+        // Explicit permissions also need a tab-access marker; otherwise
+        // User::hasPlatformPermission() intentionally falls back to legacy roles.
+        app(\App\Services\PlatformTabAccessService::class)->sync(
+            $u,
+            [],
+            (int) $this->staff->id,
+            $permissions,
+        );
 
         return $u->fresh();
     }
