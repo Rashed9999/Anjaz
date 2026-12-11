@@ -378,7 +378,15 @@ class UnifiedAuthService
         if (isset($user->is_active) && !$user->is_active) {
             throw new \RuntimeException('الحساب غير نشط');
         }
-        if (isset($user->security_hold_until) && $user->security_hold_until && $user->security_hold_until->isFuture()) {
+        // AMIAL-STOLEN-PHONE-SHIELD-001: الحجز المالي للصادر بعد استعادة PIN
+        // يمنع خروج المال مؤقتاً (TX_SECURITY_HOLD) لكنه يسمح للعميل الحقيقي
+        // بتسجيل الدخول للاطمئنان على رصيده واستقبال الحوالات.
+        $outboundOnlyHold = in_array(
+            (string) ($user->security_hold_reason ?? ''),
+            ['pin_recovery_after_password_reset', 'pin_recovery_cooldown'],
+            true
+        );
+        if (! $outboundOnlyHold && isset($user->security_hold_until) && $user->security_hold_until && $user->security_hold_until->isFuture()) {
             throw new \RuntimeException('الحساب موقوف مؤقتاً لأسباب أمنية');
         }
     }

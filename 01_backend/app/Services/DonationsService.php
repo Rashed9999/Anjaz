@@ -56,6 +56,7 @@ class DonationsService
         bool $isAnonymous = false,
         ?string $message = null,
     ): Donation {
+        $this->guard->assertNotUnderSecurityHold($donor);
         $amountNormalized = MoneyService::normalize($amount);
         $minAmount = (string)config('amial.donations.min_amount', '1.0000');
         $maxAmount = (string)config('amial.donations.max_amount', '50000.0000');

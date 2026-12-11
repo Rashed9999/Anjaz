@@ -917,6 +917,8 @@
   "email_otp_pin_success": "Transaction PIN changed",
   "email_otp_password_success": "Password changed",
   "email_otp_sessions_ended": "Your sessions have been ended to protect your account. Sign in again.",
+  "email_otp_pin_password_hint": "Stolen-phone protection: enter your current account login password to confirm your identity before setting a new PIN.",
+  "email_otp_pin_hold_notice": "To protect your funds after a recent password reset, outgoing transfers are temporarily placed on a @hours-hour security hold while your balance and incoming transfers remain available.",
   "email_otp_back_login": "Return to sign in",
   "email_otp_conditional_notice": "If this is a verified account email, you will receive a verification code.",
   "email_otp_inbox_hint": "Enter the code sent to @email. It is valid for @seconds seconds and can be used once.",

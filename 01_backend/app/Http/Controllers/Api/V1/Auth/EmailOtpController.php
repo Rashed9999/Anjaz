@@ -170,10 +170,19 @@ class EmailOtpController extends Controller
             return $this->otpError($e, null, $purpose);
         }
 
+        $passwordRequired = false;
+        if ($purpose === EmailOtpService::PURPOSE_PIN_RECOVERY && (bool) config('amial_otp.pin_recovery_require_password', true)) {
+            $challengeRow = DB::table('otp_challenges')
+                ->where('challenge_id', $challengeId)
+                ->first(['requested_by_type']);
+            $passwordRequired = ($challengeRow->requested_by_type ?? 'user') !== 'admin';
+        }
+
         return $this->ok([
             'challenge_id' => $challengeId,
             'verification_token' => $token,
             'verification_expires_in_seconds' => max(2, (int) config('amial_otp.verification_ttl_minutes', 10)) * 60,
+            'password_required' => $passwordRequired,
         ], 'OTP_VERIFIED', 'تم التحقق من الرمز');
     }
 
@@ -199,6 +208,7 @@ class EmailOtpController extends Controller
             'email' => 'required|email|max:255',
             'verification_token' => 'required|string|min:32|max:200',
             'new_pin' => 'required|digits_between:4,6|confirmed',
+            'current_password' => 'nullable|string|max:128',
         ]);
         if ($v->fails()) {
             return $this->validationError($v);
@@ -213,8 +223,16 @@ class EmailOtpController extends Controller
             return $this->error('EMAIL_OTP_DISABLED', 'التحقق بالبريد غير مفعّل لهذا الإجراء حالياً.', 409);
         }
         $pin = $purpose === EmailOtpService::PURPOSE_PIN_RECOVERY;
+        if ($pin) {
+            $passwordGuardResponse = $this->guardPinRecoveryPassword($request);
+            if ($passwordGuardResponse !== null) {
+                return $passwordGuardResponse;
+            }
+        }
+
+        $recoveryMeta = [];
         try {
-            DB::transaction(function () use ($request, $purpose, $pin): void {
+            DB::transaction(function () use ($request, $purpose, $pin, &$recoveryMeta): void {
                 $challenge = $this->otp->consumeVerification(
                     (string) $request->input('challenge_id'),
                     (string) $request->input('email'),
@@ -231,6 +249,7 @@ class EmailOtpController extends Controller
                         throw new \InvalidArgumentException('رمز PIN الجديد لا يجوز أن يطابق كلمة مرور الدخول');
                     }
                     $this->pins->setPin($user, $newPin);
+                    $recoveryMeta = $this->applyPinRecoverySecurityHoldIfNeeded($user, $challenge, $request);
                 } else {
                     $newPassword = (string) $request->input('password');
                     if (! empty($user->transaction_pin) && Hash::check($newPassword, (string) $user->transaction_pin)) {
@@ -238,6 +257,16 @@ class EmailOtpController extends Controller
                     }
                     $user->password = Hash::make($newPassword);
                     $user->save();
+                    if (Schema::hasTable('account_security_events')) {
+                        \App\Models\AccountSecurityEvent::create([
+                            'user_id' => $user->id,
+                            'event_type' => 'PASSWORD_RECOVERED',
+                            'severity' => 'warning',
+                            'metadata' => json_encode(['channel' => 'email_otp'], JSON_UNESCAPED_UNICODE),
+                            'ip_address' => $request->ip(),
+                            'user_agent' => substr((string) $request->userAgent(), 0, 255),
+                        ]);
+                    }
                 }
                 $this->revokeSessions($user);
                 $this->audit->record([
@@ -246,10 +275,10 @@ class EmailOtpController extends Controller
                     'action' => $pin ? 'PIN_RECOVERED_BY_EMAIL_OTP' : 'PASSWORD_RECOVERED_BY_EMAIL_OTP',
                     'decision_code' => $pin ? 'PIN_RESET_OK' : 'PASSWORD_RESET_OK',
                     'severity' => $pin ? 'critical' : 'warning',
-                    'context' => [
+                    'context' => array_merge([
                         'support_initiated' => $challenge->requested_by_type === 'admin',
                         'requested_by_id' => $challenge->requested_by_id,
-                    ],
+                    ], $recoveryMeta),
                 ]);
             });
         } catch (\InvalidArgumentException $e) {
@@ -261,9 +290,247 @@ class EmailOtpController extends Controller
             return $this->otpError($e);
         }
 
-        return $pin
-            ? $this->ok([], 'PIN_RESET', 'تم تعيين رمز PIN جديد. سجّل الدخول من جديد.')
-            : $this->ok([], 'PASSWORD_RESET', 'تم تغيير كلمة المرور. سجّل الدخول من جديد.');
+        if ($pin) {
+            $message = ! empty($recoveryMeta['security_hold_applied'])
+                ? 'تم تعيين رمز PIN جديد وتفعيل حماية مالية مؤقتة للتحويلات الصادرة لمدة ' . (int) $recoveryMeta['security_hold_hours'] . ' ساعة لحماية حسابك.'
+                : 'تم تعيين رمز PIN جديد. سجّل الدخول من جديد.';
+            return $this->ok($recoveryMeta, 'PIN_RESET', $message);
+        }
+
+        return $this->ok([], 'PASSWORD_RESET', 'تم تغيير كلمة المرور. سجّل الدخول من جديد.');
+    }
+
+    /**
+     * AMIAL-STOLEN-PHONE-SHIELD-001 (الطبقة 1 — عامل المعرفة):
+     * يتحقق من رمز الجلسة أولاً (لمنع استغلال المسار ككاشف لكلمات المرور)،
+     * ثم يشترط مطابقة كلمة مرور الدخول في الاستعادة الذاتية لرمز PIN.
+     * بعد 5 محاولات خاطئة لكلمة المرور، يُحرق التحدي ويُسجّل تنبيه أمني.
+     */
+    private function guardPinRecoveryPassword(Request $request): ?JsonResponse
+    {
+        if (! (bool) config('amial_otp.pin_recovery_require_password', true)) {
+            return null;
+        }
+
+        $email = $this->identities->normalize((string) $request->input('email'));
+        $challengeId = (string) $request->input('challenge_id');
+        $verificationToken = (string) $request->input('verification_token');
+        $providedPassword = (string) $request->input('current_password', '');
+
+        $outcome = DB::transaction(function () use ($challengeId, $email, $verificationToken, $providedPassword): array {
+            $row = DB::table('otp_challenges')
+                ->where('challenge_id', $challengeId)
+                ->where('identifier', $email)
+                ->where('purpose', EmailOtpService::PURPOSE_PIN_RECOVERY)
+                ->lockForUpdate()
+                ->first();
+
+            // إذا لم يكن التحدي مفعّلاً أو رمز الجلسة غير صالح، نترك consumeVerification يرفضه برسالته القياسية.
+            if (! $row || ! $row->verified_at || ! $row->verification_token_hash || $row->consumed_at) {
+                return ['bypass' => true];
+            }
+            if (! $row->verification_expires_at || \Illuminate\Support\Carbon::parse($row->verification_expires_at)->lessThanOrEqualTo(now())) {
+                return ['bypass' => true];
+            }
+            if (! Hash::check($verificationToken, (string) $row->verification_token_hash)) {
+                return ['bypass' => true];
+            }
+
+            // استعادة الدعم المعتمدة بنظام Maker-Checker لا تشترط كلمة المرور.
+            if (($row->requested_by_type ?? 'user') === 'admin') {
+                return ['ok' => true];
+            }
+
+            $user = User::whereKey($row->user_id)->first();
+            if (! $user || empty($user->password)) {
+                return ['ok' => true];
+            }
+
+            if ($providedPassword !== '' && Hash::check($providedPassword, (string) $user->password)) {
+                return ['ok' => true];
+            }
+
+            $meta = is_string($row->meta) && $row->meta !== ''
+                ? (json_decode($row->meta, true) ?: [])
+                : [];
+            $attempts = ((int) ($meta['password_attempts'] ?? 0)) + 1;
+            $meta['password_attempts'] = $attempts;
+            $locked = $attempts >= 5;
+
+            DB::table('otp_challenges')->where('id', $row->id)->update([
+                'meta' => json_encode($meta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                'consumed_at' => $locked ? now() : null,
+                'delivery_status' => $locked ? 'locked' : $row->delivery_status,
+                'updated_at' => now(),
+            ]);
+
+            return [
+                'ok' => false,
+                'locked' => $locked,
+                'attempts' => $attempts,
+                'user' => $user,
+            ];
+        });
+
+        if (($outcome['bypass'] ?? false) || ($outcome['ok'] ?? false)) {
+            return null;
+        }
+
+        /** @var User $user */
+        $user = $outcome['user'];
+        $locked = (bool) $outcome['locked'];
+        $attempts = (int) $outcome['attempts'];
+
+        $this->audit->record([
+            'actor_type' => 'user',
+            'actor_user_id' => $user->id,
+            'subject_type' => 'pin',
+            'subject_id' => (string) $user->id,
+            'action' => $locked ? 'PIN_RECOVERY_PASSWORD_LOCKED' : 'PIN_RECOVERY_PASSWORD_FAILED',
+            'decision_code' => $locked ? 'OTP_LOCKED' : 'CURRENT_PASSWORD_INVALID',
+            'severity' => $locked ? 'critical' : 'warning',
+            'context' => [
+                'challenge_id' => $challengeId,
+                'password_attempts' => $attempts,
+            ],
+        ]);
+
+        if (Schema::hasTable('account_security_events')) {
+            \App\Models\AccountSecurityEvent::create([
+                'user_id' => $user->id,
+                'event_type' => $locked ? 'PIN_RECOVERY_PASSWORD_LOCKED' : 'PIN_RECOVERY_PASSWORD_FAILED',
+                'severity' => $locked ? 'critical' : 'warning',
+                'metadata' => json_encode([
+                    'challenge_id' => $challengeId,
+                    'password_attempts' => $attempts,
+                ], JSON_UNESCAPED_UNICODE),
+                'ip_address' => $request->ip(),
+                'user_agent' => substr((string) $request->userAgent(), 0, 255),
+            ]);
+        }
+
+        if ($locked) {
+            return $this->error(
+                'OTP_LOCKED',
+                'تم إلغاء جلسة استعادة PIN بعد عدة محاولات خاطئة لكلمة المرور. اطلب رمزاً جديداً أو تواصل مع الدعم.',
+                429
+            );
+        }
+
+        return $this->error(
+            'CURRENT_PASSWORD_INVALID',
+            'كلمة مرور الدخول الحالية مطلوبة وغير صحيحة. إذا نسيت كلمة المرور ورمز PIN معاً استعد كلمة المرور أولاً أو تواصل مع الدعم.',
+            422
+        );
+    }
+
+    /**
+     * AMIAL-STOLEN-PHONE-SHIELD-001 (الطبقة 2 — منع سلسلة سرقة الهاتف المفتوح):
+     * إذا استُعيدت كلمة المرور مؤخراً (عبر شريحة SIM أو البريد) ثم استُعيد PIN،
+     * يُطبّق حجز مالي احترازي للصادر (`security_hold_until`) دون اختصار أي حجز أطول قائم.
+     *
+     * @return array<string, mixed>
+     */
+    private function applyPinRecoverySecurityHoldIfNeeded(User $user, object $challenge, Request $request): array
+    {
+        $antiChainHours = max(0, (int) config('amial_otp.pin_recovery_anti_chain_hold_hours', 24));
+        $alwaysHoldHours = max(0, (int) config('amial_otp.pin_recovery_always_hold_hours', 0));
+        $recentPasswordRecovery = $antiChainHours > 0
+            && $this->hasRecentPasswordRecovery((int) $user->id, $antiChainHours);
+
+        $holdHours = $recentPasswordRecovery
+            ? max($antiChainHours, $alwaysHoldHours)
+            : (($challenge->requested_by_type ?? 'user') === 'admin' ? 0 : $alwaysHoldHours);
+
+        if ($holdHours <= 0) {
+            return ['security_hold_applied' => false];
+        }
+
+        $candidateUntil = now()->addHours($holdHours);
+        $reason = $recentPasswordRecovery ? 'pin_recovery_after_password_reset' : 'pin_recovery_cooldown';
+
+        $existingFutureHold = $user->security_hold_until && $user->security_hold_until->isFuture();
+        if ($existingFutureHold) {
+            $effectiveUntil = $candidateUntil->greaterThan($user->security_hold_until)
+                ? $candidateUntil
+                : $user->security_hold_until;
+            $existingReason = (string) ($user->security_hold_reason ?? '');
+            $keepStricterReason = $existingReason !== ''
+                && ! in_array($existingReason, ['pin_recovery_after_password_reset', 'pin_recovery_cooldown'], true);
+            $effectiveReason = $keepStricterReason ? $existingReason : $reason;
+        } else {
+            $effectiveUntil = $candidateUntil;
+            $effectiveReason = $reason;
+        }
+
+        $user->forceFill([
+            'security_hold_until' => $effectiveUntil,
+            'security_hold_reason' => $effectiveReason,
+        ])->save();
+
+        $this->audit->record([
+            'actor_type' => 'system',
+            'actor_user_id' => $user->id,
+            'subject_type' => 'user',
+            'subject_id' => (string) $user->id,
+            'action' => 'PIN_RECOVERY_SECURITY_HOLD_APPLIED',
+            'decision_code' => 'TX_SECURITY_HOLD',
+            'reason' => $effectiveReason,
+            'severity' => 'critical',
+            'context' => [
+                'security_hold_hours' => $holdHours,
+                'security_hold_until' => $effectiveUntil->toIso8601String(),
+                'recent_password_recovery' => $recentPasswordRecovery,
+            ],
+        ]);
+
+        if (Schema::hasTable('account_security_events')) {
+            \App\Models\AccountSecurityEvent::create([
+                'user_id' => $user->id,
+                'event_type' => 'SECURITY_HOLD_APPLIED',
+                'severity' => 'critical',
+                'metadata' => json_encode([
+                    'reason' => $effectiveReason,
+                    'hold_hours' => $holdHours,
+                    'hold_until' => $effectiveUntil->toIso8601String(),
+                ], JSON_UNESCAPED_UNICODE),
+                'ip_address' => $request->ip(),
+                'user_agent' => substr((string) $request->userAgent(), 0, 255),
+            ]);
+        }
+
+        return [
+            'security_hold_applied' => true,
+            'security_hold_hours' => $holdHours,
+            'security_hold_until' => $effectiveUntil->toIso8601String(),
+            'security_hold_reason' => $effectiveReason,
+        ];
+    }
+
+    private function hasRecentPasswordRecovery(int $userId, int $windowHours): bool
+    {
+        $since = now()->subHours(max(1, $windowHours));
+
+        if (Schema::hasTable('account_security_events')) {
+            $hasSecurityEvent = DB::table('account_security_events')
+                ->where('user_id', $userId)
+                ->where('event_type', 'PASSWORD_RECOVERED')
+                ->where('created_at', '>=', $since)
+                ->exists();
+            if ($hasSecurityEvent) {
+                return true;
+            }
+        }
+
+        if (Schema::hasTable('audit_decisions')) {
+            return DB::table('audit_decisions')
+                ->where('actor_user_id', $userId)
+                ->whereIn('action', ['PASSWORD_RECOVERED_BY_EMAIL_OTP', 'PASSWORD_RECOVERED_BY_SMS_OTP'])
+                ->where('created_at', '>=', $since)
+                ->exists();
+        }
+
+        return false;
     }
 
     /**

@@ -188,6 +188,7 @@ class CustomerFirstLaunchJourneyGuardTest extends TestCase
             'challenge_id' => $issuedPin['challenge_id'],
             'email' => $user->email,
             'verification_token' => $tokenPin,
+            'current_password' => '482913',
             'new_pin' => '482913',
             'new_pin_confirmation' => '482913',
         ]);
@@ -199,6 +200,7 @@ class CustomerFirstLaunchJourneyGuardTest extends TestCase
             'challenge_id' => $issuedPin['challenge_id'],
             'email' => $user->email,
             'verification_token' => $tokenPin,
+            'current_password' => '482913',
             'new_pin' => '618429',
             'new_pin_confirmation' => '618429',
         ])->assertOk()->assertJsonPath('code', 'PIN_RESET');

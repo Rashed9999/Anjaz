@@ -32,6 +32,7 @@ class _ForgetPinScreenState extends State<ForgetPinScreen> {
   final _phone = TextEditingController();
   final _email = TextEditingController();
   final _otp = TextEditingController();
+  final _currentPassword = TextEditingController();
   final _secret = TextEditingController();
   final _confirm = TextEditingController();
 
@@ -43,9 +44,12 @@ class _ForgetPinScreenState extends State<ForgetPinScreen> {
   int _stage = 0;
   int _resendSeconds = 0;
   int _codeTtlSeconds = 300;
+  int _appliedHoldHours = 0;
   DateTime? _verificationExpiresAt;
+  bool _passwordRequiredForPin = true;
   bool _busy = false;
   bool _obscure = true;
+  bool _obscureCurrentPassword = true;
   Timer? _timer;
 
   static const Set<String> _weakPins = {
@@ -73,6 +77,7 @@ class _ForgetPinScreenState extends State<ForgetPinScreen> {
     _phone.dispose();
     _email.dispose();
     _otp.dispose();
+    _currentPassword.dispose();
     _secret.dispose();
     _confirm.dispose();
     super.dispose();
@@ -358,7 +363,10 @@ class _ForgetPinScreenState extends State<ForgetPinScreen> {
         return;
       }
       _verificationExpiresAt = DateTime.now().add(Duration(seconds: expires));
+      _passwordRequiredForPin = _pinMode && meta['password_required'] != false;
+      _appliedHoldHours = 0;
 
+      _currentPassword.clear();
       _secret.clear();
       _confirm.clear();
       setState(() => _stage = 2);
@@ -375,6 +383,10 @@ class _ForgetPinScreenState extends State<ForgetPinScreen> {
     final value = _pinMode ? _secret.text.trim() : _secret.text;
     final confirm = _pinMode ? _confirm.text.trim() : _confirm.text;
     if (_pinMode) {
+      if (_passwordRequiredForPin && _currentPassword.text.isEmpty) {
+        _message('email_identity_password_required'.tr, error: true);
+        return;
+      }
       if (!RegExp(r'^\d{4,6}$').hasMatch(value)) {
         _message('email_otp_pin_format'.tr, error: true);
         return;
@@ -469,19 +481,27 @@ class _ForgetPinScreenState extends State<ForgetPinScreen> {
         'verification_token': _verificationToken,
         if (_pinMode) 'new_pin': value else 'password': value,
         if (_pinMode) 'new_pin_confirmation': confirm else 'password_confirmation': confirm,
+        if (_pinMode && _passwordRequiredForPin) 'current_password': _currentPassword.text,
       };
 
       final r = await Get.find<ApiClient>().postData(endpoint, body);
       if (!mounted) return;
       if (r.statusCode != 200 || r.body is! Map || r.body['success'] != true) {
         _message(_responseMessage(r, 'email_otp_action_failed'.tr), error: true);
-        if (r.statusCode == 409 || r.statusCode == 410) {
+        if (r.statusCode == 409 || r.statusCode == 410 || r.statusCode == 429) {
           _verificationToken = null;
           _verificationExpiresAt = null;
           setState(() => _stage = 0);
         }
         return;
       }
+
+      final resMeta = r.body['meta'] is Map
+          ? Map<String, dynamic>.from(r.body['meta'])
+          : <String, dynamic>{};
+      _appliedHoldHours = resMeta['security_hold_applied'] == true
+          ? (int.tryParse('${resMeta['security_hold_hours'] ?? 0}') ?? 0)
+          : 0;
 
       if (!_pinMode) {
         await AmialBiometricSetupScreen.clearSavedCredentials();
@@ -757,12 +777,41 @@ class _ForgetPinScreenState extends State<ForgetPinScreen> {
           const SizedBox(height: 10),
           Text(
             _pinMode
-                ? 'email_otp_pin_privacy'.tr
+                ? (_passwordRequiredForPin
+                    ? 'email_otp_pin_password_hint'.tr
+                    : 'email_otp_pin_privacy'.tr)
                 : 'email_otp_session_notice'.tr,
             textAlign: TextAlign.center,
-            style: TextStyle(color: context.amialTextMuted),
+            style: TextStyle(color: context.amialTextMuted, height: 1.5),
           ),
           const SizedBox(height: 22),
+          if (_pinMode && _passwordRequiredForPin) ...[
+            TextField(
+              key: const Key('recovery-current-password-field'),
+              controller: _currentPassword,
+              keyboardType: TextInputType.visiblePassword,
+              autocorrect: false,
+              enableSuggestions: false,
+              obscureText: _obscureCurrentPassword,
+              maxLength: 128,
+              decoration: InputDecoration(
+                labelText: 'email_identity_password'.tr,
+                counterText: '',
+                border: const OutlineInputBorder(),
+                suffixIcon: IconButton(
+                  onPressed: () => setState(
+                    () => _obscureCurrentPassword = !_obscureCurrentPassword,
+                  ),
+                  icon: Icon(
+                    _obscureCurrentPassword
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
           TextField(
             key: const Key('recovery-secret-field'),
             controller: _secret,
@@ -851,6 +900,24 @@ class _ForgetPinScreenState extends State<ForgetPinScreen> {
             textAlign: TextAlign.center,
             style: TextStyle(color: context.amialTextMuted, height: 1.5),
           ),
+          if (_pinMode && _appliedHoldHours > 0) ...[
+            const SizedBox(height: 12),
+            Container(
+              key: const Key('recovery-security-hold-banner'),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.amber.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Colors.amber.shade700),
+              ),
+              child: Text(
+                'email_otp_pin_hold_notice'
+                    .trParams({'hours': '$_appliedHoldHours'}),
+                textAlign: TextAlign.center,
+                style: TextStyle(color: context.amialText, height: 1.5),
+              ),
+            ),
+          ],
           const SizedBox(height: 24),
           SizedBox(
             width: double.infinity,

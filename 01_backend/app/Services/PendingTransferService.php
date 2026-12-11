@@ -61,13 +61,14 @@ class PendingTransferService
             ?? (int) config('app.amial_transfer_cooldown', self::DEFAULT_COOLDOWN_SECONDS);
         $cooldown = max(5, $cooldown);
 
-        // 1) فحوصات أساسية + حارس نوع الحساب (القاعدة الرابعة: المنع في المسارين معاً)
+        // 1) فحوصات أساسية + حارس نوع الحساب + الحجز الأمني المالي
         if ($sender->id === $recipient->id) {
             throw new RuntimeException('لا يمكنك التحويل لنفسك');
         }
         if (bccomp($amount, '0', 4) <= 0) {
             throw new RuntimeException('المبلغ يجب أن يكون موجباً');
         }
+        $this->guard->assertNotUnderSecurityHold($sender);
         $kindVerifier = app(RecipientVerificationService::class);
         $kindVerifier->assertSendableKind($sender);
         $kindVerifier->assertReceivableKind($recipient);

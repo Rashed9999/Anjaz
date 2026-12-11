@@ -42,6 +42,7 @@ class CustomerActionService
         'add_note' => ['إضافة ملاحظة', 'platform.customers.notes.create'],
         'escalate_risk' => ['تحويل إلى فريق المخاطر', 'platform.risk.investigations.create'],
         'reissue_activation' => ['تمديد نافذة التفعيل وإعادة إرسال الدعوة', 'platform.customers.lifecycle.manage'],
+        'clear_security_hold' => ['طلب رفع الحجز الأمني المالي المؤقت', 'platform.customers.unfreeze.request'],
     ];
 
     public function __construct(
@@ -90,6 +91,7 @@ class CustomerActionService
                 'add_note' => $this->addNote($locked, $actor, $payload['body'] ?? $reason, (bool) ($payload['pin'] ?? false)),
                 'escalate_risk' => $this->escalateToRisk($locked, $actor, $reason),
                 'reissue_activation' => $this->reissueActivationInvitation($locked),
+                'clear_security_hold' => $this->requestSecurityHoldRelease($locked, $actor, $reason),
             };
 
             $auditId = $this->audit->record([
@@ -456,5 +458,17 @@ class CustomerActionService
                 'welcome_mail_dispatched' => $dispatchedMail,
             ],
         ];
+    }
+
+    private function requestSecurityHoldRelease(User $customer, User $actor, string $reason): array
+    {
+        if (! $customer->security_hold_until || ! $customer->security_hold_until->isFuture()) {
+            throw new DomainException('NO_CHANGE: لا يوجد حجز أمني مالي نشط على هذا الحساب');
+        }
+        if (in_array((string) ($customer->security_hold_reason ?? ''), ['phone_change_self', 'phone_change_admin_approved'], true)) {
+            throw new DomainException('PHONE_CHANGE_HOLD_PROTECTED: حجز تغيير رقم الهاتف مرتبط بمهمة جدولة ولا يُرفع يدوياً من هنا');
+        }
+
+        return $this->requestApproval($customer, $actor, 'clear_security_hold', $reason);
     }
 }

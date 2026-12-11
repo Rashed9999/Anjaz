@@ -115,6 +115,7 @@ class BillPayService
         array $subscriberExtra = [],
         ?string $idempotencyKey = null,
     ): BillPaymentOrder {
+        $this->guard->assertNotUnderSecurityHold($user);
         $amountNormalized = MoneyService::normalize($amount);
 
         // AMIAL-CUSTOMER-SERVICES-KYC-001:

@@ -252,6 +252,7 @@ class FamilyFundService
         ?string $note = null,
         ?string $idempotencyKey = null,
     ): FamilyFundTransaction {
+        $this->guard->assertNotUnderSecurityHold($user);
         app(ZonePolicyService::class)->assertAllowed($user, 'family_fund_contribute');
         $amountNormalized = MoneyService::normalize($amount);
 

@@ -616,6 +616,34 @@ class RuntimeConfigService
                 'min' => 60,
                 'max' => 1800,
             ],
+            'otp.pin_recovery_require_password' => [
+                'group' => 'otp',
+                'type' => 'bool',
+                'label_ar' => 'اشتراط كلمة مرور الدخول عند الاستعادة الذاتية لرمز PIN',
+                'help_ar' => 'درع الهاتف المسروق (الطبقة 1): يمنع سارق الهاتف المفتوح الذي يملك البريد والشريحة من تغيير رمز PIN دون معرفة كلمة مرور الدخول.',
+                'config' => ['amial_otp.pin_recovery_require_password'],
+                'default' => true,
+            ],
+            'otp.pin_recovery_anti_chain_hold_hours' => [
+                'group' => 'otp',
+                'type' => 'int',
+                'label_ar' => 'مدة الحجز المالي الاحترازي عند استعادة PIN بعد استعادة كلمة المرور (ساعات)',
+                'help_ar' => 'درع الهاتف المسروق (الطبقة 2): إذا استُعيدت كلمة المرور ثم استُعيد رمز PIN متتابعين، يُجمّد خروج الأموال لهذه المدة لحماية المحفظة (الافتراضي 24 ساعة).',
+                'config' => ['amial_otp.pin_recovery_anti_chain_hold_hours'],
+                'default' => 24,
+                'min' => 0,
+                'max' => 168,
+            ],
+            'otp.pin_recovery_always_hold_hours' => [
+                'group' => 'otp',
+                'type' => 'int',
+                'label_ar' => 'مدة الحجز المالي عند أي استعادة ذاتية لرمز PIN حتى مع معرفة كلمة المرور (0 = فوري)',
+                'help_ar' => 'اجعلها 0 ليعمل العميل الذي يعرف كلمة مروره فوراً، أو ارفعها لفرض فترة تهدئة على كل استعادة PIN.',
+                'config' => ['amial_otp.pin_recovery_always_hold_hours'],
+                'default' => 0,
+                'min' => 0,
+                'max' => 168,
+            ],
 
             // ==================== 3. بوابات الرسائل الخاصة والبريد ====================
             'messaging.smsgate.enabled' => [

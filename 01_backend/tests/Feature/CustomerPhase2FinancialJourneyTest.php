@@ -298,20 +298,24 @@ class CustomerPhase2FinancialJourneyTest extends TestCase
             'challenge_id' => $pinChallengeId,
             'email' => $customer1->email,
             'verification_token' => $pinToken,
+            'current_password' => 'Recovered#2026',
             'new_pin' => '1234',
             'new_pin_confirmation' => '1234',
         ])->assertStatus(422)
           ->assertJsonPath('code', 'WEAK_PIN');
 
-        // اعتماد رمز من 6 أرقام (739582)
+        // اعتماد رمز من 6 أرقام (739582) — ولأن كلمة المرور استُعيدت للتو، يفعّل النظام
+        // تلقائياً حجز الحماية المالي للصادر (24 ساعة) ضد سرقة الهاتف المفتوح
         $this->postJson('/api/v1/auth/pin-recovery/email', [
             'challenge_id' => $pinChallengeId,
             'email' => $customer1->email,
             'verification_token' => $pinToken,
+            'current_password' => 'Recovered#2026',
             'new_pin' => '739582',
             'new_pin_confirmation' => '739582',
         ])->assertOk()
-          ->assertJsonPath('code', 'PIN_RESET');
+          ->assertJsonPath('code', 'PIN_RESET')
+          ->assertJsonPath('meta.security_hold_applied', true);
 
         Passport::actingAs($customer1->fresh(), [], 'api');
         $this->postJson('/api/v1/amial/verify-pin', ['pin' => '5829'])->assertStatus(403);
@@ -379,8 +383,9 @@ class CustomerPhase2FinancialJourneyTest extends TestCase
         );
 
         // =====================================================================
-        // ٤) تحويل لعميل آخر (تحقق + تسعيرة الخادم + منع تزوير fee + إلغاء + تسليم)
+        // ٤) تحويل لعميل آخر (بعد انقضاء نافذة الحماية الاحترازية 24 ساعة)
         // =====================================================================
+        $this->travel(25)->hours();
         Passport::actingAs($customer1->fresh(), [], 'api');
 
         $verifyRes = $this->postJson('/api/v1/amial/transfer/verify-recipient', [

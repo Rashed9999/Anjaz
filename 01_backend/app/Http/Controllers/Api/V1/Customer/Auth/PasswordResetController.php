@@ -240,6 +240,28 @@ class PasswordResetController extends Controller
                 DB::table('user_log_histories')->where('user_id', $customer->id)->update(['is_active' => 0]);
             }
 
+            // AMIAL-STOLEN-PHONE-SHIELD-001: تسجيل استعادة كلمة المرور بالرسائل
+            // لاكتشاف سلسلة (استعادة كلمة المرور عبر SIM -> استعادة PIN عبر البريد) في الهاتف المسروق.
+            app(\App\Services\AuditService::class)->record([
+                'actor_type' => 'user',
+                'actor_user_id' => $customer->id,
+                'subject_type' => 'password',
+                'subject_id' => (string) $customer->id,
+                'action' => 'PASSWORD_RECOVERED_BY_SMS_OTP',
+                'decision_code' => 'PASSWORD_RESET_OK',
+                'severity' => 'warning',
+            ]);
+            if (Schema::hasTable('account_security_events')) {
+                \App\Models\AccountSecurityEvent::create([
+                    'user_id' => $customer->id,
+                    'event_type' => 'PASSWORD_RECOVERED',
+                    'severity' => 'warning',
+                    'metadata' => json_encode(['channel' => 'sms_otp'], JSON_UNESCAPED_UNICODE),
+                    'ip_address' => $request->ip(),
+                    'user_agent' => substr((string) $request->userAgent(), 0, 255),
+                ]);
+            }
+
             return response()->json([
                 'success' => true,
                 'message' => 'Password changed successfully.',

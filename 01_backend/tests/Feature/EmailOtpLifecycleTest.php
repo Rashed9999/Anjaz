@@ -220,10 +220,13 @@ class EmailOtpLifecycleTest extends TestCase
         $user = User::factory()->create();
         $oldPassword = $user->password;
         $proof = $this->proof($user, 'pin_recovery');
-        $bad = $this->otpRequest('resetPin', $proof + ['new_pin' => '1234', 'new_pin_confirmation' => '1234']);
+        $noPass = $this->otpRequest('resetPin', $proof + ['new_pin' => '739582', 'new_pin_confirmation' => '739582']);
+        $this->assertSame('CURRENT_PASSWORD_INVALID', $noPass->getData(true)['code']);
+        $this->assertNull($this->row($proof['challenge_id'])->consumed_at);
+        $bad = $this->otpRequest('resetPin', $proof + ['current_password' => 'password', 'new_pin' => '1234', 'new_pin_confirmation' => '1234']);
         $this->assertSame('WEAK_PIN', $bad->getData(true)['code']);
         $this->assertNull($this->row($proof['challenge_id'])->consumed_at);
-        $ok = $this->otpRequest('resetPin', $proof + ['new_pin' => '739582', 'new_pin_confirmation' => '739582']);
+        $ok = $this->otpRequest('resetPin', $proof + ['current_password' => 'password', 'new_pin' => '739582', 'new_pin_confirmation' => '739582']);
         $this->assertSame('PIN_RESET', $ok->getData(true)['code']);
         $this->assertTrue(Hash::check('739582', $user->fresh()->transaction_pin));
         $this->assertSame($oldPassword, $user->fresh()->password);

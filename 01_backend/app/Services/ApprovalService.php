@@ -203,6 +203,16 @@ class ApprovalService
                 $u->save();
             }),
 
+            'clear_security_hold' => tap($user, function (User $u) {
+                if (in_array((string) ($u->security_hold_reason ?? ''), ['phone_change_self', 'phone_change_admin_approved'], true)) {
+                    throw new \DomainException('PHONE_CHANGE_HOLD_PROTECTED');
+                }
+                $u->forceFill([
+                    'security_hold_until' => null,
+                    'security_hold_reason' => null,
+                ])->save();
+            }),
+
             // AMIAL-PIN-RECOVERY-002 — موظف الدعم لا يصفّر PIN ولا يرى بديلاً له.
             // بعد اعتماد موظف ثانٍ يولّد الخادم OTP عشوائياً ويرسله إلى البريد
             // الموثّق للعميل مباشرة. يبقى PIN الحالي كما هو حتى يثبت العميل
