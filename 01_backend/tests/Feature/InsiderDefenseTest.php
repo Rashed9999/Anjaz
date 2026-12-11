@@ -187,6 +187,9 @@ class InsiderDefenseTest extends TestCase
             ->assertOk()->assertJsonPath('code', 'PIN_RESET');
         $fresh = $this->customer->fresh();
         $this->assertTrue(Hash::check('739582', $fresh->transaction_pin));
+        $this->assertDatabaseHas('amial_notifications', ['user_id' => $fresh->id, 'type' => 'security_alert']);
+        $this->postJson('/api/v1/auth/pin-recovery/email', $reset + ['in_person_code' => $handoff])
+            ->assertStatus(409);
         $this->assertSame(0, (int) $fresh->pin_failed_attempts);
     }
 

@@ -249,6 +249,10 @@ class EmailOtpController extends Controller
                         throw new \InvalidArgumentException('رمز PIN الجديد لا يجوز أن يطابق كلمة مرور الدخول');
                     }
                     $this->pins->setPin($user, $newPin);
+                    app(\App\Services\NotificationService::class)->dispatch(
+                        $user, 'security_alert', 'تغيير رمز المعاملات',
+                        'تم تعيين رمز معاملات جديد بعد استعادة الوصول. إذا لم تطلب التغيير، أبلغ الدعم فوراً.'
+                    );
                 } else {
                     $newPassword = (string) $request->input('password');
                     if (! empty($user->transaction_pin) && Hash::check($newPassword, (string) $user->transaction_pin)) {

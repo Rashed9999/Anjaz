@@ -664,10 +664,6 @@ class _ForgetPinScreenState extends State<ForgetPinScreen> {
           ),
           if (_pinMode) ...[
             Text('pin_recovery_in_person_hint'.tr),
-            TextField(controller: _identity, obscureText: true, keyboardType: TextInputType.number,
-                decoration: InputDecoration(labelText: 'pin_recovery_registered_id'.tr)),
-            TextField(controller: _handoff, obscureText: true, autocorrect: false, enableSuggestions: false,
-                decoration: InputDecoration(labelText: 'pin_recovery_in_person_code'.tr)),
             const SizedBox(height: 10),
             OutlinedButton.icon(
               onPressed: _busy ? null : _useSupportCode,
@@ -773,6 +769,12 @@ class _ForgetPinScreenState extends State<ForgetPinScreen> {
             textAlign: TextAlign.center,
             style: TextStyle(color: context.amialTextMuted),
           ),
+          if (_pinMode) ...[
+            TextField(controller: _identity, obscureText: true, keyboardType: TextInputType.number,
+                decoration: InputDecoration(labelText: 'pin_recovery_registered_id'.tr)),
+            TextField(controller: _handoff, obscureText: true, autocorrect: false, enableSuggestions: false,
+                decoration: InputDecoration(labelText: 'pin_recovery_in_person_code'.tr)),
+          ],
           const SizedBox(height: 22),
           TextField(
             key: const Key('recovery-secret-field'),
