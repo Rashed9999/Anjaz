@@ -154,6 +154,11 @@ class InsiderDefenseTest extends TestCase
         Http::assertNothingSent();
 
         Passport::actingAs($this->checker, [], 'api');
+        // The shared fixture starts frozen. Even the correct ID cannot authorize recovery.
+        $this->postJson("/api/v1/amial/admin/support/approvals/{$reqId}/approve", ['identification_number' => '870123458'])
+            ->assertStatus(422);
+        Http::assertNothingSent();
+        $this->customer->forceFill(['is_temp_blocked' => 0, 'temp_block_time' => null])->save();
         $this->postJson("/api/v1/amial/admin/support/approvals/{$reqId}/approve", ['identification_number' => '870123450'])
             ->assertStatus(422);
         Http::assertNothingSent();
