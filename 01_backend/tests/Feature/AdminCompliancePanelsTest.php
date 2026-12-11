@@ -104,6 +104,7 @@ class AdminCompliancePanelsTest extends TestCase
         ]);
 
         $this->actingAs($this->reviewer, 'user')
+            ->withHeader('Idempotency-Key', 'kyc-panel-approve-own-000001')
             ->postJson("/admin/amial/kyc/documents/{$doc->id}/approve")
             ->assertStatus(422);
 
@@ -127,10 +128,12 @@ class AdminCompliancePanelsTest extends TestCase
 
         // رفضٌ بلا سبب يجعل العميل يرفع الصورة نفسها مرّةً بعد مرّة.
         $this->actingAs($this->reviewer, 'user')
+            ->withHeader('Idempotency-Key', 'kyc-panel-reject-empty-000001')
             ->postJson("/admin/amial/kyc/documents/{$doc->id}/reject", [])
             ->assertStatus(422);
 
         $this->actingAs($this->reviewer, 'user')
+            ->withHeader('Idempotency-Key', 'kyc-panel-reject-valid-000001')
             ->postJson("/admin/amial/kyc/documents/{$doc->id}/reject",
                 ['reason' => 'الصورة غير واضحة — أعد التصوير في ضوء أفضل'])
             ->assertOk();
@@ -416,4 +419,48 @@ class AdminCompliancePanelsTest extends TestCase
             (bool) DB::table('user_log_histories')->where('id', $deviceId)->value('is_blocked'),
         );
     }
+
+    /** @test */
+    public function compliance_can_reach_the_safe_document_viewer_without_freeze_permission(): void
+    {
+        $customer = $this->customer('770000103');
+        $doc = KycDocument::create([
+            'user_id' => $customer->id,
+            'doc_type' => KycDocument::TYPE_ID_FRONT,
+            'encrypted_path' => 'kyc/fake-viewer.enc',
+            'original_mime' => 'image/jpeg',
+            'size_bytes' => 1024,
+            'content_sha256' => str_repeat('d', 64),
+            'status' => KycDocument::STATUS_PENDING,
+        ]);
+
+        $compliance = User::factory()->create([
+            'type' => ADMIN_TYPE, 'role' => 'admin', 'phone' => '967770009803',
+        ]);
+        $roleId = DB::table('roles')->whereNull('merchant_user_id')
+            ->where('code', 'platform_compliance')->value('id');
+        DB::table('admin_user_roles')->insert([
+            'user_id' => $compliance->id, 'role_id' => $roleId,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        $route = \Illuminate\Support\Facades\Route::getRoutes()->getByName('admin.amial.kyc.file');
+        $this->assertNotNull($route);
+        $this->assertContains('platform:platform.customers.kyc.view', $route->gatherMiddleware());
+        $this->assertNotContains('platform:platform.customers.freeze', $route->gatherMiddleware());
+
+        $response = $this->actingAs($compliance, 'user')
+            ->get("/admin/amial/kyc/documents/{$doc->id}/file");
+        $this->assertNotSame(403, $response->getStatusCode(),
+            'صلاحية عرض KYC يجب أن تتيح المعاينة الآمنة دون صلاحية تجميد الحساب');
+
+        app(\App\Services\Kyc\KycPrivacyService::class)->choose($customer, 'restricted_review');
+        $this->actingAs($compliance, 'user')
+            ->get("/admin/amial/kyc/documents/{$doc->id}/file")
+            ->assertForbidden();
+        $this->actingAs($compliance, 'user')
+            ->getJson("/admin/amial/kyc/documents/{$doc->id}/ocr")
+            ->assertForbidden();
+    }
+
 }

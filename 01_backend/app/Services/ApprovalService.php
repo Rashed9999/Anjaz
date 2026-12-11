@@ -261,23 +261,7 @@ class ApprovalService
                     fundingSource: (string) ($req->payload['funding_source'] ?? 'treasury_supply'),
                 ),
 
-            'mark_customer_deceased' => tap($user, function (User $u) use ($req, $checker) {
-                $u->forceFill([
-                    'lifecycle_state' => 'deceased',
-                    'lifecycle_changed_at' => now(),
-                    'lifecycle_reason' => mb_substr($req->reason, 0, 1000),
-                    'is_temp_blocked' => 1,
-                ])->save();
-
-                if (Schema::hasTable('customer_death_cases')) {
-                    DB::table('customer_death_cases')->where('approval_request_id', $req->id)->update([
-                        'status' => 'confirmed',
-                        'reviewer_id' => $checker->id,
-                        'reviewed_at' => now(),
-                        'updated_at' => now(),
-                    ]);
-                }
-            }),
+            'mark_customer_deceased' => $this->markCustomerDeceased($req, $checker, $user),
 
             'vault_legal_hold_place' => app(\App\Services\Vault\VaultLegalHoldService::class)
                 ->activateFromApproval($req, $checker),
@@ -289,6 +273,54 @@ class ApprovalService
 
             default => throw new \InvalidArgumentException("منفّذ غير معروف: {$req->action_type}"),
         };
+    }
+
+    /**
+     * A deceased-state approval is valid only when its matching legal case exists
+     * and is still pending. Never mark the account deceased without that record.
+     */
+    private function markCustomerDeceased(ApprovalRequest $req, User $checker, User $user): void
+    {
+        if (! Schema::hasTable('customer_death_cases')) {
+            throw new \DomainException('CUSTOMER_DEATH_CASE_SCHEMA_UNAVAILABLE');
+        }
+
+        $case = DB::table('customer_death_cases')
+            ->where('approval_request_id', $req->id)
+            ->where('customer_user_id', $user->id)
+            ->lockForUpdate()
+            ->first();
+
+        if (! $case) {
+            throw new \DomainException('CUSTOMER_DEATH_CASE_MISSING');
+        }
+        if ($case->status !== 'pending_review') {
+            throw new \DomainException('CUSTOMER_DEATH_CASE_NOT_PENDING');
+        }
+        if ((int) $case->opened_by !== (int) $req->maker_admin_id) {
+            throw new \DomainException('CUSTOMER_DEATH_CASE_MAKER_MISMATCH');
+        }
+
+        $user->forceFill([
+            'lifecycle_state' => 'deceased',
+            'lifecycle_changed_at' => now(),
+            'lifecycle_reason' => mb_substr($req->reason, 0, 1000),
+            'is_temp_blocked' => 1,
+        ])->save();
+
+        $updated = DB::table('customer_death_cases')
+            ->where('id', $case->id)
+            ->where('status', 'pending_review')
+            ->update([
+                'status' => 'confirmed',
+                'reviewer_id' => $checker->id,
+                'reviewed_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+        if ($updated !== 1) {
+            throw new \DomainException('CUSTOMER_DEATH_CASE_UPDATE_FAILED');
+        }
     }
 
     private function approveVaultExport(ApprovalRequest $req): void

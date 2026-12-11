@@ -25,11 +25,11 @@ class CustomerCenterController extends Controller
         'overview' => 'platform.customers.view',
         'wallets' => 'platform.customers.wallets.view',
         'transactions' => 'platform.transactions.view',
-        'devices' => 'platform.customers.security.view',
+        'devices' => 'platform.customers.devices.view',
         'authentication' => 'platform.customers.security.view',
         'kyc' => 'platform.customers.kyc.view',
-        'risk' => 'platform.audit.view',
-        'support' => 'platform.tickets.manage',
+        'risk' => 'platform.aml.investigate',
+        'support' => 'platform.tickets.view',
         'notifications' => 'platform.customers.notifications.view',
         'audit' => 'platform.audit.view',
     ];
@@ -92,7 +92,8 @@ class CustomerCenterController extends Controller
                 'type' => (int) $u->type,
                 'is_frozen' => (int) ($u->is_temp_blocked ?? 0) === 1,
                 // 2 = مرفوض و3 = لم يقدّم؛ كلاهما ليس توثيقاً.
-                'is_kyc_verified' => (int) ($u->is_kyc_verified ?? 0) === 1,
+                'is_kyc_verified' => $request->user()->hasPlatformPermission('platform.customers.kyc.view')
+                    ? (int) ($u->is_kyc_verified ?? 0) === 1 : null,
             ])->all(),
         ]);
     }
@@ -133,10 +134,19 @@ class CustomerCenterController extends Controller
         }
 
         if (\Illuminate\Support\Facades\Schema::hasTable('transactions')) {
-            $ownerId = DB::table('transactions')->where('transaction_id', $query)->value('user_id');
-            if ($ownerId) {
-                $found = $base()->whereKey($ownerId)->get($columns);
-                if ($found->isNotEmpty()) return $found;
+            $transaction = DB::table('transactions')->where('transaction_id', $query)
+                ->first(['user_id', 'from_user_id', 'to_user_id']);
+            if ($transaction) {
+                $customerIds = collect([
+                    $transaction->user_id ?? null,
+                    $transaction->from_user_id ?? null,
+                    $transaction->to_user_id ?? null,
+                ])->filter()->unique()->values();
+
+                if ($customerIds->isNotEmpty()) {
+                    $found = $base()->whereIn('id', $customerIds)->get($columns);
+                    if ($found->isNotEmpty()) return $found;
+                }
             }
         }
 
@@ -151,6 +161,19 @@ class CustomerCenterController extends Controller
                 $w->orWhere('phone', 'like', "%{$digits}%")->orWhere('id', (int) $digits);
             }
         })->limit(25)->get($columns);
+    }
+
+    /**
+     * مؤشرات مجمّعة لمالك المنصة؛ لا نعيد بيانات تعريفية عن العملاء.
+     * المسار محروس بصلاحية التدقيق إضافةً إلى صلاحية فتح مركز العملاء.
+     */
+    public function dashboard(Request $request): JsonResponse
+    {
+        if (!$request->user()->hasPlatformPermission('platform.audit.view')) {
+            return $this->error('لا تملك صلاحية عرض مؤشرات قاعدة العملاء', 403);
+        }
+
+        return $this->ok($this->center->ownerDashboard());
     }
 
     public function tab(Request $request, int $id, string $tab): JsonResponse
@@ -169,11 +192,26 @@ class CustomerCenterController extends Controller
         }
 
         $actorId = (int) $request->user()->id;
+        $filters = [];
+
+        if ($tab === 'transactions') {
+            $filters = $request->validate([
+                'type' => ['nullable', 'string', 'max:64'],
+                'from' => ['nullable', 'date_format:Y-m-d'],
+                'to' => ['nullable', 'date_format:Y-m-d'],
+                'cursor' => ['nullable', 'integer', 'min:1'],
+                'limit' => ['nullable', 'integer', 'min:1', 'max:100'],
+            ]);
+
+            if (!empty($filters['from']) && !empty($filters['to']) && $filters['to'] < $filters['from']) {
+                return $this->error('تاريخ البداية يجب ألا يتجاوز تاريخ النهاية', 422);
+            }
+        }
 
         $data = match ($tab) {
             'overview' => $this->center->overview($customer, $actorId),
             'wallets' => $this->center->wallets($customer, $actorId),
-            'transactions' => $this->center->transactions($customer, $actorId, $request->only(['type', 'from', 'to'])),
+            'transactions' => $this->center->transactions($customer, $actorId, $filters),
             'devices' => $this->center->devices($customer, $actorId),
             'authentication' => $this->center->authentication($customer, $actorId),
             'kyc' => $this->center->kyc($customer, $actorId),
@@ -211,9 +249,14 @@ class CustomerCenterController extends Controller
             return $row;
         };
 
+        $pendingRows = $kyc->pendingQueue();
+        $activationRows = $kyc->activationQueue();
+        $this->auditPiiQueue($request, $pendingRows, 'customer_center_kyc_pending', 'عرض طابور وثائق الهوية');
+        $this->auditPiiQueue($request, $activationRows, 'customer_center_kyc_activation', 'عرض طابور تفعيل الهوية');
+
         $data = [
-            'pending' => array_map($safe, $kyc->pendingQueue()),
-            'activation' => array_map($safe, $kyc->activationQueue()),
+            'pending' => array_map($safe, $pendingRows),
+            'activation' => array_map($safe, $activationRows),
             'restricted_pending' => [],
             'restricted_activation' => [],
             'restricted_visible' => false,
@@ -221,14 +264,12 @@ class CustomerCenterController extends Controller
 
         if ($kyc instanceof \App\Services\Kyc\GuardedKycDocumentService
             && $request->user()->hasPlatformPermission('platform.customers.kyc.restricted.view')) {
-            $data['restricted_pending'] = array_map(
-                $safe,
-                $kyc->restrictedPendingQueue($request->user()),
-            );
-            $data['restricted_activation'] = array_map(
-                $safe,
-                $kyc->restrictedActivationQueue($request->user()),
-            );
+            $restrictedPendingRows = $kyc->restrictedPendingQueue($request->user());
+            $restrictedActivationRows = $kyc->restrictedActivationQueue($request->user());
+            $this->auditPiiQueue($request, $restrictedPendingRows, 'customer_center_kyc_restricted_pending', 'عرض طابور الهوية المقيد');
+            $this->auditPiiQueue($request, $restrictedActivationRows, 'customer_center_kyc_restricted_activation', 'عرض طابور التفعيل المقيد');
+            $data['restricted_pending'] = array_map($safe, $restrictedPendingRows);
+            $data['restricted_activation'] = array_map($safe, $restrictedActivationRows);
             $data['restricted_visible'] = true;
         }
 
@@ -238,10 +279,11 @@ class CustomerCenterController extends Controller
     public function operationsChanges(Request $request): JsonResponse
     {
         $reveal = $request->user()->hasPlatformPermission('platform.customers.pii.reveal');
+        $rows = app(\App\Services\Kyc\ProfileChangeRequestService::class)
+            ->pendingQueueForReviewer($request->user());
+        $this->auditPiiQueue($request, $rows, 'customer_center_profile_changes', 'عرض طلبات تحديث بيانات العميل');
 
-        $items = collect(
-            app(\App\Services\Kyc\ProfileChangeRequestService::class)->pendingQueue()
-        )->map(function (array $row) use ($reveal): array {
+        $items = collect($rows)->map(function (array $row) use ($reveal): array {
             return [
                 'id' => (int) $row['id'],
                 'user_id' => (int) $row['user_id'],
@@ -287,6 +329,19 @@ class CustomerCenterController extends Controller
         }
 
         return $this->ok($out, $out['message']);
+    }
+
+    private function auditPiiQueue(Request $request, array $rows, string $fieldName, string $reason): void
+    {
+        app(\App\Services\PiiAccessAuditService::class)->logBatchAccess(
+            actorUserId: (int) $request->user()->id,
+            subjectType: 'user',
+            subjectIds: array_column($rows, 'user_id'),
+            fieldName: $fieldName,
+            accessType: 'view',
+            accessReason: $reason,
+            requireRecorded: true,
+        );
     }
 
     private function ok(array $meta, string $message = 'OK'): JsonResponse
