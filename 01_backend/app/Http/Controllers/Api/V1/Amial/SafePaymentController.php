@@ -176,6 +176,9 @@ class SafePaymentController extends AmialApiController // AMIAL-FIX-007
                     503
                 );
             }
+            if (in_array($e->getMessage(), ['FEATURE_UNDER_MAINTENANCE', 'FEATURE_GUARD_UNAVAILABLE'], true)) {
+                return $this->error($e->getMessage(), 'استقبال دفعات آمنة جديدة غير متاح مؤقتًا.', 503);
+            }
             throw $e;
         } catch (\RuntimeException $e) {
             return $this->error('CREATE_FAILED', $e->getMessage(), 422);
