@@ -66,9 +66,7 @@ final class ControlCenterService
     public function overview(): array
     {
         $guarded = array_fill_keys($this->guardedFeatures(), true);
-        $safePolicyMode = \Illuminate\Support\Facades\Schema::hasTable('control_center_policies')
-            ? DB::table('control_center_policies')->where('feature_key', 'safe_payment')->value('mode')
-            : null;
+        $safePolicyMode = app(ServiceControlRegistry::class)->policy(ServiceControlRegistry::SAFE_PAYMENT)?->mode;
 
         return array_map(function (array $f) use ($guarded, $safePolicyMode): array {
             $connected = isset($guarded[$f['key']]);
@@ -107,8 +105,7 @@ final class ControlCenterService
             $currentEnabled = (bool) $flag->enabled;
             $policy = null;
             if ($key === 'safe_payment') {
-                $policy = DB::table('control_center_policies')->where('feature_key', $key)
-                    ->lockForUpdate()->first();
+                $policy = app(ServiceControlRegistry::class)->policy($key, lock: true);
                 if (! $policy || ! in_array($policy->mode, ['RUNNING', 'PAUSE_NEW'], true)) {
                     throw new \DomainException('CONTROL_POLICY_NOT_READY');
                 }
@@ -156,7 +153,10 @@ final class ControlCenterService
             }
 
             $this->apply($actor, $key, $enable, $reason);
-            $this->event($key, $enable ? 'ENABLED' : 'DISABLED', $actor->id, trim($reason));
+            $this->event($key, $enable ? 'ENABLED' : 'DISABLED', $actor->id, trim($reason), null, [
+                'before' => ['enabled' => $currentEnabled],
+                'after' => ['enabled' => $enable],
+            ]);
             return ['state' => 'applied', 'request_id' => null];
         }, 3);
     }
@@ -189,8 +189,7 @@ final class ControlCenterService
             $currentEnabled = (bool) $flag->enabled;
             $policy = null;
             if ($flag->key === 'safe_payment') {
-                $policy = DB::table('control_center_policies')
-                    ->where('feature_key', $flag->key)->lockForUpdate()->first();
+                $policy = app(ServiceControlRegistry::class)->policy($flag->key, lock: true);
                 if (! $policy || ! in_array($policy->mode, ['RUNNING', 'PAUSE_NEW'], true)) {
                     throw new \DomainException('CONTROL_POLICY_NOT_READY');
                 }
@@ -239,7 +238,18 @@ final class ControlCenterService
                 'reviewed_at' => now(),
                 'updated_at' => now(),
             ]);
-            $this->event($flag->key, strtoupper($status), $checker->id, trim($reason), $requestId);
+            $before = ['enabled' => $currentEnabled, 'mode' => $policy?->mode, 'revision' => $policy?->revision];
+            $after = $before;
+            if ($approve) {
+                $after['enabled'] = (bool) $request->desired_enabled;
+                if ($policy !== null) {
+                    $after['mode'] = $request->desired_enabled ? 'RUNNING' : 'PAUSE_NEW';
+                    $after['revision'] = $policy->revision + 1;
+                }
+            }
+            $this->event($flag->key, strtoupper($status), $checker->id, trim($reason), $requestId, [
+                'before' => $before, 'after' => $after,
+            ]);
             return $status;
         }, 3);
     }
@@ -270,7 +280,7 @@ final class ControlCenterService
             : $this->features->disable($actor, $key, $reason);
     }
 
-    private function event(string $key, string $action, int $actorId, string $reason, ?int $requestId = null): void
+    private function event(string $key, string $action, int $actorId, string $reason, ?int $requestId = null, array $changes = []): void
     {
         DB::table('control_center_events')->insert([
             'feature_key' => $key,
@@ -280,7 +290,7 @@ final class ControlCenterService
             'reason' => mb_substr($reason, 0, 1000),
             'created_at' => now(), 'updated_at' => now(),
         ]);
-        $this->audit->record([
+        $this->audit->recordCritical([
             'actor_type' => 'admin',
             'actor_user_id' => $actorId,
             'subject_type' => 'feature',
@@ -289,7 +299,7 @@ final class ControlCenterService
             'decision_code' => strtoupper($key),
             'reason' => $reason,
             'severity' => 'warning',
-            'context' => ['request_id' => $requestId],
+            'context' => ['request_id' => $requestId] + $changes,
         ]);
     }
 }
