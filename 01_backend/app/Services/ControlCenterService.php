@@ -8,6 +8,8 @@ use App\Models\FeatureFlag;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Auth\Access\AuthorizationException;
 
 /**
  * Real operations only. A control without a server-side feature guard is
@@ -19,6 +21,7 @@ final class ControlCenterService
     public function __construct(
         private readonly FeatureFlagService $features,
         private readonly AuditService $audit,
+        private readonly ServiceControlRegistry $registry,
     ) {}
 
     /** @return list<string> */
@@ -66,7 +69,11 @@ final class ControlCenterService
     public function overview(): array
     {
         $guarded = array_fill_keys($this->guardedFeatures(), true);
-        $safePolicyMode = app(ServiceControlRegistry::class)->policy(ServiceControlRegistry::SAFE_PAYMENT)?->mode;
+        // Admin inspection may show a migration-incomplete deployment. Financial
+        // admission never uses this schema check or falls back to enabled.
+        $safePolicyMode = Schema::hasTable('control_center_policies')
+            ? $this->registry->policy(ServiceControlRegistry::SAFE_PAYMENT)?->mode
+            : null;
 
         return array_map(function (array $f) use ($guarded, $safePolicyMode): array {
             $connected = isset($guarded[$f['key']]);
@@ -97,6 +104,7 @@ final class ControlCenterService
 
         return DB::transaction(function () use ($actor, $key, $enable, $reason): array {
             $flag = FeatureFlag::where('key', $key)->lockForUpdate()->firstOrFail();
+            $this->assertPermission($actor, 'platform.settings.update');
             $this->assertConnected($key);
 
             // Safe Payment is a narrowly scoped PAUSE_NEW operation. Existing
@@ -104,11 +112,8 @@ final class ControlCenterService
             // reach zero before pausing new intake.
             $currentEnabled = (bool) $flag->enabled;
             $policy = null;
-            if ($key === 'safe_payment') {
-                $policy = app(ServiceControlRegistry::class)->policy($key, lock: true);
-                if (! $policy || ! in_array($policy->mode, ['RUNNING', 'PAUSE_NEW'], true)) {
-                    throw new \DomainException('CONTROL_POLICY_NOT_READY');
-                }
+            if ($key === ServiceControlRegistry::SAFE_PAYMENT) {
+                $policy = $this->registry->requireIntakePolicy($key);
                 $currentEnabled = $currentEnabled && $policy->mode === 'RUNNING';
             }
 
@@ -118,7 +123,7 @@ final class ControlCenterService
 
             // Full disable (other features) still requires zero verified funds.
             // Safe Payment PAUSE_NEW does not touch existing funded payments.
-            if (! $enable && $key !== 'safe_payment') {
+            if (! $enable && $key !== ServiceControlRegistry::SAFE_PAYMENT) {
                 $this->assertSafeToDisable($key);
             }
 
@@ -152,10 +157,11 @@ final class ControlCenterService
                 return ['state' => 'pending', 'request_id' => (int) $id];
             }
 
+            $before = $this->snapshot($flag, $policy);
             $this->apply($actor, $key, $enable, $reason);
             $this->event($key, $enable ? 'ENABLED' : 'DISABLED', $actor->id, trim($reason), null, [
-                'before' => ['enabled' => $currentEnabled],
-                'after' => ['enabled' => $enable],
+                'before' => $before,
+                'after' => $this->snapshot($flag->fresh(), $policy),
             ]);
             return ['state' => 'applied', 'request_id' => null];
         }, 3);
@@ -167,33 +173,40 @@ final class ControlCenterService
             throw new \DomainException('REASON_REQUIRED');
         }
 
-        return DB::transaction(function () use ($checker, $requestId, $approve, $reason): string {
+        // Discover only the immutable feature key before acquiring locks.
+        // Both request() and decide() then lock flag -> policy -> request.
+        $key = DB::table('control_center_requests')->useWritePdo()
+            ->where('id', $requestId)->value('feature_key');
+        if ($key === null) {
+            throw new \DomainException('NOT_PENDING');
+        }
+
+        return DB::transaction(function () use ($checker, $requestId, $approve, $reason, $key): string {
+            $flag = FeatureFlag::where('key', $key)->lockForUpdate()->firstOrFail();
+            $policy = $key === ServiceControlRegistry::SAFE_PAYMENT
+                ? $this->registry->requireIntakePolicy($key)
+                : null;
             $request = DB::table('control_center_requests')->where('id', $requestId)
-                ->lockForUpdate()->first();
+                ->where('feature_key', $key)->lockForUpdate()->first();
+            $this->assertPermission($checker, 'platform.control.approve');
             if (! $request || $request->status !== 'pending') {
                 throw new \DomainException('NOT_PENDING');
             }
             if ((int) $request->requested_by === (int) $checker->id) {
                 throw new \DomainException('SELF_APPROVAL_FORBIDDEN');
             }
-            if (now()->greaterThan($request->expires_at)) {
+            if (now()->greaterThanOrEqualTo($request->expires_at)) {
                 throw new \DomainException('EXPIRED');
             }
 
-            $flag = FeatureFlag::where('key', $request->feature_key)->lockForUpdate()->firstOrFail();
             if (! $this->needsApproval($flag)) {
                 throw new \DomainException('POLICY_CHANGED');
             }
             $this->assertConnected($flag->key);
 
-            $currentEnabled = (bool) $flag->enabled;
-            $policy = null;
-            if ($flag->key === 'safe_payment') {
-                $policy = app(ServiceControlRegistry::class)->policy($flag->key, lock: true);
-                if (! $policy || ! in_array($policy->mode, ['RUNNING', 'PAUSE_NEW'], true)) {
-                    throw new \DomainException('CONTROL_POLICY_NOT_READY');
-                }
-                $currentEnabled = $currentEnabled && $policy->mode === 'RUNNING';
+            $before = $this->snapshot($flag, $policy);
+            $currentEnabled = $before['intake_enabled'];
+            if ($policy !== null) {
                 // Old v1 approval requests cannot silently change semantics to
                 // an intake policy. Any revision change invalidates the request.
                 if ($approve && ($request->expected_revision === null
@@ -207,9 +220,9 @@ final class ControlCenterService
             }
 
             if ($approve) {
-                if ($flag->key === 'safe_payment') {
+                if ($flag->key === ServiceControlRegistry::SAFE_PAYMENT) {
                     $mode = $request->desired_enabled ? 'RUNNING' : 'PAUSE_NEW';
-                    DB::table('control_center_policies')
+                    $updated = DB::table('control_center_policies')
                         ->where('feature_key', $flag->key)
                         ->where('revision', $policy->revision)
                         ->update([
@@ -217,6 +230,9 @@ final class ControlCenterService
                             'changed_by' => $checker->id, 'reason' => $request->reason,
                             'updated_at' => now(),
                         ]);
+                    if ($updated !== 1) {
+                        throw new \DomainException('STALE_POLICY_REVISION');
+                    }
                     // A previously disabled legacy flag must explicitly
                     // be re-enabled only via the second approver.
                     if ($request->desired_enabled && ! $flag->enabled) {
@@ -238,20 +254,37 @@ final class ControlCenterService
                 'reviewed_at' => now(),
                 'updated_at' => now(),
             ]);
-            $before = ['enabled' => $currentEnabled, 'mode' => $policy?->mode, 'revision' => $policy?->revision];
-            $after = $before;
-            if ($approve) {
-                $after['enabled'] = (bool) $request->desired_enabled;
-                if ($policy !== null) {
-                    $after['mode'] = $request->desired_enabled ? 'RUNNING' : 'PAUSE_NEW';
-                    $after['revision'] = $policy->revision + 1;
-                }
-            }
+            // Read persisted values under the same locks; never guess the
+            // feature flag from the requested intake state.
+            $after = $this->snapshot(
+                $flag->fresh(),
+                $policy === null ? null : $this->registry->requireIntakePolicy($flag->key),
+            );
             $this->event($flag->key, strtoupper($status), $checker->id, trim($reason), $requestId, [
                 'before' => $before, 'after' => $after,
             ]);
             return $status;
         }, 3);
+    }
+
+    private function snapshot(FeatureFlag $flag, ?object $policy): array
+    {
+        return [
+            'enabled' => (bool) $flag->enabled,
+            'intake_enabled' => (bool) $flag->enabled && ($policy === null || $policy->mode === 'RUNNING'),
+            'mode' => $policy?->mode,
+            'revision' => $policy === null ? null : (int) $policy->revision,
+        ];
+    }
+
+    private function assertPermission(User $actor, string $permission): void
+    {
+        // Do not reuse permissions cached on the incoming request's User.
+        // Full serialization with concurrent RBAC edits needs a separate
+        // shared permission-revision contract.
+        if (! $actor->fresh()?->hasPlatformPermission($permission)) {
+            throw new AuthorizationException('FORBIDDEN');
+        }
     }
 
     private function assertSafeToDisable(string $key): void
