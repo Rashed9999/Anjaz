@@ -8,7 +8,7 @@ One authenticated admin control plane for operational service policies, delivery
 
 ## Increment A (this change)
 - Reuse feature_flags, control_center_policies, control_center_requests and control_center_events. Introduce ServiceControlRegistry as the canonical intake policy reader, not a competing table.
-- Existing Safe Payment middleware, transactional funding guard and control center read the same policy. Retain RUNNING/PAUSE_NEW and legacy feature flag semantics for compatibility. Missing/invalid policy after migration blocks new intake. Preserve the existing pre-migration fallback for this increment only.
+- Existing Safe Payment middleware, transactional funding guard and control center read the same policy. Retain RUNNING/PAUSE_NEW and legacy feature flag semantics for compatibility. Missing/invalid policy after migration blocks new intake. The post-review hardening removes the pre-migration financial fail-open fallback; apply and verify the existing migration and flag seed before deployment.
 - Critical control events must persist in AuditService's hash chain or roll back the surrounding transaction; approved/rejected changes include non-secret effective before/after policy fields.
 - Add regression coverage for live policy reads, missing/invalid policy, audit evidence and rollback when audit persistence fails.
 - No new service is claimed to be connected. No schema migration, external credentials, production operation, Flutter release, fee changes or production deployment in this increment.
@@ -31,3 +31,12 @@ No claim of completion; resume these four after control-plane work according to 
 
 ## Delivery
 Review via draft PR against main; no auto-merge or production deployment. Patch and changelog must reflect the exact changed revision. Local full verifier not executed by the repository API; CI and staged verification are pending.
+
+## Independent review hardening — 2026-12-11
+- Original review baseline: 2b1086d48690386b5e80e6628470ac036628c359. Selective source snapshot: 22dbc66760a563650230aef1e450f05dea9ef84d (review-only, never merge/deploy).
+- Distinguish persisted flag `enabled` from effective `intake_enabled`; audit actual before/after states and version. Existing payment lifecycle remains protected by its own authorization and financial controls.
+- Safe Payment HTTP and in-transaction admission now use the same registry. Missing/invalid configuration fails closed. No schema metadata reads or cache authorization on the financial admission path.
+- Shared locks on feature flag and policy for admission; exclusive locks for admin decisions; consistent feature flag -> policy -> approval request ordering within control center. A permission refresh is done inside the decision, but atomic serialization with concurrent RBAC modifications is not yet proven.
+- Invalidate presentation cache after commit; do not populate cache using transactional values. Five-second TTL is a presentation fallback, not an authorization guarantee.
+- Include pending_seller_acceptance in the held-funds probe.
+- Added regression and dedicated disposable-MySQL two-connection tests (shared versus exclusive lock behavior and approval racing actual funding). CI results must be verified for the exact final SHA; test authoring is not proof of passing. Full-project lock ordering, all four states and all remaining service/gateway paths are still open.
