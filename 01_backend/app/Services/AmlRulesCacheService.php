@@ -3,33 +3,33 @@
 namespace App\Services;
 
 /**
- * AMIAL-SCALE-001 (v1.5)
+ * AMIAL-SCALE-001 (v1.5) / V2
  *
- * AmlRulesCacheService — caching للـ rules النشطة.
- *
- * **المشكلة في v1.4:**
- *   كل screening يستدعي AmlRule::active()->get() من DB → ~5-15ms × عدد الـ transactions.
- *
- * **الحل v1.5:**
- *   Cache rules لمدة 5 دقائق. عند admin يعدل قاعدة → cache يُمسح.
- *
- * **التحسين الصافي:**
- *   ~10ms × 1000 req/min × 5 rules = 50,000 ms = 50 ثانية CPU/دقيقة.
- *   مع caching: ~0.1ms × 1000 = 100ms/دقيقة.
- *   **توفير 99.8% من CPU للـ rules loading.**
+ * AmlRulesCacheService — caching للـ rules النشطة مع إبطال فوري يعمل على
+ * جميع محركات الكاش (Redis / Database / File / Array) عبر عداد جيل (generation)
+ * بدلاً من الاعتماد الحصري على Redis KEYS.
  */
 class AmlRulesCacheService
 {
+    private const VERSION_KEY = 'aml.rules.version';
+
     public function __construct(
         private readonly CacheService $cache,
     ) {}
+
+    private function generation(): int
+    {
+        return max(1, (int) $this->cache->get(self::VERSION_KEY, 1));
+    }
 
     /**
      * Get all active rules (cached).
      */
     private function getActiveRules()
     {
-        return $this->cache->remember('aml.rules.active', CacheService::TTL_HOT, function () {
+        $gen = $this->generation();
+
+        return $this->cache->remember("aml.rules.v{$gen}.active", CacheService::TTL_HOT, function () {
             return \App\Models\Aml\AmlRule::active()
                 ->orderBy('priority')
                 ->get();
@@ -41,19 +41,23 @@ class AmlRulesCacheService
      */
     public function getRulesForType(string $transactionType)
     {
-        $cacheKey = "aml.rules.active.{$transactionType}";
+        $gen = $this->generation();
+        $cacheKey = "aml.rules.v{$gen}.active.{$transactionType}";
+
         return $this->cache->remember($cacheKey, CacheService::TTL_HOT, function () use ($transactionType) {
             return $this->getActiveRules()->filter(
-                fn($rule) => $rule->appliesToType($transactionType),
+                fn ($rule) => $rule->appliesToType($transactionType),
             );
         });
     }
 
     /**
-     * Invalidate cache (call this when admin modifies rules).
+     * Invalidate cache across all cache drivers immediately.
      */
     public function invalidate(): void
     {
-        $this->cache->forgetByPrefix('aml.rules.');
+        $next = $this->generation() + 1;
+        $this->cache->put(self::VERSION_KEY, $next, CacheService::TTL_DAILY);
+        $this->cache->forget('aml.rules.active');
     }
 }

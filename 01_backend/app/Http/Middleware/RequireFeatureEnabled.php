@@ -11,11 +11,12 @@ use Illuminate\Support\Facades\Log;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * AMIAL-CONTROL-CENTER-001
+ * AMIAL-CONTROL-CENTER-001 / V2
  *
- * WRITE operations have fail-closed, uncached feature gating on the shared DB,
- * including administrator writes. Read-only routes preserve the historical
- * admin inspection exemption so operators can inspect disabled services.
+ * WRITE intake operations have fail-closed, uncached admission gating on the
+ * primary DB, including administrator writes. Existing held-fund settlement,
+ * refund, dispute, and cancellation lifecycles remain reachable during
+ * PAUSE_NEW so customer funds are never stranded.
  */
 class RequireFeatureEnabled
 {
@@ -30,24 +31,23 @@ class RequireFeatureEnabled
 
         // Customers must still inspect existing funded Safe Payments, see
         // evidence and follow resolution while new payments are suspended.
-        if ($featureKey === 'safe_payment' && ! $write) {
+        if ($featureKey === ServiceControlRegistry::SAFE_PAYMENT && ! $write) {
             return $next($request);
         }
 
         if ($write) {
-            // This control governs NEW Safe Payment intake ONLY, not the
-            // transaction lifecycle. Positive-match the create route rather
-            // than keeping a fragile list of settlement/refund route names:
-            // future lifecycle actions must not become trapped by PAUSE_NEW.
-            // They still pass all other auth, idempotency, zone and ledger guards.
             $name = (string) $request->route()?->getName();
-            if ($featureKey === 'safe_payment' && ! $this->isSafePaymentIntakeRoute($name)) {
+
+            // Group-attached safe_payment middleware governs NEW intake ONLY;
+            // settlement, refund, delivery confirmation, and dispute routes
+            // must remain open for already-held funds.
+            if ($featureKey === ServiceControlRegistry::SAFE_PAYMENT && ! $this->isSafePaymentIntakeRoute($name)) {
                 return $next($request);
             }
 
             try {
-                if ($featureKey === ServiceControlRegistry::SAFE_PAYMENT) {
-                    $denial = $this->registry->safePaymentAdmissionDenial();
+                if ($this->registry->isConnectedKey($featureKey)) {
+                    $denial = $this->registry->admissionDenial($featureKey);
                     if ($denial !== null) {
                         return $this->unavailable($featureKey, $denial);
                     }
@@ -61,6 +61,7 @@ class RequireFeatureEnabled
                     'route' => $request->route()?->getName(),
                     'exception' => get_class($e),
                 ]);
+
                 return $this->unavailable($featureKey, 'FEATURE_GUARD_UNAVAILABLE');
             }
         } else {
@@ -88,10 +89,16 @@ class RequireFeatureEnabled
 
     private function unavailable(string $key, string $code = 'FEATURE_UNDER_MAINTENANCE'): JsonResponse
     {
+        $message = match ($code) {
+            'FEATURE_INTAKE_PAUSED' => 'تم تعليق استقبال العمليات الجديدة لهذه الخدمة مؤقتاً؛ العمليات القائمة مستمرة.',
+            'FEATURE_EMERGENCY_LOCKED' => 'هذه الخدمة مقفلة مؤقتاً بقرار تشغيلي طارئ؛ لم تُقبل العملية.',
+            default => 'هذه الخدمة غير متاحة حالياً؛ لم تُقبل العملية.',
+        };
+
         return new JsonResponse([
             'success' => false,
             'code' => $code,
-            'message' => 'هذه الخدمة غير متاحة حالياً؛ لم تُقبل العملية.',
+            'message' => $message,
             'errors' => (object) [],
             'meta' => ['feature' => $key],
         ], 503);

@@ -55,6 +55,11 @@ Route::get('/support-contact', [\App\Http\Controllers\Api\V1\Amial\AdminSettings
 Route::get('/app-version', [\App\Http\Controllers\Api\V1\Amial\AdminOpsController::class, 'publicAppVersion'])
     ->name('amial.app-version');
 
+// AMIAL-OPERATIONAL-CONFIG-001 — إسقاط إعدادات وحالة خدمات تطبيق العميل مع ETag
+Route::get('/app-config', [\App\Http\Controllers\Api\V1\Amial\AppConfigController::class, 'show'])
+    ->middleware('throttle:120,1')
+    ->name('amial.app-config');
+
 // Free Sadad callback: authenticated by the provider-specific webhook secret
 // inside BillPayService, not by the user auth middleware.
 Route::get('/bill-pay/providers/free-sadad/webhook', [BillProviderWebhookController::class, 'freeSadad'])
@@ -374,10 +379,10 @@ Route::middleware(['auth:api', 'trackLastActiveAt', 'amial.pos-device'])->group(
     // -------- Payment Requests (AMIAL-PAYMENT-REQUESTS-001) --------
     Route::prefix('payment-requests')->name('amial.payment-requests.')->middleware('amial.idempotency')->group(function () {
         Route::post('/', [\App\Http\Controllers\Api\V1\Amial\PaymentRequestController::class, 'create'])
-            ->middleware(['amial.terms', 'amial.rate-limit:payment_request_create,30,1'])->name('create');
+            ->middleware(['feature:payment_requests', 'amial.terms', 'amial.rate-limit:payment_request_create,30,1'])->name('create');
         // طلب المال المباشر: المستلم مؤكَّد برمز تحقق أحادي الاستخدام؛ لا إنشاء رابط احتياطي.
         Route::post('/direct', [\App\Http\Controllers\Api\V1\Amial\PaymentRequestController::class, 'createDirect'])
-            ->middleware(['amial.terms', 'amial.rate-limit:payment_request_create,30,1'])->name('create-direct');
+            ->middleware(['feature:payment_requests', 'amial.terms', 'amial.rate-limit:payment_request_create,30,1'])->name('create-direct');
         Route::get('/', [\App\Http\Controllers\Api\V1\Amial\PaymentRequestController::class, 'list'])->name('list');
         // AMIAL-REQUEST-DIRECT-002 — «أهذا الرقم مشترك؟» تُنادى أثناء
         // الكتابة، فتقول الشاشةُ قبل الإرسال أيصل الطلبُ أم يبقى رابطاً.
@@ -478,17 +483,21 @@ Route::middleware(['auth:api', 'trackLastActiveAt', 'amial.pos-device'])->group(
     // -------- AMIAL-FUND-FAMILY-001 (v0.9-B) --------
     Route::prefix('funds')->name('amial.funds.')->middleware('amial.idempotency')->group(function () {
         Route::get('/', [FamilyFundController::class, 'index'])->name('index');
-        Route::post('/', [FamilyFundController::class, 'create'])->name('create');
+        Route::post('/', [FamilyFundController::class, 'create'])
+            ->middleware('feature:family_fund')
+            ->name('create');
 
         Route::get('/{ulid}', [FamilyFundController::class, 'show'])
             ->where('ulid', '[A-Z0-9]{26}')->name('show');
 
         Route::post('/{ulid}/invite', [FamilyFundController::class, 'invite'])
-            ->where('ulid', '[A-Z0-9]{26}')->name('invite');
+            ->where('ulid', '[A-Z0-9]{26}')
+            ->middleware('feature:family_fund')
+            ->name('invite');
 
         Route::post('/{ulid}/contribute', [FamilyFundController::class, 'contribute'])
             ->where('ulid', '[A-Z0-9]{26}')
-            ->middleware(['amial.terms', 'amial.zone:family_fund_contribute'])
+            ->middleware(['feature:family_fund', 'amial.terms', 'amial.zone:family_fund_contribute'])
             ->name('contribute');
 
         Route::post('/{ulid}/propose-disbursement', [FamilyFundController::class, 'proposeDisbursement'])
@@ -517,7 +526,7 @@ Route::middleware(['auth:api', 'trackLastActiveAt', 'amial.pos-device'])->group(
         Route::get('/services/{service_id}/products', [BillPayController::class, 'listProducts'])
             ->where('service_id', '[0-9]+')->name('products');
         Route::post('/pay', [BillPayController::class, 'pay'])
-            ->middleware(['amial.terms', 'amial.zone:pay_bill'])
+            ->middleware(['feature:bill_pay', 'amial.terms', 'amial.zone:pay_bill'])
             ->name('pay');
         Route::get('/orders', [BillPayController::class, 'listOrders'])->name('orders');
         Route::get('/orders/{ulid}', [BillPayController::class, 'showOrder'])
@@ -593,7 +602,7 @@ Route::middleware(['auth:api', 'trackLastActiveAt', 'amial.pos-device'])->group(
 
         // -------- AMIAL-TRANSFER-COOLDOWN-001 (v2.7) --------
         Route::post('/initiate', [PendingTransferController::class, 'initiate'])
-            ->middleware(['amial.terms', 'amial.zone:send_money', 'amial.idempotency', 'amial.rate-limit:transfer_initiate,20,1'])
+            ->middleware(['feature:send_money', 'amial.terms', 'amial.zone:send_money', 'amial.idempotency', 'amial.rate-limit:transfer_initiate,20,1'])
             ->name('initiate');
         Route::post('/{ulid}/cancel', [PendingTransferController::class, 'cancel'])
             ->name('cancel');
@@ -1378,7 +1387,7 @@ Route::middleware(['auth:api', 'trackLastActiveAt', 'amial.pos-device'])->group(
     Route::prefix('withdraw')->name('amial.withdraw.')->middleware('amial.idempotency')->group(function () {
         // AMIAL-WITHDRAW-NO-ZONE-001: سياسة المناطق أُلغيت — طلب السحب لا يُحجب جغرافياً.
         Route::post('/request', [\App\Http\Controllers\Api\V1\Amial\CustomerWithdrawController::class, 'request'])
-            ->middleware(['amial.terms', 'amial.idempotency', 'amial.rate-limit:withdraw_req,20,1'])
+            ->middleware(['feature:cash_out', 'amial.terms', 'amial.idempotency', 'amial.rate-limit:withdraw_req,20,1'])
             ->name('request');
         Route::get('/mine', [\App\Http\Controllers\Api\V1\Amial\CustomerWithdrawController::class, 'mine'])->name('mine');
         Route::post('/{id}/cancel', [\App\Http\Controllers\Api\V1\Amial\CustomerWithdrawController::class, 'cancel'])->name('cancel');

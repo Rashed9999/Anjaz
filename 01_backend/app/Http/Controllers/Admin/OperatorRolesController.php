@@ -221,16 +221,23 @@ class OperatorRolesController extends Controller
         }
 
         $data = $request->validate([
-            'role_ids' => 'present|array',
+            'role_ids' => 'nullable|array',
             'role_ids.*' => 'integer|exists:roles,id',
         ]);
 
+        $rawRoleIds = $data['role_ids'] ?? [];
         $before = DB::table('admin_user_roles')->where('user_id', $userId)
             ->pluck('role_id')->all();
-        $after = $this->platformRoleIds($data['role_ids']);
-        if (count($after) !== count(array_unique(array_map('intval', $data['role_ids'])))) {
+        $after = $this->platformRoleIds($rawRoleIds);
+        if (count($after) !== count(array_unique(array_map('intval', $rawRoleIds)))) {
             return back()->withErrors([
                 'role_ids' => 'لا يجوز إسناد دور غير تابع لموظفي المنصّة',
+            ]);
+        }
+
+        if ($after === []) {
+            return back()->withErrors([
+                'role_ids' => 'لا يُترك حساب إدارة نشط بلا دور — عطّل الحساب إن لم يعد يعمل',
             ]);
         }
 
@@ -243,12 +250,6 @@ class OperatorRolesController extends Controller
         if ($this->wouldLeaveNoAdmin($operator->id, $after)) {
             return back()->with('error',
                 'لا يمكن ترك المنصّة بلا مدير — أسند الدور إلى حساب آخر أولاً');
-        }
-
-        if ($after === []) {
-            return back()->withErrors([
-                'role_ids' => 'لا يُترك حساب إدارة نشط بلا دور — عطّل الحساب إن لم يعد يعمل',
-            ]);
         }
 
         DB::transaction(function () use ($userId, $after, $request) {

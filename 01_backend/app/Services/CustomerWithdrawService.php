@@ -112,6 +112,10 @@ class CustomerWithdrawService
         $totalDebit = MoneyService::add($amount, $fee); // صاحب الطلب يدفع المبلغ + الرسم
 
         return DB::transaction(function () use ($customer, $amount, $fee, $breakdown, $totalDebit, $expiryMinutes, $requesterType) {
+            app(ServiceControlRegistry::class)->assertAdmissionOpen(
+                ServiceControlRegistry::CASH_OUT,
+                ServiceControlRegistry::SHARED,
+            );
             // حجز المبلغ فوراً (يمنع الإنفاق المزدوج قبل وصول الوكيل)
             $this->guard()->hold($customer->id, $totalDebit, 'withdraw_request_hold');
 

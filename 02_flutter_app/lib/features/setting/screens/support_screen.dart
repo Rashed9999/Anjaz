@@ -34,9 +34,13 @@ class _SupportScreenState extends State<SupportScreen> {
     });
 
     final config = Get.find<SplashController>().configModel;
-    var phone = (config?.companyPhone ?? '').trim();
+    final appCtrl = config?.amialAppControl;
+    var phone = (appCtrl?.supportPhone.isNotEmpty == true
+            ? appCtrl!.supportPhone
+            : (config?.companyPhone ?? ''))
+        .trim();
     var email = (config?.companyEmail ?? '').trim();
-    var whatsapp = '';
+    var whatsapp = (appCtrl?.supportWhatsapp ?? '').trim();
 
     try {
       final response = await Get.find<ApiClient>()

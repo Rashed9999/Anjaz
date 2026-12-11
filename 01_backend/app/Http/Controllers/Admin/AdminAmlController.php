@@ -76,6 +76,7 @@ class AdminAmlController extends Controller
             // وضع الظل يُرصد ولا يمنع. كان يُضبط بأمر سطر أوامر وحده، فمن لا
             // يملك الخادم لا يملك إخراج قاعدةٍ من الظل — وهو قرار سياسة لا صيانة.
             'shadow_mode' => 'sometimes|boolean',
+            'reason' => 'sometimes|nullable|string|max:500',
         ]);
         if ($v->fails()) return $this->validationError($v);
 
@@ -84,14 +85,18 @@ class AdminAmlController extends Controller
             'parameters', 'action_on_match', 'risk_score_contribution',
             'priority', 'is_active', 'shadow_mode',
         ]);
+        $validated = $v->validated();
+        $reason = $validated['reason'] ?? null;
+        unset($validated['reason']);
+
         $rule->fill(array_merge(
-            $v->validated(),
+            $validated,
             ['updated_by_admin_id' => $request->user()->id],
         ));
         $rule->save();
-        $this->auditRuleChange($request, $rule, 'AML_RULE_UPDATED', $before);
+        $this->auditRuleChange($request, $rule, 'AML_RULE_UPDATED', $before, $reason);
 
-        return $this->ok(['rule' => $rule], 'UPDATED', 'تم تحديث القاعدة');
+        return $this->ok(['rule' => $rule], 'UPDATED', 'تم تحديث القاعدة وإبطال كاش الفحص الفوري');
     }
 
     // ============ Flagged Transactions ============
@@ -527,9 +532,15 @@ class AdminAmlController extends Controller
     }
 
     // ============================================================
-    /** تغييرات سياسة AML تظل قابلة للمراجعة، لا مجرّد updated_at. */
-    private function auditRuleChange(Request $request, AmlRule $rule, string $action, array $before): void
+    /** تغييرات سياسة AML تظل قابلة للمراجعة، وتُبطل كاش الفحص فوراً. */
+    private function auditRuleChange(Request $request, AmlRule $rule, string $action, array $before, ?string $reason = null): void
     {
+        try {
+            app(\App\Services\AmlRulesCacheService::class)->invalidate();
+        } catch (\Throwable) {
+            // ignore cache driver error
+        }
+
         app(AuditService::class)->record([
             'actor_type' => 'admin',
             'actor_user_id' => $request->user()->id,
@@ -537,6 +548,7 @@ class AdminAmlController extends Controller
             'subject_id' => (string) $rule->id,
             'action' => $action,
             'decision_code' => (string) $rule->code,
+            'reason' => $reason,
             'severity' => in_array($rule->action_on_match, ['hold', 'block'], true)
                 ? 'critical' : 'warning',
             'context' => [

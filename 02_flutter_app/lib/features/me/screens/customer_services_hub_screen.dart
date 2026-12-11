@@ -9,6 +9,8 @@ import 'package:amial_pay/features/kyc_verification/screens/complete_my_account_
 import 'package:amial_pay/features/kyc_verification/domain/customer_verification_level.dart';
 import 'package:amial_pay/features/me/domain/me_repo.dart';
 import 'package:amial_pay/features/safe_payment/screens/my_safe_payments_screen.dart';
+import 'package:amial_pay/features/splash/controllers/splash_controller.dart';
+import 'package:amial_pay/common/models/config_model.dart';
 import 'package:amial_pay/theme/amial_colors.dart';
 
 /// AMIAL-CUSTOMER-SERVICES-HUB-001
@@ -115,10 +117,21 @@ class _CustomerServicesHubScreenState
     );
   }
 
+  AmialAppControl? _appControl() {
+    try {
+      return Get.find<SplashController>().configModel?.amialAppControl;
+    } catch (_) {
+      return null;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final services = <_CustomerService>[
+    final ctrl = _appControl();
+    final allServices = <_CustomerService>[
       _CustomerService(
+        cardKey: 'bill_pay',
+        serviceKey: 'bill_pay',
         title: 'السداد',
         subtitle: 'سداد فواتير وخدمات الاتصالات والإنترنت وغيرها',
         icon: Icons.receipt_long_outlined,
@@ -127,6 +140,8 @@ class _CustomerServicesHubScreenState
         destination: () => const BillPayProvidersScreen(),
       ),
       _CustomerService(
+        cardKey: 'safe_payment',
+        serviceKey: 'safe_payment',
         title: 'الدفع الآمن',
         subtitle: 'حماية المشتري والبائع حتى اكتمال الاتفاق',
         icon: Icons.shield_outlined,
@@ -135,6 +150,8 @@ class _CustomerServicesHubScreenState
         destination: () => const MySafePaymentsScreen(),
       ),
       _CustomerService(
+        cardKey: 'donations',
+        serviceKey: 'donations',
         title: 'التبرعات',
         subtitle: 'التبرع للجهات والحملات الموثوقة',
         icon: Icons.volunteer_activism_outlined,
@@ -142,6 +159,8 @@ class _CustomerServicesHubScreenState
         destination: () => const DonationsHomeScreen(),
       ),
       _CustomerService(
+        cardKey: 'family_fund',
+        serviceKey: 'family_fund',
         title: 'الصندوق العائلي',
         subtitle: 'ادخار ومساهمات مشتركة للعائلة',
         icon: Icons.savings_outlined,
@@ -150,6 +169,9 @@ class _CustomerServicesHubScreenState
         destination: () => const MyFundsScreen(),
       ),
     ];
+    final services = allServices
+        .where((s) => ctrl == null || ctrl.isCardVisible(s.cardKey))
+        .toList();
 
     return Scaffold(
       backgroundColor: AmialColors.background,
@@ -296,6 +318,7 @@ class _CustomerServicesHubScreenState
 
   Widget _serviceCard(_CustomerService service, int tier) {
     final unlocked = tier >= service.requiredTier;
+    final intakeOpen = _appControl()?.isServiceIntakeOpen(service.serviceKey) ?? true;
 
     return InkWell(
       onTap: () => _openService(service),
@@ -347,6 +370,23 @@ class _CustomerServicesHubScreenState
                           ),
                         ),
                       _tierChip(service.requiredTier, unlocked),
+                      if (!intakeOpen)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFFF4D6),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: const Text(
+                            'العمليات القائمة فقط',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF9A6A06),
+                            ),
+                          ),
+                        ),
                     ],
                   ),
                   const SizedBox(height: 5),
@@ -400,6 +440,8 @@ class _CustomerServicesHubScreenState
 }
 
 class _CustomerService {
+  final String cardKey;
+  final String serviceKey;
   final String title;
   final String subtitle;
   final IconData icon;
@@ -408,6 +450,8 @@ class _CustomerService {
   final Widget Function() destination;
 
   const _CustomerService({
+    required this.cardKey,
+    required this.serviceKey,
     required this.title,
     required this.subtitle,
     required this.icon,

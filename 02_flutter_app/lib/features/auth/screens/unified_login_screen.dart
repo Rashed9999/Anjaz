@@ -14,6 +14,7 @@ import 'package:amial_pay/features/auth/screens/quick_receive_screen.dart';
 import 'package:amial_pay/features/forget_pin/screens/forget_pin_screen.dart';
 import 'package:amial_pay/features/language/widgets/amial_language_switch.dart';
 import 'package:amial_pay/features/merchant/screens/pos_device_activation_screen.dart';
+import 'package:amial_pay/features/splash/controllers/splash_controller.dart';
 import 'package:amial_pay/helper/arabic_digits_input_formatter.dart';
 import 'package:amial_pay/theme/amial_colors.dart';
 import 'package:amial_pay/theme/amial_spacing.dart';
@@ -842,8 +843,24 @@ class _UnifiedLoginScreenState extends State<UnifiedLoginScreen> {
                         ),
                   ),
                   TextButton(
-                    onPressed: () =>
-                        Get.to(() => const AmialRegistrationWizardScreen()),
+                    onPressed: () {
+                      bool regOpen = true;
+                      try {
+                        regOpen = Get.find<SplashController>()
+                                .configModel
+                                ?.amialAppControl
+                                ?.customerRegistrationOpen ??
+                            true;
+                      } catch (_) {}
+                      if (!regOpen) {
+                        _snack(
+                          'التسجيل الذاتي للعملاء الجدد متوقف مؤقتاً بقرار تشغيلي — يرجى المحاولة لاحقاً.',
+                          danger: true,
+                        );
+                        return;
+                      }
+                      Get.to(() => const AmialRegistrationWizardScreen());
+                    },
                     child: const Text('إنشاء حساب جديد'),
                   ),
                 ],

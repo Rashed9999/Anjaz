@@ -156,6 +156,29 @@
         </div>
     </div>
 
+    <section class="otp-card mt-3" id="otp-policy-panel" data-testid="otp-policy-panel">
+        <div class="otp-section-head">
+            <div>
+                <h2 class="otp-section-title">سياسات توجيه رموز التحقق وبوابات البريد والرسائل الخاصة (SMSGate & Resend)</h2>
+                <div class="otp-help">تعديل حيّ لقنوات التسجيل وتفعيل الحساب ومهلة الـ 72 ساعة ومفاتيح SMSGate وResend المشفّرة دون تعديل ملفات الخادم.</div>
+            </div>
+        </div>
+        <div class="px-3 pb-3">
+            <div id="otp-runtime-fields" class="row g-3">
+                <div class="col-12 otp-empty">جارٍ تحميل سياسات القنوات…</div>
+            </div>
+            <div class="row g-2 align-items-end mt-2 pt-3 border-top">
+                <div class="col-md-8">
+                    <label class="form-label small mb-1" for="otp-policy-reason">سبب التعديل التشغيلي (يُحفظ في سجل التدقيق)</label>
+                    <input type="text" class="form-control form-control-sm" id="otp-policy-reason" data-testid="otp-policy-reason" placeholder="مثال: تفعيل SMSGate كقناة أولى لتفعيل الحسابات المعتمدة من موثّق">
+                </div>
+                <div class="col-md-4 text-md-start">
+                    <button type="button" class="btn btn-primary btn-sm w-100" id="otp-policy-save" data-testid="otp-policy-save">حفظ سياسات القنوات والبوابات الخاصة</button>
+                </div>
+            </div>
+        </div>
+    </section>
+
     <section class="otp-card mt-3">
         <div class="otp-section-head">
             <div>
@@ -281,6 +304,29 @@
     </div></div>
 </div>
 
+{{-- ضبط مزود رسائل --}}
+<div class="modal fade" id="mdProvider" tabindex="-1" aria-labelledby="mdProviderTitle" aria-hidden="true" dir="rtl">
+    <div class="modal-dialog modal-dialog-centered modal-lg"><div class="modal-content">
+        <div class="modal-header"><h5 class="modal-title" id="mdProviderTitle">ضبط مزوّد الإرسال</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="إغلاق"></button></div>
+        <div class="modal-body">
+            <div class="alert alert-info small py-2">الحقول السرية كتابةٌ فقط ولا تُعرض بعد الحفظ. اترك حقل السر فارغاً للاحتفاظ بالقيمة المحفوظة حالياً.</div>
+            <div class="form-check form-switch mb-3">
+                <input class="form-check-input" type="checkbox" id="md-prov-status">
+                <label class="form-check-label fw-bold" for="md-prov-status">تفعيل هذا المزوّد لاستقبال طلبات الإرسال</label>
+            </div>
+            <div id="md-prov-fields" class="row g-3"></div>
+            <hr>
+            <label class="form-label small fw-bold" for="md-prov-reason">سبب التعديل التشغيلي</label>
+            <input class="form-control form-control-sm" id="md-prov-reason" placeholder="مثال: تحديث رمز الوصول وتفعيل البوابة الاحتياطية">
+            <div class="form-text-error" id="md-prov-error"></div>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn btn-light" data-bs-dismiss="modal">إلغاء</button>
+            <button type="button" class="btn btn-primary" id="md-prov-save" data-testid="md-prov-save">حفظ إعدادات المزوّد</button>
+        </div>
+    </div></div>
+</div>
+
 {{-- المساعدة --}}
 <div class="modal fade" id="mdHelp" tabindex="-1" aria-labelledby="mdHelpTitle" aria-hidden="true" dir="rtl">
     <div class="modal-dialog modal-dialog-centered modal-lg"><div class="modal-content">
@@ -313,6 +359,8 @@
     let toggleTarget = null;
     let testableChannels = [];
     let searchTimer = null;
+    let gatewayCatalog = [];
+    let activeProviderEdit = null;
 
     function banner(kind, message) {
         $('otp-alert').innerHTML = `<div class="alert alert-${kind} alert-dismissible fade show py-2 small" role="alert">${esc(message)}<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="إغلاق"></button></div>`;
@@ -401,7 +449,13 @@
 
         const providers = Array.isArray(meta.providers) ? meta.providers : [];
         testableChannels = [...new Set(providers.filter(p => p.testable).map(p => p.channel))];
-        $('otp-providers').innerHTML = providers.length ? providers.map(p => `<div class="provider-row"><div><div class="provider-name">${esc(p.key)}</div><div class="provider-meta">${esc(p.channel_label || p.channel)} · الأولوية ${esc(p.priority)}</div></div><div class="text-nowrap">${p.enabled ? '<span class="badge badge-soft-success">مفعّل</span>' : '<span class="badge badge-soft-secondary">معطّل</span>'}${p.testable ? ' <span class="badge badge-soft-warning">قابل للفحص</span>' : ''}</div></div>`).join('') : '<div class="otp-empty">لم يتم اكتشاف أي مزود إرسال.</div>';
+        $('otp-providers').innerHTML = providers.length ? providers.map(p => {
+            const isRuntime = p.key === 'smsgate' || p.key === 'resend';
+            const btn = isRuntime
+                ? `<a href="#otp-policy-panel" class="btn btn-outline-primary btn-sm ms-1">ضبط</a>`
+                : `<button type="button" class="btn btn-outline-primary btn-sm ms-1" data-action="edit-provider" data-channel="${esc(p.channel)}" data-key="${esc(p.key)}">ضبط</button>`;
+            return `<div class="provider-row"><div><div class="provider-name">${esc(p.key)}</div><div class="provider-meta">${esc(p.channel_label || p.channel)} · الأولوية ${esc(p.priority)}</div></div><div class="text-nowrap">${p.enabled ? '<span class="badge badge-soft-success">مفعّل</span>' : '<span class="badge badge-soft-secondary">معطّل</span>'}${p.testable ? ' <span class="badge badge-soft-warning">قابل للفحص</span>' : ''} ${btn}</div></div>`;
+        }).join('') : '<div class="otp-empty">لم يتم اكتشاف أي مزود إرسال.</div>';
 
         const select = $('md-test-channel');
         select.innerHTML = testableChannels.length
@@ -489,11 +543,122 @@
     document.addEventListener('click', event => {
         const button = event.target.closest('[data-action="toggle"]');
         if (button) openToggle(button);
+        const editBtn = event.target.closest('[data-action="edit-provider"]');
+        if (editBtn) openProviderModal(editBtn.dataset.channel, editBtn.dataset.key);
     });
+
+    function renderRuntimeInput(item) {
+        const id = 'rt-' + item.key.replace(/[^a-z0-9]/gi, '-');
+        if (item.is_secret) {
+            const badge = item.configured
+                ? `<span class="badge badge-soft-success ms-1">مضبوط (${esc(item.secret_hint || '••••')})</span>`
+                : `<span class="badge badge-soft-danger ms-1">غير مضبوط</span>`;
+            return `<div class="col-md-6"><label class="form-label small fw-bold mb-1" for="${id}">${esc(item.label_ar)} ${badge}</label><input type="password" class="form-control form-control-sm js-otp-rt" id="${id}" data-key="${esc(item.key)}" data-type="secret" autocomplete="new-password" placeholder="اتركه فارغاً للإبقاء على السر الحالي"><div class="otp-help mt-1">${esc(item.help_ar || '')}</div></div>`;
+        }
+        if (item.type === 'bool') {
+            return `<div class="col-md-6"><div class="border rounded p-2 h-100 d-flex align-items-center justify-content-between"><div><label class="form-check-label small fw-bold d-block" for="${id}">${esc(item.label_ar)}</label><span class="otp-help">${esc(item.help_ar || '')}</span></div><div class="form-check form-switch m-0"><input class="form-check-input js-otp-rt" type="checkbox" id="${id}" data-key="${esc(item.key)}" data-type="bool" ${item.value ? 'checked' : ''}></div></div></div>`;
+        }
+        if (item.type === 'enum') {
+            const opts = Object.entries(item.options || {}).map(([val, lbl]) => `<option value="${esc(val)}" ${String(item.value) === String(val) ? 'selected' : ''}>${esc(lbl)}</option>`).join('');
+            return `<div class="col-md-6"><label class="form-label small fw-bold mb-1" for="${id}">${esc(item.label_ar)}</label><select class="form-select form-select-sm js-otp-rt" id="${id}" data-key="${esc(item.key)}" data-type="enum">${opts}</select><div class="otp-help mt-1">${esc(item.help_ar || '')}</div></div>`;
+        }
+        return `<div class="col-md-6"><label class="form-label small fw-bold mb-1" for="${id}">${esc(item.label_ar)}</label><input type="${item.type === 'int' ? 'number' : 'text'}" class="form-control form-control-sm js-otp-rt" id="${id}" data-key="${esc(item.key)}" data-type="${esc(item.type)}" value="${esc(item.value ?? '')}"><div class="otp-help mt-1">${esc(item.help_ar || '')}</div></div>`;
+    }
+
+    async function loadGateways() {
+        try {
+            const data = await request('/gateways');
+            const meta = data.meta || {};
+            gatewayCatalog = Array.isArray(meta.providers) ? meta.providers : [];
+            const allItems = [...(meta.otp_policy || []), ...(meta.messaging_runtime || [])];
+            $('otp-runtime-fields').innerHTML = allItems.length
+                ? allItems.map(renderRuntimeInput).join('')
+                : '<div class="col-12 otp-empty">لا توجد إعدادات قابلة للتحرير.</div>';
+        } catch (error) {
+            $('otp-runtime-fields').innerHTML = `<div class="col-12 otp-empty text-danger">${esc(error.message)}</div>`;
+        }
+    }
+
+    function openProviderModal(channel, key) {
+        const prov = gatewayCatalog.find(p => p.channel === channel && p.key === key);
+        if (!prov) {
+            banner('warning', 'تعذر العثور على بيانات المزوّد؛ حدّث الصفحة.');
+            return;
+        }
+        activeProviderEdit = prov;
+        $('mdProviderTitle').textContent = `ضبط مزوّد ${prov.key} (${prov.channel === 'whatsapp' ? 'واتساب' : 'SMS'})`;
+        $('md-prov-status').checked = Boolean(prov.status);
+        $('md-prov-reason').value = '';
+        fieldError('md-prov-error', '');
+        $('md-prov-fields').innerHTML = (prov.fields || []).map(f => {
+            const badge = f.secret
+                ? (f.configured ? `<span class="badge badge-soft-success ms-1">محفوظ (${esc(f.hint || '••••')})</span>` : '<span class="badge badge-soft-secondary ms-1">غير مضبوط</span>')
+                : (f.required ? '<span class="text-danger">*</span>' : '');
+            return `<div class="col-md-6"><label class="form-label small fw-bold">${esc(f.key)} ${badge}</label><input type="${f.secret ? 'password' : 'text'}" class="form-control form-control-sm js-prov-field" data-field="${esc(f.key)}" value="${f.secret ? '' : esc(f.value || '')}" placeholder="${f.secret ? 'اتركه فارغاً للاحتفاظ بالحالي' : ''}"></div>`;
+        }).join('');
+        modal('mdProvider').show();
+    }
+
+    $('md-prov-save').onclick = async function () {
+        if (!activeProviderEdit) return;
+        fieldError('md-prov-error', '');
+        const reason = $('md-prov-reason').value.trim();
+        if (reason.length < 5) {
+            fieldError('md-prov-error', 'اكتب سبباً تشغيلياً واضحاً (5 أحرف على الأقل).');
+            return;
+        }
+        const fields = {};
+        document.querySelectorAll('.js-prov-field').forEach(el => {
+            fields[el.dataset.field] = el.value;
+        });
+        setBusy(this, true, 'جارٍ الحفظ');
+        try {
+            await request(`/providers/${encodeURIComponent(activeProviderEdit.channel)}/${encodeURIComponent(activeProviderEdit.key)}`, {
+                method: 'POST',
+                body: {status: $('md-prov-status').checked, fields, reason}
+            });
+            modal('mdProvider').hide();
+            banner('success', `تم حفظ إعدادات المزوّد ${activeProviderEdit.key} وتوثيقها في سجل التدقيق.`);
+            await Promise.all([loadStats(), loadGateways()]);
+        } catch (error) {
+            fieldError('md-prov-error', error.message);
+        } finally {
+            setBusy(this, false);
+        }
+    };
+
+    $('otp-policy-save').onclick = async function () {
+        const reason = $('otp-policy-reason').value.trim();
+        if (reason.length < 5) {
+            banner('danger', 'اكتب سبباً تشغيلياً واضحاً (5 أحرف على الأقل) قبل حفظ السياسات.');
+            $('otp-policy-reason').focus();
+            return;
+        }
+        const settings = {};
+        document.querySelectorAll('.js-otp-rt').forEach(el => {
+            const key = el.dataset.key;
+            if (el.dataset.type === 'bool') {
+                settings[key] = el.checked ? '1' : '0';
+            } else {
+                settings[key] = el.value;
+            }
+        });
+        setBusy(this, true, 'جارٍ الحفظ');
+        try {
+            await request('/policy', {method: 'POST', body: {settings, reason}});
+            $('otp-policy-reason').value = '';
+            banner('success', 'تم تحديث سياسات توجيه رموز التحقق وبوابات الإرسال فوراً.');
+            await Promise.all([loadStats(), loadGateways()]);
+        } catch (error) {
+            banner('danger', error.message);
+        } finally {
+            setBusy(this, false);
+        }
+    };
 
     $('otp-refresh').onclick = async function () {
         setBusy(this,true,'جارٍ التحديث');
-        await Promise.all([loadStats(),loadRows()]);
+        await Promise.all([loadStats(),loadRows(),loadGateways()]);
         setBusy(this,false);
     };
     $('otp-help').onclick = () => modal('mdHelp').show();
@@ -547,7 +712,7 @@
         finally { setBusy(this,false); }
     };
 
-    Promise.all([loadStats(),loadRows()]).catch(() => {});
+    Promise.all([loadStats(),loadRows(),loadGateways()]).catch(() => {});
 })();
 </script>
 @endpush

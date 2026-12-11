@@ -89,6 +89,10 @@ class DonationsService
             $donor, $campaign, $amountNormalized, $platformFee, $netToCharity, $isAnonymous, $message,
             &$org,
         ) {
+            app(ServiceControlRegistry::class)->assertAdmissionOpen(
+                ServiceControlRegistry::DONATIONS,
+                ServiceControlRegistry::SHARED,
+            );
             // يُعاد تحميل كل طرف تحت القفل قبل خصم المال. فحص حالة الحملة
             // خارج المعاملة يسمح لقبول تبرع لحملة أوقفها مدير في اللحظة نفسها.
             $lockedDonor = User::whereKey($donor->id)->lockForUpdate()->firstOrFail();

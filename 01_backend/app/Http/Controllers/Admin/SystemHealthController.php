@@ -155,4 +155,50 @@ class SystemHealthController extends Controller
 
         return response()->json(['success' => true, 'message' => 'حُدّثت الحالة']);
     }
+
+    public function runCheck(Request $request)
+    {
+        \Illuminate\Support\Facades\Artisan::call('amial:health-check');
+        app(\App\Services\AuditService::class)->record([
+            'actor_type' => 'admin',
+            'actor_user_id' => $request->user()?->id,
+            'subject_type' => 'system_health',
+            'subject_id' => 'manual_check',
+            'action' => 'SYSTEM_HEALTH_CHECK_TRIGGERED',
+            'decision_code' => 'CHECKED',
+            'reason' => 'Manual health heartbeat check from admin panel',
+            'severity' => 'info',
+        ]);
+
+        if ($request->expectsJson()) {
+            return response()->json(['success' => true, 'message' => 'نُفّذ فحص النبض وسُجّلت الحالة الحالية.']);
+        }
+
+        return back()->with('backup_result', 'نُفّذ فحص النبض الشامل وسُجّلت القراءة في السجل.');
+    }
+
+    public function dispatchMuwathaq(Request $request)
+    {
+        $exit = \Illuminate\Support\Facades\Artisan::call('muwathaq:dispatch-pending', ['--limit' => 100]);
+        app(\App\Services\AuditService::class)->record([
+            'actor_type' => 'admin',
+            'actor_user_id' => $request->user()?->id,
+            'subject_type' => 'muwathaq_outbox',
+            'subject_id' => 'dispatch_pending',
+            'action' => 'MUWATHAQ_OUTBOX_DISPATCH_TRIGGERED',
+            'decision_code' => $exit === 0 ? 'DISPATCHED' : 'DISPATCH_WARNING',
+            'reason' => 'Manual dispatch of pending Muwathaq applications from System Health',
+            'severity' => 'info',
+        ]);
+
+        $msg = $exit === 0
+            ? 'شُغّلت دورة إرسال الطلبات المعلّقة إلى جسر موثّق بنجاح.'
+            : 'انتهت محاولة الإرسال بتحذير — راجع إعداد رابط جسر موثّق.';
+
+        if ($request->expectsJson()) {
+            return response()->json(['success' => $exit === 0, 'message' => $msg], $exit === 0 ? 200 : 422);
+        }
+
+        return back()->with('backup_result', $msg);
+    }
 }

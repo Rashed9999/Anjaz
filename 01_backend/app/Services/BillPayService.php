@@ -411,6 +411,10 @@ class BillPayService
     ): array {
         try {
             return DB::transaction(function () use ($user, $provider, $service, $product, $subscriberAccount, $subscriberExtra, $amount, $fee, $totalDebited, $quote, $idempotencyKey) {
+                app(ServiceControlRegistry::class)->assertAdmissionOpen(
+                    ServiceControlRegistry::BILL_PAY,
+                    ServiceControlRegistry::SHARED,
+                );
                 $existing = BillPaymentOrder::query()
                     ->where('user_id', $user->id)
                     ->where('idempotency_key', $idempotencyKey)

@@ -6,11 +6,13 @@ import 'package:amial_pay/features/auth/controllers/auth_controller.dart';
 import 'package:amial_pay/helper/app_resume_state.dart';
 import 'package:amial_pay/data/api/api_checker.dart';
 import 'package:amial_pay/helper/route_helper.dart';
+import 'package:amial_pay/features/splash/widgets/amial_force_update_screen.dart';
 import 'package:amial_pay/features/splash/widgets/brand_splash_animation.dart';
 import 'package:amial_pay/util/app_constants.dart';
 import 'package:amial_pay/theme/amial_colors.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:amial_pay/helper/custom_snackbar_helper.dart';
 
@@ -185,11 +187,39 @@ class _SplashScreenState extends State<SplashScreen>
   /// نفسها. (زرٌّ يعمل ويفعل الشيء مرّتين.)
   bool _navigated = false;
 
+  Future<bool> _checkForceUpdateIfNeeded() async {
+    try {
+      final ctrl = Get.find<SplashController>().configModel?.amialAppControl;
+      if (ctrl == null || !ctrl.forceUpdate) return false;
+      final info = await PackageInfo.fromPlatform();
+      if (!mounted) return true;
+      if (ctrl.requiresForceUpdateFor(info.version)) {
+        Get.offAll(
+          () => AmialForceUpdateScreen(
+            currentVersion: info.version,
+            requiredVersion: ctrl.minVersion,
+            updateUrl: ctrl.updateUrl,
+          ),
+        );
+        return true;
+      }
+    } catch (_) {
+      // في الاختبارات أو عند تعذر PackageInfo نكمل بأمان دون تعليق الإقلاع.
+    }
+    return false;
+  }
+
   void _goIfReady() {
     if (!mounted || _navigated) return;
     if (!_dataReady || !_animationDone) return;
 
     _navigated = true;
+    unawaited(_completeNavigation());
+  }
+
+  Future<void> _completeNavigation() async {
+    if (await _checkForceUpdateIfNeeded()) return;
+    if (!mounted) return;
     String destination = RouteHelper.getUnifiedLoginRoute();
     try {
       if (Get.find<AuthController>().isLoggedIn()) {

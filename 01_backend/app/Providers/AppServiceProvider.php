@@ -16,6 +16,7 @@ class AppServiceProvider extends ServiceProvider
         // email credential mutations. It is a singleton so the User observer
         // and OTP controller share the same short-lived authorization context.
         $this->app->singleton(\App\Services\EmailIdentityService::class);
+        $this->app->singleton(\App\Services\RuntimeConfigService::class);
 
         // AMIAL-MSG-OUTBOX-004 — ناقلٌ افتراضي واحد فوق سجلّ المزوّدين.
         $this->app->bind(
@@ -89,6 +90,9 @@ class AppServiceProvider extends ServiceProvider
                 'exception' => get_class($e),
             ]);
         }
+
+        // AMIAL-OPERATIONAL-CONFIG-001 — تحميل الإعدادات التشغيلية الحيّة فوق config().
+        $this->app->make(\App\Services\RuntimeConfigService::class)->applyToConfig();
 
         $this->loadRoutesFrom(base_path('routes/admin/email-center.php'));
         $this->loadRoutesFrom(base_path('routes/admin/reporting-center.php'));

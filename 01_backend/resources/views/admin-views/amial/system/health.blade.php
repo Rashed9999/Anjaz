@@ -39,6 +39,18 @@
             {{ $lbl }}
         </span>
         <span class="text-muted small">قِيست الآن — {{ now()->format('H:i:s') }}</span>
+        @if(auth('user')->user()?->hasPlatformPermission('platform.ops.retry'))
+            <div class="ms-auto d-flex gap-2 flex-wrap">
+                <form method="POST" action="{{ route('admin.amial.system.health.run-check') }}" class="d-inline">
+                    @csrf
+                    <button type="submit" class="btn btn-outline-primary btn-sm">🩺 تسجيل نبضة وفحص الآن</button>
+                </form>
+                <form method="POST" action="{{ route('admin.amial.system.muwathaq.dispatch') }}" class="d-inline">
+                    @csrf
+                    <button type="submit" class="btn btn-outline-secondary btn-sm">🪪 دفع طلبات موثّق المعلّقة</button>
+                </form>
+            </div>
+        @endif
     </div>
 
     {{-- **هل الراصدُ نفسُه يعمل؟** صفحةٌ خضراءُ فوق راصدٍ ميّتٍ أسوأ من
@@ -65,14 +77,14 @@
          خارجيّةٍ يكون المشرفُ هو جهازَ الرصد — وهو ما بُنيت هذه الصفحةُ
          لإنهائه. فتُقال الفجوةُ حيث تُقرأ. --}}
     @unless ($hasAlertChannel)
-        <div class="alert alert-warning py-2 small">
-            ⚠ <strong>لا قناةَ إنذارٍ خارجيّةٌ مضبوطة.</strong>
-            الأعطالُ وسقوطُ القطع وفروقُ المصالحة الليليّة تُسجَّل أدناه
-            <em>ولا يصل بها إشعارٌ إلى أحد</em> — فلا تُعرَف إلّا بفتح هذه
-            الصفحة. اضبط إحدى القناتين ثمّ أثبِت وصولَها بـ
-            <code>php artisan amial:alert-test</code>:
-            <br>• <code>AMIAL_ALERT_EMAIL</code> — بريدٌ إلكترونيّ (يحتاج SMTP فقط)
-            <br>• <code>AMIAL_RECON_ALERT_TO</code> — واتساب (يحتاج مزوّداً مُفعَّلاً في اللوحة)
+        <div class="alert alert-warning py-2 small d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <div>
+                ⚠ <strong>لا قناةَ إنذارٍ خارجيّةٌ مضبوطة.</strong>
+                الأعطالُ وسقوطُ القطع وفروقُ المصالحة الليليّة تُسجَّل أدناه ولا يصل بها إشعار خارجي حتى تضبط البريد أو واتساب من لوحة الإعدادات التشغيلية.
+            </div>
+            @if(Route::has('admin.amial.runtime-settings.index'))
+                <a href="{{ route('admin.amial.runtime-settings.index', ['tab' => 'alerts']) }}" class="btn btn-warning btn-sm fw-bold">🔔 ضبط قناة الإنذار وفحصها الآن</a>
+            @endif
         </div>
     @endunless
 

@@ -188,22 +188,29 @@ class PaymentRequestService
             ? PaymentRequest::SHARE_DIRECT
             : $shareMethod;
 
-        $request = PaymentRequest::create([
-            'request_ulid' => (string) Str::ulid(),
-            'short_code' => $this->generateShortCode(),
-            'requester_user_id' => $requester->id,
-            'recipient_user_id' => $recipientId,
-            'recipient_phone' => $recipientPhone,
-            'recipient_name' => $recipientName,
-            'amount' => $amount,
-            'note' => $note,
-            'share_method' => $shareMethod,
-            'status' => 'pending',
-            'expires_at' => now()->addDays(self::DEFAULT_EXPIRY_DAYS),
-            'is_recurring' => $isRecurring,
-            'recurring_period' => $isRecurring ? $recurringPeriod : null,
-            'zone_code' => $requester->zone_code ?? 'SOUTH',
-        ]);
+        $request = DB::transaction(function () use ($requester, $recipientId, $recipientPhone, $recipientName, $amount, $note, $shareMethod, $isRecurring, $recurringPeriod) {
+            app(ServiceControlRegistry::class)->assertAdmissionOpen(
+                ServiceControlRegistry::PAYMENT_REQUESTS,
+                ServiceControlRegistry::SHARED,
+            );
+
+            return PaymentRequest::create([
+                'request_ulid' => (string) Str::ulid(),
+                'short_code' => $this->generateShortCode(),
+                'requester_user_id' => $requester->id,
+                'recipient_user_id' => $recipientId,
+                'recipient_phone' => $recipientPhone,
+                'recipient_name' => $recipientName,
+                'amount' => $amount,
+                'note' => $note,
+                'share_method' => $shareMethod,
+                'status' => 'pending',
+                'expires_at' => now()->addDays(self::DEFAULT_EXPIRY_DAYS),
+                'is_recurring' => $isRecurring,
+                'recurring_period' => $isRecurring ? $recurringPeriod : null,
+                'zone_code' => $requester->zone_code ?? 'SOUTH',
+            ]);
+        });
 
         // AMIAL-REQUEST-DIRECT-001: يُخطَر المستلم فور الإنشاء.
         //

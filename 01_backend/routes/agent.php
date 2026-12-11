@@ -41,8 +41,8 @@ Route::middleware('agent.portal')->group(function () use ($c, $counter, $staff, 
         Route::post('/shift/close', [$counter, 'closeShift'])->name('shift.close');
         Route::post('/shift/refill', [$counter, 'refill'])->name('shift.refill');
         Route::get('/customer', [$c, 'findCustomer'])->name('customer');
-        Route::post('/deposit', [$counter, 'deposit'])->name('deposit');
-        Route::post('/withdraw', [$counter, 'withdraw'])->name('withdraw');
+        Route::post('/deposit', [$counter, 'deposit'])->middleware('feature:cash_in')->name('deposit');
+        Route::post('/withdraw', [$counter, 'withdraw'])->middleware('feature:cash_out')->name('withdraw');
 
         // السحب برمز العملية الذي يُصدره العميل من تطبيقه — لا برقم هاتفه.
         // AGT-GAP-007: POST للاستعلام حتى لا يظهر الرمز في URL، مع الإبقاء على GET مؤقتاً للتوافق.

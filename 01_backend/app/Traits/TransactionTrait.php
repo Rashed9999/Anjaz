@@ -379,6 +379,10 @@ trait TransactionTrait
         $this->screenAml($from_user_id, $to_user_id, SEND_MONEY, $amount);
 
         $txId = DB::transaction(function () use ($from_user_id, $to_user_id, $amount, $charge, $total, $note, $idempotencyKey, $feeMeta) {
+            app(\App\Services\ServiceControlRegistry::class)->assertAdmissionOpen(
+                \App\Services\ServiceControlRegistry::SEND_MONEY,
+                \App\Services\ServiceControlRegistry::SHARED,
+            );
             // AMIAL-SCALE-DEADLOCK-001 — قفل بترتيب ثابت قبل أي خصم/إضافة
             if ($idempotencyKey !== null) {
                 User::whereKey($from_user_id)->lockForUpdate()->firstOrFail();
@@ -746,6 +750,10 @@ trait TransactionTrait
         $this->screenAml($from_user_id, $to_user_id, CASH_OUT, $amount);
 
         $cashOutTxId = DB::transaction(function () use ($from_user_id, $to_user_id, $amount, $charge, $total, $note, $idempotencyKey, $agentCommission, $adminPortion, $feeMeta) {
+            app(\App\Services\ServiceControlRegistry::class)->assertAdmissionOpen(
+                \App\Services\ServiceControlRegistry::CASH_OUT,
+                \App\Services\ServiceControlRegistry::SHARED,
+            );
             // 1) خصم العميل
             $customerWallet = $this->guard()->debit(
                 userId: $from_user_id,
@@ -1252,6 +1260,10 @@ trait TransactionTrait
         app(\App\Services\AgentNetworkService::class)->assertCashInAllowed($from_user_id, $amount);
 
         $txId = DB::transaction(function () use ($from_user_id, $to_user_id, $amount, $idempotencyKey) {
+            app(\App\Services\ServiceControlRegistry::class)->assertAdmissionOpen(
+                \App\Services\ServiceControlRegistry::CASH_IN,
+                \App\Services\ServiceControlRegistry::SHARED,
+            );
             $agentWallet = $this->guard()->debit($from_user_id, $amount, 'agent_cash_in_debit');
             $primaryId = $this->newTransactionId();
 

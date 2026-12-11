@@ -41,6 +41,7 @@ class CustomerActionService
         'update_limits' => ['تعديل حدود التحويل', 'platform.customers.limits.update'],
         'add_note' => ['إضافة ملاحظة', 'platform.customers.notes.create'],
         'escalate_risk' => ['تحويل إلى فريق المخاطر', 'platform.risk.investigations.create'],
+        'reissue_activation' => ['تمديد نافذة التفعيل وإعادة إرسال الدعوة', 'platform.customers.lifecycle.manage'],
     ];
 
     public function __construct(
@@ -88,6 +89,7 @@ class CustomerActionService
                 'update_limits' => $this->updateLimits($locked, $actor, $payload),
                 'add_note' => $this->addNote($locked, $actor, $payload['body'] ?? $reason, (bool) ($payload['pin'] ?? false)),
                 'escalate_risk' => $this->escalateToRisk($locked, $actor, $reason),
+                'reissue_activation' => $this->reissueActivationInvitation($locked),
             };
 
             $auditId = $this->audit->record([
@@ -402,6 +404,57 @@ class CustomerActionService
         return [
             'message' => 'فُتحت قضية تحقيق ' . $inv->case_number,
             'context' => ['case_number' => $inv->case_number],
+        ];
+    }
+
+    private function reissueActivationInvitation(User $c): array
+    {
+        if (! Schema::hasColumn('users', 'activation_invitation_expires_at')) {
+            throw new DomainException('عمود نافذة دعوة التفعيل غير متوفر في هذه البيئة');
+        }
+
+        $hours = max(1, (int) config('amial_otp.activation_invitation_hours', 72));
+        $previousExpiry = $c->activation_invitation_expires_at
+            ? (string) $c->activation_invitation_expires_at
+            : null;
+        $nextExpiry = now()->addHours($hours);
+
+        $c->forceFill([
+            'activation_invitation_expires_at' => $nextExpiry,
+        ])->save();
+
+        $appUlid = Schema::hasTable('muwathaq_account_opening_applications')
+            ? DB::table('muwathaq_account_opening_applications')
+                ->where('user_id', $c->id)
+                ->orderByDesc('id')
+                ->value('application_ulid')
+            : null;
+
+        $dispatchedMail = false;
+        if (! empty($c->email) && ! empty($appUlid)) {
+            $userId = (int) $c->id;
+            DB::afterCommit(static function () use ($userId, $appUlid) {
+                try {
+                    \App\Jobs\SendMuwathaqWelcomeEmailJob::dispatch($userId, 'customer', (string) $appUlid);
+                } catch (\Throwable $e) {
+                    \Illuminate\Support\Facades\Log::warning('reissue activation welcome email failed', [
+                        'user_id' => $userId,
+                        'error' => $e->getMessage(),
+                    ]);
+                }
+            });
+            $dispatchedMail = true;
+        }
+
+        return [
+            'message' => "مُدِّدت نافذة تفعيل الحساب {$hours} ساعة جديدة"
+                . ($dispatchedMail ? ' وجُدول إرسال بريد التفعيل.' : '.'),
+            'context' => [
+                'previous_expires_at' => $previousExpiry,
+                'new_expires_at' => $nextExpiry->toIso8601String(),
+                'hours' => $hours,
+                'welcome_mail_dispatched' => $dispatchedMail,
+            ],
         ];
     }
 }

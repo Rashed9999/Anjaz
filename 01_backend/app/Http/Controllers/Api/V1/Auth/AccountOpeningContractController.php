@@ -31,6 +31,14 @@ class AccountOpeningContractController extends Controller
         $gender = $request->query('gender');
         $businessType = $request->query('business_type');
 
+        if ($type === 'customer' && ! (bool) app(\App\Services\RuntimeConfigService::class)->get('app.customer_registration_open', true)) {
+            return response()->json([
+                'success' => false,
+                'code' => 'CUSTOMER_REGISTRATION_PAUSED',
+                'message' => 'التسجيل الذاتي للعملاء الجدد متوقف مؤقتاً بقرار تشغيلي — يرجى المحاولة لاحقاً.',
+            ], 503);
+        }
+
         if ($type === 'customer' && !in_array($gender, ['male', 'female'], true)) {
             return response()->json([
                 'success' => false,

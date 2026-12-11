@@ -47,6 +47,35 @@ abstract class AbstractProvider implements MessageProvider
         return 100;
     }
 
+    /**
+     * AMIAL-OPERATIONAL-CONFIG-001 — الحقول التي تُضبط من لوحة الإدارة.
+     * المطلوبة أوّلاً ثمّ قالب الرسالة الاختياري.
+     *
+     * @return list<string>
+     */
+    public function adminConfigKeys(): array
+    {
+        return array_values(array_unique(array_merge($this->requiredKeys(), ['otp_template'])));
+    }
+
+    /** @return list<string> */
+    public function adminRequiredKeys(): array
+    {
+        return array_values($this->requiredKeys());
+    }
+
+    /** نوعُ الإعدادات المخزّن — للوحة الإدارة. */
+    public function adminSettingsType(): string
+    {
+        return $this->settingsType();
+    }
+
+    /** الإعدادات المخزنة للوحة الإدارة (لا تُعاد للمتصفح إلا مقنّعة). */
+    public function adminStoredConfig(): array
+    {
+        return (array) ($this->config() ?? []);
+    }
+
     /** نوعُ الإعدادات في `addon_settings.settings_type`. */
     protected function settingsType(): string
     {

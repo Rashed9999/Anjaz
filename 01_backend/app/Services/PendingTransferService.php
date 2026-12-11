@@ -103,6 +103,10 @@ class PendingTransferService
 
         // 4) حجز المبلغ (خصم فعلي من المرسل) + إنشاء pending
         return DB::transaction(function () use ($sender, $recipient, $amount, $fee, $total, $note, $cooldown) {
+            app(ServiceControlRegistry::class)->assertAdmissionOpen(
+                ServiceControlRegistry::SEND_MONEY,
+                ServiceControlRegistry::SHARED,
+            );
             $transferUlid = (string) Str::ulid();
 
             // خصم المرسل (المال محجوز الآن، لا يملكه أحد)

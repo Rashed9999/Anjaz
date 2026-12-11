@@ -25,6 +25,67 @@
         <div class="alert alert-success">{{ session('success') }}</div>
     @endif
 
+    {{-- لوحة التحكم الحية بسياسة الحارس الأمني والقائمة البيضاء --}}
+    @php $sp = $sentinel_policy ?? []; @endphp
+    <div class="card mb-4 border-primary" data-testid="sentinel-policy-card">
+        <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <div>
+                <h5 class="card-header-title mb-0">⚙️ التحكم الحيّ بسياسة الحارس الأمني والقائمة البيضاء</h5>
+                <small class="text-muted">تعديل وضع المراقبة/الحظر واستثناء الخوادم الداخلية (مثل الوكيل العكسي وجسر موثّق) فوراً دون إعادة نشر.</small>
+            </div>
+            <span class="badge {{ ($sp['mode'] ?? 'monitor') === 'block' ? 'bg-danger' : 'bg-info text-dark' }}">
+                الوضع الحالي: {{ ($sp['mode'] ?? 'monitor') === 'block' ? 'حظر فعلي (block)' : 'رصد وتسجيل فقط (monitor)' }}
+            </span>
+        </div>
+        <div class="card-body">
+            <form method="POST" action="{{ route('admin.amial.sentinel.policy.update') }}">
+                @csrf
+                <div class="row g-3">
+                    <div class="col-md-3">
+                        <label class="form-label small fw-bold">وضع الحارس</label>
+                        <select name="mode" class="form-select form-select-sm">
+                            <option value="monitor" {{ ($sp['mode'] ?? 'monitor') === 'monitor' ? 'selected' : '' }}>رصد وتسجيل فقط (monitor)</option>
+                            <option value="block" {{ ($sp['mode'] ?? 'monitor') === 'block' ? 'selected' : '' }}>حظر فعلي للتهديدات (block)</option>
+                        </select>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label small fw-bold">عتبة التحذير</label>
+                        <input type="number" name="warning_threshold" class="form-control form-control-sm" min="1" max="100" value="{{ $sp['warning_threshold'] ?? 40 }}">
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label small fw-bold">عتبة الحظر</label>
+                        <input type="number" name="block_threshold" class="form-control form-control-sm" min="1" max="100" value="{{ $sp['block_threshold'] ?? 80 }}">
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label small fw-bold">تكرار الحظر التلقائي</label>
+                        <input type="number" name="auto_block_threshold" class="form-control form-control-sm" min="1" max="1000" value="{{ $sp['auto_block_threshold'] ?? 5 }}">
+                    </div>
+                    <div class="col-md-3 d-flex flex-column justify-content-end gap-1">
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" name="enabled" value="1" id="sp-enabled" {{ ($sp['enabled'] ?? true) ? 'checked' : '' }}>
+                            <label class="form-check-label small fw-bold" for="sp-enabled">تفعيل الحارس</label>
+                        </div>
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" name="auto_block_enabled" value="1" id="sp-autoblock" {{ ($sp['auto_block_enabled'] ?? true) ? 'checked' : '' }}>
+                            <label class="form-check-label small fw-bold" for="sp-autoblock">حظر تلقائي للمتكرر</label>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-bold">عناوين IP الموثوقة المستثناة (Whitelist — مفصولة بفاصلة)</label>
+                        <input type="text" name="whitelist_ips" class="form-control form-control-sm" dir="ltr" value="{{ $sp['whitelist_csv'] ?? '' }}" placeholder="10.0.1.1, 127.0.0.1">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-bold">سبب التعديل التشغيلي</label>
+                        <input type="text" name="reason" class="form-control form-control-sm" required minlength="5" placeholder="مثال: استثناء خادم الوكيل الداخلي وتفعيل الحظر">
+                    </div>
+                    <div class="col-md-2 d-flex align-items-end">
+                        <button type="submit" class="btn btn-primary btn-sm w-100">حفظ السياسة</button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+
     {{-- بطاقات الإحصاء --}}
     <div class="row mb-4">
         <div class="col-sm-6 col-lg-3 mb-3">
@@ -77,7 +138,18 @@
                                 <td><code>{{ $row->ip_address }}</code></td>
                                 <td><span class="badge badge-soft-secondary text-dark">{{ $row->hits }}</span></td>
                                 <td>{{ $row->max_score }}</td>
-                                <td class="text-end">
+                                <td class="text-end text-nowrap">
+                                    @if(!in_array($row->ip_address, $sp['whitelist_ips'] ?? [], true))
+                                        <form method="POST" action="{{ route('admin.amial.sentinel.whitelist') }}" class="d-inline">
+                                            @csrf
+                                            <input type="hidden" name="ip_address" value="{{ $row->ip_address }}">
+                                            <input type="hidden" name="clear_events" value="1">
+                                            <input type="hidden" name="reason" value="استثناء عنوان موثوق ومسح الضوضاء السابقة من لوحة الحارس">
+                                            <button class="btn btn-xs btn-outline-success" title="إضافة للقائمة البيضاء ومسح أحداث الضوضاء">+ استثناء وتنظيف</button>
+                                        </form>
+                                    @else
+                                        <span class="badge bg-success">مستثنى (Whitelist)</span>
+                                    @endif
                                     <form method="POST" action="{{ route('admin.amial.sentinel.block') }}" class="d-inline">
                                         @csrf
                                         <input type="hidden" name="ip_address" value="{{ $row->ip_address }}">

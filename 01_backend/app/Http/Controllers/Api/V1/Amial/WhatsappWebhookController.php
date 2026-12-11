@@ -76,6 +76,19 @@ class WhatsappWebhookController extends Controller
             return new JsonResponse(['status' => 'ok']); // لا نكشف السبب
         }
 
+        // AMIAL-CONTROL-CENTER-V2: عند إيقاف بوت واتساب تشغيلياً نردّ 200 لـ Meta
+        // لمنع عاصفة إعادة المحاولات دون تنفيذ أوامر البوت.
+        try {
+            if (app(\App\Services\ServiceControlRegistry::class)->admissionDenial(
+                \App\Services\ServiceControlRegistry::WHATSAPP_BOT
+            ) !== null) {
+                return new JsonResponse(['status' => 'paused']);
+            }
+        } catch (\Throwable $e) {
+            Log::error('[WA Webhook] ServiceControlRegistry check failed', ['exception' => get_class($e)]);
+            return new JsonResponse(['status' => 'paused']);
+        }
+
         // AMIAL-FIX: نُعالِج بعد إرسال الردّ عبر terminating callback (داخل نفس
         // العملية، بلا تسلسل closure — كان dispatch()->afterResponse يفشل بتسلسل
         // ReflectionMethod). الردّ 200 يصل فوراً لـ Meta ثم تُعالَج الرسائل.
