@@ -38,7 +38,7 @@ class FinancialGuardService
         $userId = $userOrId instanceof \App\Models\User ? (int) $userOrId->id : (int) $userOrId;
         $query = \App\Models\User::whereKey($userId)->useWritePdo();
         if (DB::transactionLevel() > 0) {
-            $query->sharedLock();
+            $query->lockForUpdate();
         }
         $user = $query->first();
         if (! $user) {

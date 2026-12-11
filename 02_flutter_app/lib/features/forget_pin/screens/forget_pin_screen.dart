@@ -239,6 +239,11 @@ class _ForgetPinScreenState extends State<ForgetPinScreen> {
       return;
     }
 
+    if (_pinMode && _identity.text.trim().isEmpty) {
+      _message('pin_recovery_registered_id'.tr, error: true);
+      return;
+    }
+
     setState(() => _busy = true);
     try {
       final r = await Get.find<ApiClient>().postData(

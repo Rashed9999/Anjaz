@@ -212,9 +212,6 @@ class ApprovalService
                     || $u->security_hold_until->toIso8601String() !== ($req->payload['hold_until'] ?? null)) {
                     throw new \DomainException('SECURITY_HOLD_CHANGED');
                 }
-                if (in_array((string) ($u->security_hold_reason ?? ''), ['phone_change_self', 'phone_change_admin_approved'], true)) {
-                    throw new \DomainException('PHONE_CHANGE_HOLD_PROTECTED');
-                }
                 $u->forceFill([
                     'security_hold_until' => null,
                     'security_hold_reason' => null,

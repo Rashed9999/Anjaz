@@ -381,7 +381,7 @@ class EmailOtpController extends Controller
 
             $user = User::whereKey($row->user_id)->first();
             if (! $user) {
-                throw new \RuntimeException('EMAIL_IDENTITY_CHANGED');
+                return ['bypass' => true]; // consumeVerification will reject the absent owner.
             }
 
             if ($providedPassword !== '' && Hash::check($providedPassword, (string) $user->password)) {
