@@ -21,6 +21,7 @@ class RequireFeatureEnabled
 {
     public function __construct(
         private readonly FeatureFlagService $features,
+        private readonly ServiceControlRegistry $registry,
     ) {}
 
     public function handle(Request $request, Closure $next, string $featureKey): Response
@@ -45,12 +46,13 @@ class RequireFeatureEnabled
             }
 
             try {
-                if (! $this->features->isEnabledFreshStrict($featureKey)) {
+                if ($featureKey === ServiceControlRegistry::SAFE_PAYMENT) {
+                    $denial = $this->registry->safePaymentAdmissionDenial();
+                    if ($denial !== null) {
+                        return $this->unavailable($featureKey, $denial);
+                    }
+                } elseif (! $this->features->isEnabledFreshStrict($featureKey)) {
                     return $this->unavailable($featureKey);
-                }
-                if ($featureKey === ServiceControlRegistry::SAFE_PAYMENT
-                    && ! app(ServiceControlRegistry::class)->safePaymentIntakeOpen()) {
-                    return $this->unavailable($featureKey, 'FEATURE_INTAKE_PAUSED');
                 }
             } catch (\Throwable $e) {
                 Log::error('Feature guard DB check failed for write route', [
