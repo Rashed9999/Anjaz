@@ -8,6 +8,7 @@ use App\Models\FeatureFlag;
 use App\Models\User;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 /**
  * AMIAL-MAINT-001 — خدمة «الصيانة الأولية» (Feature Flags + حارس مالي).
@@ -30,10 +31,16 @@ class FeatureFlagService
     /** هل الميزة مفعّلة؟ (مُخزّن مؤقتاً). ميزة غير معرّفة = مفعّلة افتراضياً (fail-open). */
     public function isEnabled(string $key): bool
     {
-        return Cache::remember(self::CACHE_PREFIX . $key, self::CACHE_TTL, function () use ($key) {
-            $flag = FeatureFlag::where('key', $key)->first();
+        // A transaction may see an uncommitted value. Do not read or
+        // populate shared cache from that transaction.
+        $read = static function () use ($key): bool {
+            $flag = FeatureFlag::query()->useWritePdo()->where('key', $key)->first();
             return $flag ? (bool) $flag->enabled : true;
-        });
+        };
+        if (DB::transactionLevel() > 0) {
+            return $read();
+        }
+        return Cache::remember(self::CACHE_PREFIX . $key, self::CACHE_TTL, $read);
     }
 
     /**
@@ -43,7 +50,7 @@ class FeatureFlagService
      */
     public function isEnabledFreshStrict(string $key): bool
     {
-        $value = FeatureFlag::where('key', $key)->value('enabled');
+        $value = FeatureFlag::query()->useWritePdo()->where('key', $key)->value('enabled');
         return $value !== null && (bool) $value;
     }
 
@@ -143,7 +150,7 @@ class FeatureFlagService
                 'safe_payment' => $this->sumWhere(
                     'safe_payments', 'held_amount',
                     fn($q) => $q->whereIn('status', [
-                        'funded', 'in_delivery', 'delivered', 'disputed', 'partially_refunded',
+                        'pending_seller_acceptance', 'funded', 'in_delivery', 'delivered', 'disputed', 'partially_refunded',
                     ])
                 ),
                 'family_fund' => $this->sumWhere(
@@ -186,6 +193,22 @@ class FeatureFlagService
 
     private function forget(string $key): void
     {
-        Cache::forget(self::CACHE_PREFIX . $key);
+        $invalidate = static function () use ($key): void {
+            try {
+                Cache::forget(self::CACHE_PREFIX . $key);
+            } catch (\Throwable $e) {
+                // The DB may already be committed. A transient cache failure
+                // must not turn a committed decision into a reported rollback.
+                // Cache is presentation-only; its normal TTL is five seconds.
+                Log::warning('Feature flag cache invalidation failed', [
+                    'feature' => $key, 'exception' => get_class($e),
+                ]);
+            }
+        };
+        if (DB::transactionLevel() > 0) {
+            DB::afterCommit($invalidate);
+            return;
+        }
+        $invalidate();
     }
 }

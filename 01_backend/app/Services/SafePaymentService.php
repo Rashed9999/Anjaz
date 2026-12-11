@@ -9,7 +9,6 @@ use App\Models\SafePaymentEvidence;
 use App\Models\User;
 use App\Services\FeeService;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -42,6 +41,7 @@ class SafePaymentService
         private readonly AuditService $audit,
         private readonly ReceiptService $receipts,
         private readonly FeeService $fees,
+        private readonly ServiceControlRegistry $registry,
     ) {}
 
     /**
@@ -113,14 +113,14 @@ class SafePaymentService
             // A concurrent PAUSE_NEW approval must serialize with this
             // transaction; there can be no newly funded payment admitted
             // after the pause is committed through a different PHP caller.
-            if (Schema::hasTable('control_center_policies')) {
-                $mode = DB::table('control_center_policies')
-                    ->where('feature_key', 'safe_payment')
-                    ->lockForUpdate()
-                    ->value('mode');
-                if ($mode !== 'RUNNING') {
-                    throw new \DomainException('FEATURE_INTAKE_PAUSED');
-                }
+            try {
+                $denial = $this->registry->safePaymentAdmissionDenial(ServiceControlRegistry::SHARED);
+            } catch (\Throwable $e) {
+                Log::error('Safe Payment admission guard unavailable', ['exception' => get_class($e)]);
+                throw new \DomainException('FEATURE_GUARD_UNAVAILABLE', 0, $e);
+            }
+            if ($denial !== null) {
+                throw new \DomainException($denial);
             }
 
             // 1) خصم من محفظة المشتري (مع lock + balance check)

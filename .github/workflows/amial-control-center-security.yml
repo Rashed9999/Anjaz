@@ -4,6 +4,10 @@ on:
   pull_request:
     paths:
       - '01_backend/app/Services/ControlCenterService.php'
+      - '01_backend/app/Services/ServiceControlRegistry.php'
+      - '01_backend/app/Http/Middleware/RequireFeatureEnabled.php'
+      - '01_backend/app/Http/Controllers/Api/V1/Amial/SafePaymentController.php'
+      - '01_backend/tests/Feature/FourFeaturesConcurrencyTest.php'
       - '01_backend/app/Services/FeatureFlagService.php'
       - '01_backend/app/Services/SafePaymentService.php'
       - '01_backend/app/Exceptions/FeatureBalanceUnknownException.php'
@@ -92,3 +96,9 @@ jobs:
             tests/Feature/SafePaymentEvidenceTest.php \
             tests/Feature/SafePaymentAdminAuditTest.php \
             tests/Feature/AppMoneyIdempotencyTest.php
+
+      - name: Verify live admission concurrency on disposable MySQL
+        working-directory: 01_backend
+        env:
+          AMIAL_TEST_DISPOSABLE_DB: 'YES'
+        run: php artisan test --compact tests/Feature/FourFeaturesConcurrencyTest.php --filter='test_(approved_intake_pause_races_with_funding_without_lost_money|shared_admission_locks_coexist_and_exclude_policy_writer)'

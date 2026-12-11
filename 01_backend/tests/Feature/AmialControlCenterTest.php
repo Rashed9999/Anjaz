@@ -36,6 +36,160 @@ class AmialControlCenterTest extends TestCase
         return 'قرار تشغيلي يستلزم تحققًا من أثر الخدمة وموافقة ثانية';
     }
 
+    public function test_registry_reads_live_policy_and_rejects_missing_or_invalid_mode(): void
+    {
+        $registry = app(\App\Services\ServiceControlRegistry::class);
+        $this->assertTrue($registry->safePaymentIntakeOpen());
+
+        DB::table('control_center_policies')->where('feature_key', 'safe_payment')
+            ->update(['mode' => 'PAUSE_NEW', 'revision' => 2]);
+        $this->assertFalse($registry->safePaymentIntakeOpen());
+
+        DB::table('control_center_policies')->where('feature_key', 'safe_payment')
+            ->update(['mode' => 'INVALID']);
+        $this->assertFalse($registry->safePaymentIntakeOpen());
+
+        DB::table('control_center_policies')->where('feature_key', 'safe_payment')->delete();
+        $this->assertFalse($registry->safePaymentIntakeOpen());
+    }
+
+    public function test_approval_records_effective_before_and_after_in_audit_chain(): void
+    {
+        $maker = $this->operator();
+        $checker = $this->operator();
+        $controls = app(ControlCenterService::class);
+        $request = $controls->request($maker, 'safe_payment', false, $this->reason());
+
+        $controls->decide($checker, $request['request_id'], true, $this->reason());
+
+        $row = DB::table('audit_decisions')->where('subject_type', 'feature')
+            ->where('subject_id', 'safe_payment')->where('action', 'CONTROL_CENTER_APPROVED')
+            ->where('actor_user_id', $checker->id)->latest('id')->first();
+        $this->assertNotNull($row);
+        $context = json_decode($row->context, true, 512, JSON_THROW_ON_ERROR);
+        $this->assertSame('RUNNING', $context['before']['mode']);
+        $this->assertSame('PAUSE_NEW', $context['after']['mode']);
+        $this->assertSame(1, (int) $context['before']['revision']);
+        $this->assertSame(2, (int) $context['after']['revision']);
+        $this->assertTrue($context['before']['enabled']);
+        $this->assertTrue($context['after']['enabled']); // legacy engine remains enabled
+        $this->assertTrue($context['before']['intake_enabled']);
+        $this->assertFalse($context['after']['intake_enabled']);
+        $this->assertDatabaseHas('feature_flags', ['key' => 'safe_payment', 'enabled' => true]);
+    }
+
+    public function test_failed_critical_audit_rolls_back_control_approval(): void
+    {
+        $maker = $this->operator();
+        $checker = $this->operator();
+        $request = app(ControlCenterService::class)->request($maker, 'safe_payment', false, $this->reason());
+
+        $this->mock(\App\Services\AuditService::class, function ($mock): void {
+            $mock->shouldReceive('recordCritical')->once()
+                ->andThrow(new \RuntimeException('AUDIT_PERSISTENCE_FAILED'));
+        });
+
+        try {
+            app(ControlCenterService::class)->decide($checker, $request['request_id'], true, $this->reason());
+            $this->fail('Approval must not succeed without a durable audit record.');
+        } catch (\RuntimeException $e) {
+            $this->assertSame('AUDIT_PERSISTENCE_FAILED', $e->getMessage());
+        }
+
+        $this->assertDatabaseHas('control_center_policies', [
+            'feature_key' => 'safe_payment', 'mode' => 'RUNNING', 'revision' => 1,
+        ]);
+        $this->assertDatabaseHas('control_center_requests', [
+            'id' => $request['request_id'], 'status' => 'pending',
+        ]);
+        $this->assertDatabaseMissing('control_center_events', [
+            'request_id' => $request['request_id'], 'action' => 'APPROVED',
+        ]);
+    }
+
+    public function test_resume_audit_failure_does_not_publish_uncommitted_flag_to_cache(): void
+    {
+        $maker = $this->operator();
+        $checker = $this->operator();
+        FeatureFlag::where('key', 'safe_payment')->update(['enabled' => false]);
+        DB::table('control_center_policies')->where('feature_key', 'safe_payment')
+            ->update(['mode' => 'PAUSE_NEW', 'revision' => 2]);
+
+        $cache = \Illuminate\Support\Facades\Cache::class;
+        $cache::put('feature_flag:safe_payment', false, 60);
+        $request = app(ControlCenterService::class)->request($maker, 'safe_payment', true, $this->reason());
+
+        $this->mock(\App\Services\AuditService::class, function ($mock) use ($cache): void {
+            $mock->shouldReceive('record')->once()->andReturnUsing(function () use ($cache) {
+                // The connection sees its uncommitted update, but shared cache
+                // must continue to represent only the committed disabled flag.
+                $this->assertTrue(app(FeatureFlagService::class)->isEnabled('safe_payment'));
+                $this->assertSame(false, $cache::get('feature_flag:safe_payment'));
+                return 'test-audit';
+            });
+            $mock->shouldReceive('recordCritical')->once()
+                ->andThrow(new \RuntimeException('AUDIT_PERSISTENCE_FAILED'));
+        });
+
+        try {
+            app(ControlCenterService::class)->decide($checker, $request['request_id'], true, $this->reason());
+            $this->fail('Resume must roll back when critical audit fails.');
+        } catch (\RuntimeException $e) {
+            $this->assertSame('AUDIT_PERSISTENCE_FAILED', $e->getMessage());
+        }
+
+        $this->assertSame(false, $cache::get('feature_flag:safe_payment'));
+        $this->assertFalse(app(FeatureFlagService::class)->isEnabledFreshStrict('safe_payment'));
+        $this->assertDatabaseHas('feature_flags', ['key' => 'safe_payment', 'enabled' => false]);
+        $this->assertDatabaseHas('control_center_policies', [
+            'feature_key' => 'safe_payment', 'mode' => 'PAUSE_NEW', 'revision' => 2,
+        ]);
+        $this->assertDatabaseHas('control_center_requests', [
+            'id' => $request['request_id'], 'status' => 'pending',
+        ]);
+    }
+
+    public function test_registry_checks_both_sources_under_shared_transaction_locks(): void
+    {
+        $registry = app(\App\Services\ServiceControlRegistry::class);
+        DB::transaction(function () use ($registry): void {
+            $this->assertTrue($registry->safePaymentIntakeOpen($registry::SHARED));
+            FeatureFlag::where('key', 'safe_payment')->update(['enabled' => false]);
+            $this->assertSame('FEATURE_UNDER_MAINTENANCE', $registry->safePaymentAdmissionDenial($registry::SHARED));
+        });
+    }
+
+    public function test_revoked_checker_is_revalidated_even_when_original_user_was_authorized(): void
+    {
+        $maker = $this->operator();
+        $checker = $this->operator();
+        $this->assertTrue($checker->hasPlatformPermission('platform.control.approve'));
+        $request = app(ControlCenterService::class)->request($maker, 'safe_payment', false, $this->reason());
+        User::whereKey($checker->id)->update(['is_active' => false]);
+
+        try {
+            app(ControlCenterService::class)->decide($checker, $request['request_id'], true, $this->reason());
+            $this->fail('Inactive reviewer must not be able to approve.');
+        } catch (\Illuminate\Auth\Access\AuthorizationException $e) {
+            $this->assertSame('FORBIDDEN', $e->getMessage());
+        }
+        $this->assertDatabaseHas('control_center_requests', ['id' => $request['request_id'], 'status' => 'pending']);
+        $this->assertDatabaseHas('control_center_policies', ['feature_key' => 'safe_payment', 'mode' => 'RUNNING']);
+    }
+
+    public function test_expired_request_is_not_approved(): void
+    {
+        $maker = $this->operator();
+        $checker = $this->operator();
+        $request = app(ControlCenterService::class)->request($maker, 'safe_payment', false, $this->reason());
+        DB::table('control_center_requests')->where('id', $request['request_id'])
+            ->update(['expires_at' => now()->subSecond()]);
+        $this->actingAs($checker, 'user')->postJson('/admin/amial/control-center/approvals/'.$request['request_id'], [
+            'decision' => 'approve', 'reason' => $this->reason(),
+        ])->assertStatus(409)->assertJsonPath('code', 'EXPIRED');
+        $this->assertDatabaseHas('control_center_policies', ['feature_key' => 'safe_payment', 'mode' => 'RUNNING']);
+    }
+
     public function test_three_control_center_pages_render_real_data(): void
     {
         $admin = $this->operator();

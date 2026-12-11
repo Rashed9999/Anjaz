@@ -234,6 +234,111 @@ class FourFeaturesConcurrencyTest extends TestCase
         $this->assertLessThanOrEqual(5000.0, $sellerBal);
     }
 
+    public function test_shared_admission_locks_coexist_and_exclude_policy_writer(): void
+    {
+        $registry = app(\App\Services\ServiceControlRegistry::class);
+        $this->assertSame(0, DB::transactionLevel());
+        try {
+            $registry->safePaymentAdmissionDenial($registry::SHARED);
+            $this->fail('A locking read outside a transaction must be rejected.');
+        } catch (\LogicException $e) {
+            $this->assertSame('SERVICE_CONTROL_LOCK_REQUIRES_TRANSACTION', $e->getMessage());
+        }
+
+        // A second PDO connection to the same disposable MySQL DB is mandatory.
+        $name = DB::getDefaultConnection();
+        config(['database.connections.control_lock_probe' => config('database.connections.'.$name)]);
+        $other = DB::connection('control_lock_probe');
+        $other->statement('SET SESSION innodb_lock_wait_timeout = 1');
+        DB::beginTransaction();
+        try {
+            $this->assertTrue($registry->safePaymentIntakeOpen($registry::SHARED));
+            $other->beginTransaction();
+            $this->assertNotNull($other->table('feature_flags')->where('key', 'safe_payment')->sharedLock()->first());
+            $this->assertNotNull($other->table('control_center_policies')->where('feature_key', 'safe_payment')->sharedLock()->first());
+            $other->rollBack();
+
+            $other->beginTransaction();
+            try {
+                $other->table('control_center_policies')->where('feature_key', 'safe_payment')->lockForUpdate()->first();
+                $this->fail('Exclusive policy writer must wait for an active admission reader.');
+            } catch (\Illuminate\Database\QueryException $e) {
+                $this->assertSame(1205, (int) ($e->errorInfo[1] ?? 0));
+            }
+        } finally {
+            if ($other->transactionLevel() > 0) {
+                $other->rollBack();
+            }
+            DB::rollBack();
+            DB::purge('control_lock_probe');
+        }
+    }
+
+    public function test_approved_intake_pause_races_with_funding_without_lost_money(): void
+    {
+        $buyer = User::factory()->create([
+            'phone' => '+967709410001', 'type' => CUSTOMER_TYPE, 'role' => 'customer',
+            'is_active' => 1, 'is_kyc_verified' => 1, 'zone_code' => 'SOUTH',
+        ]);
+        $seller = User::factory()->create([
+            'phone' => '+967709410002', 'type' => CUSTOMER_TYPE, 'role' => 'customer',
+            'is_active' => 1, 'is_kyc_verified' => 1, 'zone_code' => 'SOUTH',
+        ]);
+        foreach ([$buyer->id => '1000.0000', $seller->id => '0.0000'] as $id => $balance) {
+            EMoney::create(['user_id' => $id, 'current_balance' => $balance,
+                'held_balance' => '0.0000', 'pending_balance' => '0.0000',
+                'charge_earned' => '0.0000', 'zone_code' => 'SOUTH']);
+        }
+        $maker = User::factory()->create(['type' => ADMIN_TYPE, 'role' => 'admin', 'is_active' => 1]);
+        $checker = User::factory()->create(['type' => ADMIN_TYPE, 'role' => 'admin', 'is_active' => 1]);
+        app(PlatformRoleService::class)->assign($maker, PlatformRoleService::ADMIN);
+        app(PlatformRoleService::class)->assign($checker, PlatformRoleService::ADMIN);
+        $reason = 'Concurrent test of intake pause against an independent funding transaction';
+        $id = app(\App\Services\ControlCenterService::class)
+            ->request($maker->fresh(), 'safe_payment', false, $reason)['request_id'];
+
+        $results = $this->raceWorkers([
+            function () use ($buyer, $seller) {
+                try {
+                    app(SafePaymentService::class)->createAndFund($buyer->fresh(), $seller->fresh(),
+                        'Concurrent funding', 'Synthetic concurrency fixture', '100.0000');
+                    return 'funded';
+                } catch (\DomainException $e) {
+                    if ($e->getMessage() !== 'FEATURE_INTAKE_PAUSED') {
+                        throw $e;
+                    }
+                    return 'paused';
+                }
+            },
+            function () use ($checker, $id, $reason) {
+                return app(\App\Services\ControlCenterService::class)
+                    ->decide($checker->fresh(), $id, true, $reason);
+            },
+        ]);
+
+        $this->assertSame('ok', $results[0]['status'], json_encode($results));
+        $this->assertSame('ok', $results[1]['status'], json_encode($results));
+        $this->assertSame('approved', $results[1]['value'], json_encode($results));
+        $this->assertContains($results[0]['value'], ['funded', 'paused']);
+        $funded = $results[0]['value'] === 'funded';
+        $this->assertSame($funded ? 1 : 0, \App\Models\SafePayment::where('buyer_user_id', $buyer->id)->count());
+        $this->assertSame($funded ? '900.0000' : '1000.0000',
+            (string) EMoney::where('user_id', $buyer->id)->value('current_balance'));
+        $this->assertDatabaseHas('control_center_policies', ['feature_key' => 'safe_payment', 'mode' => 'PAUSE_NEW', 'revision' => 2]);
+        $this->assertDatabaseHas('feature_flags', ['key' => 'safe_payment', 'enabled' => true]);
+
+        // Once the approval is committed, direct funding must not debit again.
+        try {
+            app(SafePaymentService::class)->createAndFund($buyer->fresh(), $seller->fresh(),
+                'After pause', 'Synthetic post-approval fixture', '100.0000');
+            $this->fail('Funding after committed pause must fail.');
+        } catch (\DomainException $e) {
+            $this->assertSame('FEATURE_INTAKE_PAUSED', $e->getMessage());
+        }
+        $this->assertSame($funded ? '900.0000' : '1000.0000',
+            (string) EMoney::where('user_id', $buyer->id)->value('current_balance'));
+    }
+
     /**
      * يشغّل عاملَين متوازيَين عبر عمليتي OS مستقلتين (اتصالان مستقلان بقاعدة البيانات)
      * ويطلقان العمل في اللحظة نفسها عبر حاجز socket.

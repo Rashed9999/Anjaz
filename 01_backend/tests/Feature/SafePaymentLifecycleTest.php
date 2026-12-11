@@ -113,6 +113,20 @@ class SafePaymentLifecycleTest extends TestCase
         );
     }
 
+    public function test_legacy_disabled_flag_blocks_direct_funding_before_debit(): void
+    {
+        \App\Models\FeatureFlag::where('key', 'safe_payment')->update(['enabled' => false]);
+        try {
+            $this->service->createAndFund($this->buyer, $this->seller,
+                'Disabled service', 'Synthetic disabled flag regression', '100.0000');
+            $this->fail('Direct funding must honor the disabled feature flag.');
+        } catch (\DomainException $e) {
+            $this->assertSame('FEATURE_UNDER_MAINTENANCE', $e->getMessage());
+        }
+        $this->assertSame(0, SafePayment::count());
+        $this->assertSame('1000.0000', (string) EMoney::where('user_id', $this->buyer->id)->value('current_balance'));
+    }
+
     /** @test */
     public function full_happy_path_create_to_release()
     {

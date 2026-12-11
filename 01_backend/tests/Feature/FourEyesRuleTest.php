@@ -23,6 +23,7 @@ use Tests\TestCase;
 class FourEyesRuleTest extends TestCase
 {
     use RefreshDatabase;
+    use \Tests\Concerns\StartsWithSafePaymentIntakeOpen;
 
     private FourEyesService $rule;
 
@@ -200,6 +201,7 @@ class FourEyesRuleTest extends TestCase
     /** نزاع حقيقي عبر الخدمة — لا صفّ مصنوع بيد. */
     private function realDisputedPayment(): \App\Models\SafePayment
     {
+        $this->startWithSafePaymentIntakeOpen();
         $party = function (string $balance) {
             $u = User::factory()->create(['type' => 2, 'zone_code' => 'SOUTH']);
             \App\Models\EMoney::create([
