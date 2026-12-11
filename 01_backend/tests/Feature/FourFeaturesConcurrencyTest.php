@@ -234,6 +234,46 @@ class FourFeaturesConcurrencyTest extends TestCase
         $this->assertLessThanOrEqual(5000.0, $sellerBal);
     }
 
+    public function test_shared_admission_locks_coexist_and_exclude_policy_writer(): void
+    {
+        $registry = app(\App\Services\ServiceControlRegistry::class);
+        $this->assertSame(0, DB::transactionLevel());
+        try {
+            $registry->safePaymentAdmissionDenial($registry::SHARED);
+            $this->fail('A locking read outside a transaction must be rejected.');
+        } catch (\LogicException $e) {
+            $this->assertSame('SERVICE_CONTROL_LOCK_REQUIRES_TRANSACTION', $e->getMessage());
+        }
+
+        // A second PDO connection to the same disposable MySQL DB is mandatory.
+        $name = DB::getDefaultConnection();
+        config(['database.connections.control_lock_probe' => config('database.connections.'.$name)]);
+        $other = DB::connection('control_lock_probe');
+        $other->statement('SET SESSION innodb_lock_wait_timeout = 1');
+        DB::beginTransaction();
+        try {
+            $this->assertTrue($registry->safePaymentIntakeOpen($registry::SHARED));
+            $other->beginTransaction();
+            $this->assertNotNull($other->table('feature_flags')->where('key', 'safe_payment')->sharedLock()->first());
+            $this->assertNotNull($other->table('control_center_policies')->where('feature_key', 'safe_payment')->sharedLock()->first());
+            $other->rollBack();
+
+            $other->beginTransaction();
+            try {
+                $other->table('control_center_policies')->where('feature_key', 'safe_payment')->lockForUpdate()->first();
+                $this->fail('Exclusive policy writer must wait for an active admission reader.');
+            } catch (\Illuminate\Database\QueryException $e) {
+                $this->assertSame(1205, (int) ($e->errorInfo[1] ?? 0));
+            }
+        } finally {
+            if ($other->transactionLevel() > 0) {
+                $other->rollBack();
+            }
+            DB::rollBack();
+            DB::purge('control_lock_probe');
+        }
+    }
+
     public function test_approved_intake_pause_races_with_funding_without_lost_money(): void
     {
         $buyer = User::factory()->create([
