@@ -685,11 +685,15 @@ class SupportConsoleController extends Controller
         if ($resp = $this->requireAdmin($request)) return $resp;
 
         try {
-            $req = $this->approvals->approve($request->user(), $id, $request->input('note'));
+            $handoff = bin2hex(random_bytes(12));
+            $identity = $request->input('identification_number');
+            $req = $this->approvals->approve($request->user(), $id, $request->input('note'),
+                is_string($identity) ? $identity : '', $handoff);
         } catch (\DomainException $e) {
             return match ($e->getMessage()) {
                 'SELF_APPROVAL_FORBIDDEN' => $this->error('SELF_APPROVAL_FORBIDDEN',
                     'لا يمكنك اعتماد طلبك أنت — يلزم مشرف آخر (قاعدة أربع عيون)', 403),
+                'PIN_RECOVERY_IDENTITY_REQUIRED' => $this->error('PIN_RECOVERY_IDENTITY_REQUIRED', 'تحقق من الهوية الموثّقة وحالة الحساب قبل الاعتماد.', 422),
                 'NOT_PENDING' => $this->error('NOT_PENDING', 'الطلب ليس قيد الانتظار', 409),
                 'EXPIRED' => $this->error('EXPIRED', 'انتهت صلاحية الطلب (24 ساعة) — أعد تقديمه', 410),
                 default => $this->error('APPROVAL_ERROR', $e->getMessage(), 422),
@@ -698,7 +702,11 @@ class SupportConsoleController extends Controller
             return $this->error('REQUEST_NOT_FOUND', 'طلب الموافقة غير موجود', 404);
         }
 
-        return $this->ok(['approval' => $req], 'OK', "اعتُمد الطلب {$req->request_number} ونُفِّذ الإجراء");
+        $result = ['approval' => $req];
+        if ($req->action_type === 'reset_pin') {
+            $result['in_person_code'] = $handoff;
+        }
+        return $this->ok($result, 'OK', "اعتُمد الطلب {$req->request_number} ونُفِّذ الإجراء")->header('Cache-Control', 'no-store');
     }
 
     /** POST /admin/support/approvals/{id}/reject  {note} */
@@ -862,18 +870,22 @@ class SupportConsoleController extends Controller
         $user = User::find($device->user_id);
         if (!$user) return $this->error('USER_NOT_FOUND', 'صاحب الجهاز غير موجود', 404);
 
-        $device->is_blocked = true;
-        $device->is_trusted = false;   // محظورٌ وموثوق تناقض
-        $device->is_active = false;
-        $device->blocked_at = now();
-        $device->blocked_by_user_id = $request->user()->id;
-        $device->block_reason = mb_substr((string) $request->input('reason'), 0, 255);
-        $device->save();
+        DB::transaction(function () use ($device, $user, $request): void {
+            User::whereKey($user->id)->lockForUpdate()->firstOrFail();
+            \App\Services\PinRecoveryIdentity::cancelOutstanding($user);
+            $device->is_blocked = true;
+            $device->is_trusted = false;   // محظورٌ وموثوق تناقض
+            $device->is_active = false;
+            $device->blocked_at = now();
+            $device->blocked_by_user_id = $request->user()->id;
+            $device->block_reason = mb_substr((string) $request->input('reason'), 0, 255);
+            $device->save();
 
-        $this->auditAction($request, $user, 'SUPPORT_BLOCK_DEVICE', [
-            'device_row_id' => $device->id,
-            'device_model' => $device->device_model,
-        ]);
+            $this->auditAction($request, $user, 'SUPPORT_BLOCK_DEVICE', [
+                'device_row_id' => $device->id,
+                'device_model' => $device->device_model,
+            ]);
+        });
 
         return $this->ok([
             'device_id' => $device->id,

@@ -49,6 +49,8 @@ class StolenPhonePinRecoveryShieldTest extends TestCase
         ]);
     }
 
+    use \Tests\Concerns\UsesReviewedPinRecovery;
+
     private function lastOtpCode(): string
     {
         $last = (string) end($this->sentEmailBodies);
@@ -66,6 +68,7 @@ class StolenPhonePinRecoveryShieldTest extends TestCase
             'is_email_verified' => 1,
             'is_phone_verified' => 1,
             'is_kyc_verified' => 1,
+            'identification_number' => '870123458',
             'kyc_tier' => 2,
             'is_active' => 1,
             'zone_code' => 'SOUTH',
@@ -110,6 +113,7 @@ class StolenPhonePinRecoveryShieldTest extends TestCase
         $req = $this->postJson('/api/v1/auth/email-otp/request', [
             'email' => $honest->email,
             'purpose' => EmailOtpService::PURPOSE_PIN_RECOVERY,
+            'identification_number' => '870123458',
         ])->assertOk();
 
         $challengeId = (string) $req->json('meta.challenge_id');
@@ -117,11 +121,13 @@ class StolenPhonePinRecoveryShieldTest extends TestCase
             'challenge_id' => $challengeId,
             'email' => $honest->email,
             'purpose' => EmailOtpService::PURPOSE_PIN_RECOVERY,
+            'identification_number' => '870123458',
             'otp' => $this->lastOtpCode(),
         ])->assertOk()
           ->assertJsonPath('meta.password_required', true);
 
         $this->postJson('/api/v1/auth/pin-recovery/email', [
+            'identification_number' => '870123458',
             'challenge_id' => $challengeId,
             'email' => $honest->email,
             'verification_token' => $verify->json('meta.verification_token'),
@@ -154,6 +160,7 @@ class StolenPhonePinRecoveryShieldTest extends TestCase
         $req = $this->postJson('/api/v1/auth/email-otp/request', [
             'email' => $victim->email,
             'purpose' => EmailOtpService::PURPOSE_PIN_RECOVERY,
+            'identification_number' => '870123458',
         ])->assertOk();
         $challengeId = (string) $req->json('meta.challenge_id');
 
@@ -161,6 +168,7 @@ class StolenPhonePinRecoveryShieldTest extends TestCase
             'challenge_id' => $challengeId,
             'email' => $victim->email,
             'purpose' => EmailOtpService::PURPOSE_PIN_RECOVERY,
+            'identification_number' => '870123458',
             'otp' => $this->lastOtpCode(),
         ])->assertOk();
         $vToken = (string) $verify->json('meta.verification_token');
@@ -168,6 +176,7 @@ class StolenPhonePinRecoveryShieldTest extends TestCase
         // 4 محاولات خاطئة تُرفض دون استهلاك التحدي بعد، ثم المحاولة الـ 5 تحرق وتقفل الجلسة تماماً
         for ($i = 1; $i <= 4; $i++) {
             $this->postJson('/api/v1/auth/pin-recovery/email', [
+            'identification_number' => '870123458',
                 'challenge_id' => $challengeId,
                 'email' => $victim->email,
                 'verification_token' => $vToken,
@@ -179,6 +188,7 @@ class StolenPhonePinRecoveryShieldTest extends TestCase
         }
 
         $this->postJson('/api/v1/auth/pin-recovery/email', [
+            'identification_number' => '870123458',
             'challenge_id' => $challengeId,
             'email' => $victim->email,
             'verification_token' => $vToken,
@@ -190,6 +200,7 @@ class StolenPhonePinRecoveryShieldTest extends TestCase
 
         // حتى لو أُرسلت كلمة المرور الصحيحة بعد القفل، التحدي محروق نهائياً وPIN الضحية لم يتغير
         $this->postJson('/api/v1/auth/pin-recovery/email', [
+            'identification_number' => '870123458',
             'challenge_id' => $challengeId,
             'email' => $victim->email,
             'verification_token' => $vToken,
@@ -234,22 +245,34 @@ class StolenPhonePinRecoveryShieldTest extends TestCase
         $pinReq = $this->postJson('/api/v1/auth/email-otp/request', [
             'email' => $victim->email,
             'purpose' => EmailOtpService::PURPOSE_PIN_RECOVERY,
+            'identification_number' => '870123458',
         ])->assertOk();
         $pinChallenge = (string) $pinReq->json('meta.challenge_id');
         $pinVerify = $this->postJson('/api/v1/auth/email-otp/verify', [
             'challenge_id' => $pinChallenge,
             'email' => $victim->email,
             'purpose' => EmailOtpService::PURPOSE_PIN_RECOVERY,
+            'identification_number' => '870123458',
             'otp' => $this->lastOtpCode(),
         ])->assertOk();
 
         $this->postJson('/api/v1/auth/pin-recovery/email', [
+            'identification_number' => '870123458',
             'challenge_id' => $pinChallenge,
             'email' => $victim->email,
             'verification_token' => $pinVerify->json('meta.verification_token'),
             'current_password' => 'ThiefNew#Pass2026',
             'new_pin' => '739582',
             'new_pin_confirmation' => '739582',
+        ])->assertForbidden();
+        $this->assertTrue(Hash::check('492817', $victim->fresh()->transaction_pin));
+        $this->travel(65)->seconds();
+        $review = $this->reviewedPinRecovery($victim->fresh());
+        $verified = app(EmailOtpService::class)->verify($review['challenge_id'], $victim->email,
+            EmailOtpService::PURPOSE_PIN_RECOVERY, $this->lastOtpCode());
+        $this->postJson('/api/v1/auth/pin-recovery/email', $review + [
+            'email' => $victim->email, 'verification_token' => $verified,
+            'new_pin' => '739582', 'new_pin_confirmation' => '739582',
         ])->assertOk()
           ->assertJsonPath('code', 'PIN_RESET')
           ->assertJsonPath('meta.security_hold_applied', true)
@@ -327,16 +350,19 @@ class StolenPhonePinRecoveryShieldTest extends TestCase
         $req = $this->postJson('/api/v1/auth/email-otp/request', [
             'email' => $user->email,
             'purpose' => EmailOtpService::PURPOSE_PIN_RECOVERY,
+            'identification_number' => '870123458',
         ])->assertOk();
         $challengeId = (string) $req->json('meta.challenge_id');
         $verify = $this->postJson('/api/v1/auth/email-otp/verify', [
             'challenge_id' => $challengeId,
             'email' => $user->email,
             'purpose' => EmailOtpService::PURPOSE_PIN_RECOVERY,
+            'identification_number' => '870123458',
             'otp' => $this->lastOtpCode(),
         ])->assertOk();
 
         $this->postJson('/api/v1/auth/pin-recovery/email', [
+            'identification_number' => '870123458',
             'challenge_id' => $challengeId,
             'email' => $user->email,
             'verification_token' => $verify->json('meta.verification_token'),

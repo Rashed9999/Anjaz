@@ -233,6 +233,8 @@ void main() {
       find.byKey(const Key('recovery-email-field')),
       'customer@amialpay.com',
     );
+    await tester.enterText(find.byKey(const Key('recovery-id-field')), '870123458');
+    await tester.ensureVisible(find.byKey(const Key('recovery-send-btn')));
     await tester.tap(find.byKey(const Key('recovery-send-btn')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));

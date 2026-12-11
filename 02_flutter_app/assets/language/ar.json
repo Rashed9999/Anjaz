@@ -1,4 +1,8 @@
 {
+  "pin_recovery_in_person_hint": "راجع مركز الخدمة بهويتك الأصلية. بعد التحقق أدخل الرمز الذي استلمته حضورياً ثم رمز بريدك.",
+  "pin_recovery_registered_id": "رقم الهوية المسجّل",
+  "pin_recovery_in_person_code": "رمز الاستعادة الحضوري",
+
   "ops_activate_device_title": "تفعيل جهاز نقطة بيع",
   "ops_activation_button": "رمز تفعيل",
   "ops_activation_code": "رمز تفعيل الجهاز",

@@ -47,6 +47,7 @@ use Tests\TestCase;
 class CustomerPhase2FinancialJourneyTest extends TestCase
 {
     use RefreshDatabase;
+    use \Tests\Concerns\UsesReviewedPinRecovery;
     use StartsWithSafePaymentIntakeOpen;
 
     /** @var array<int, mixed> */
@@ -279,11 +280,8 @@ class CustomerPhase2FinancialJourneyTest extends TestCase
         // ٢) نسيان رمز المعاملات (Forgot PIN → رمز جديد من 6 أرقام)
         // =====================================================================
         $this->travel(61)->seconds();
-        $pinReq = $this->postJson('/api/v1/auth/email-otp/request', [
-            'email' => $customer1->email,
-            'purpose' => 'pin_recovery',
-        ])->assertOk();
-        $pinChallengeId = (string) $pinReq->json('meta.challenge_id');
+        $review = $this->reviewedPinRecovery($customer1);
+        $pinChallengeId = $review['challenge_id'];
 
         $pinVerify = $this->postJson('/api/v1/auth/email-otp/verify', [
             'challenge_id' => $pinChallengeId,
@@ -294,7 +292,7 @@ class CustomerPhase2FinancialJourneyTest extends TestCase
         $pinToken = (string) $pinVerify->json('meta.verification_token');
 
         // رفض الرمز السهل مع بقاء التحدّي صالحاً
-        $this->postJson('/api/v1/auth/pin-recovery/email', [
+        $this->postJson('/api/v1/auth/pin-recovery/email', $review + [
             'challenge_id' => $pinChallengeId,
             'email' => $customer1->email,
             'verification_token' => $pinToken,
@@ -304,9 +302,8 @@ class CustomerPhase2FinancialJourneyTest extends TestCase
         ])->assertStatus(422)
           ->assertJsonPath('code', 'WEAK_PIN');
 
-        // اعتماد رمز من 6 أرقام (739582) — ولأن كلمة المرور استُعيدت للتو، يفعّل النظام
-        // تلقائياً حجز الحماية المالي للصادر (24 ساعة) ضد سرقة الهاتف المفتوح
-        $this->postJson('/api/v1/auth/pin-recovery/email', [
+        // اعتماد رمز من 6 أرقام (739582)
+        $this->postJson('/api/v1/auth/pin-recovery/email', $review + [
             'challenge_id' => $pinChallengeId,
             'email' => $customer1->email,
             'verification_token' => $pinToken,

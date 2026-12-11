@@ -31,6 +31,8 @@ class ForgetPinScreen extends StatefulWidget {
 class _ForgetPinScreenState extends State<ForgetPinScreen> {
   final _phone = TextEditingController();
   final _email = TextEditingController();
+  final _identity = TextEditingController();
+  final _handoff = TextEditingController();
   final _otp = TextEditingController();
   final _currentPassword = TextEditingController();
   final _secret = TextEditingController();
@@ -76,6 +78,8 @@ class _ForgetPinScreenState extends State<ForgetPinScreen> {
     _timer?.cancel();
     _phone.dispose();
     _email.dispose();
+    _identity.dispose();
+    _handoff.dispose();
     _otp.dispose();
     _currentPassword.dispose();
     _secret.dispose();
@@ -239,7 +243,7 @@ class _ForgetPinScreenState extends State<ForgetPinScreen> {
     try {
       final r = await Get.find<ApiClient>().postData(
         '/api/v1/auth/email-otp/request',
-        {'email': email, 'purpose': _purpose},
+        {'email': email, 'purpose': _purpose, if (_pinMode) 'identification_number': _identity.text.trim()},
       );
       if (!mounted) return;
       if (r.statusCode != 200 || r.body is! Map || r.body['success'] != true) {
@@ -479,6 +483,8 @@ class _ForgetPinScreenState extends State<ForgetPinScreen> {
         'challenge_id': _challengeId,
         'email': email,
         'verification_token': _verificationToken,
+        if (_pinMode) 'identification_number': _identity.text.trim(),
+        if (_pinMode) 'in_person_code': _handoff.text.trim().toLowerCase(),
         if (_pinMode) 'new_pin': value else 'password': value,
         if (_pinMode) 'new_pin_confirmation': confirm else 'password_confirmation': confirm,
         if (_pinMode && _passwordRequiredForPin) 'current_password': _currentPassword.text,
@@ -666,6 +672,9 @@ class _ForgetPinScreenState extends State<ForgetPinScreen> {
             ),
           ],
           const SizedBox(height: 16),
+          if (_pinMode)
+            TextField(key: const Key('recovery-id-field'), controller: _identity, obscureText: true, keyboardType: TextInputType.number,
+                decoration: InputDecoration(labelText: 'pin_recovery_registered_id'.tr)),
           FilledButton.icon(
             key: const Key('recovery-send-btn'),
             onPressed: _busy || _resendSeconds > 0 ? null : _requestCode,
@@ -677,6 +686,7 @@ class _ForgetPinScreenState extends State<ForgetPinScreen> {
                 : 'email_otp_send'.tr),
           ),
           if (_pinMode) ...[
+            Text('pin_recovery_in_person_hint'.tr),
             const SizedBox(height: 10),
             OutlinedButton.icon(
               onPressed: _busy ? null : _useSupportCode,
@@ -784,6 +794,10 @@ class _ForgetPinScreenState extends State<ForgetPinScreen> {
             textAlign: TextAlign.center,
             style: TextStyle(color: context.amialTextMuted, height: 1.5),
           ),
+          if (_pinMode && !_passwordRequiredForPin) ...[
+            TextField(controller: _handoff, obscureText: true, autocorrect: false, enableSuggestions: false,
+                decoration: InputDecoration(labelText: 'pin_recovery_in_person_code'.tr)),
+          ],
           const SizedBox(height: 22),
           if (_pinMode && _passwordRequiredForPin) ...[
             TextField(

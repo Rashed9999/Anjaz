@@ -1,4 +1,8 @@
 {
+  "pin_recovery_in_person_hint": "Visit the service desk with your original ID. After verification, enter the code handed to you in person and then your email code.",
+  "pin_recovery_registered_id": "Registered identity number",
+  "pin_recovery_in_person_code": "In-person recovery code",
+
   "ops_activate_device_title": "Activate a POS device",
   "ops_activation_button": "Activation code",
   "ops_activation_code": "Device activation code",

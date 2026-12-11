@@ -53,6 +53,10 @@ class EmailOtpController extends Controller
                 && ! in_array('email', $this->otp->channelsFor($purpose), true))) {
             return $this->error('EMAIL_OTP_DISABLED', 'التحقق بالبريد غير مفعّل لهذا الإجراء حالياً.', 409);
         }
+        if ($purpose === EmailOtpService::PURPOSE_PIN_RECOVERY
+            && !config('amial_otp.pin_recovery_require_password', true)) {
+            return $this->error('PIN_RECOVERY_REVIEW_REQUIRED', 'راجع مركز الخدمة بهويتك لاستعادة رمز المعاملات.', 409);
+        }
         $user = null;
 
         if ($purpose === EmailOtpService::PURPOSE_REGISTRATION) {
@@ -72,6 +76,12 @@ class EmailOtpController extends Controller
                 return $this->acceptedRecoveryReply($email);
             }
 
+            if ($purpose === EmailOtpService::PURPOSE_PIN_RECOVERY) {
+                $identity = $request->input('identification_number');
+                if (!is_string($identity) || !\App\Services\PinRecoveryIdentity::matches($user, $identity)) {
+                    return $this->acceptedRecoveryReply($email);
+                }
+            }
             $email = $this->identities->normalize((string) $user->email);
 
             // **الدعوةُ ٧٢ ساعة والرمزُ ٥ دقائق.** انتهاءُ الدعوة لا يعني
@@ -95,7 +105,7 @@ class EmailOtpController extends Controller
                 userId: $user?->id,
                 requestedByType: 'user',
                 requestedById: $user?->id,
-                meta: ['ip' => $request->ip()],
+                meta: ['ip' => $request->ip(), 'pin_identity_checked' => $purpose === EmailOtpService::PURPOSE_PIN_RECOVERY],
                 phone: $user ? (string) $user->phone : null,
                 emailOnlyForActivation: $purpose === EmailOtpService::PURPOSE_ACCOUNT_ACTIVATION,
             );
@@ -233,22 +243,49 @@ class EmailOtpController extends Controller
         $recoveryMeta = [];
         try {
             DB::transaction(function () use ($request, $purpose, $pin, &$recoveryMeta): void {
+                if ($pin) {
+                    // Account protection actions lock the user before invalidating proofs.
+                    $ownerId = DB::table('otp_challenges')->where('challenge_id', $request->input('challenge_id'))
+                        ->where('purpose', $purpose)->value('user_id');
+                    $pinOwner = User::whereKey($ownerId)->lockForUpdate()->first();
+                }
                 $challenge = $this->otp->consumeVerification(
                     (string) $request->input('challenge_id'),
                     (string) $request->input('email'),
                     $purpose,
                     (string) $request->input('verification_token'),
                 );
-                $user = User::whereKey($challenge->user_id)->lockForUpdate()->first();
+                $user = $pin ? $pinOwner : User::whereKey($challenge->user_id)->lockForUpdate()->first();
                 if (! $user || ! $this->identities->matchesVerifiedUser($user, (string) $challenge->identifier)) {
                     throw new RuntimeException('EMAIL_IDENTITY_CHANGED');
                 }
                 if ($pin) {
+                    $meta = json_decode((string) $challenge->meta, true);
+                    $handoff = $request->input('in_person_code');
+                    $identity = $request->input('identification_number');
+                    if (!is_string($identity) || !\App\Services\PinRecoveryIdentity::matches($user, $identity)) {
+                        throw new RuntimeException('PIN_RECOVERY_PROOF_REQUIRED');
+                    }
+                    if ($challenge->requested_by_type === 'admin') {
+                        if (!is_string($handoff) || !preg_match('/^[a-f0-9]{24}\z/', $handoff)
+                            || !hash_equals((string) ($meta['handoff_hash'] ?? ''), hash('sha256', $handoff))) {
+                            throw new RuntimeException('PIN_RECOVERY_PROOF_REQUIRED');
+                        }
+                        $user->pin_recovery_needs_review = false;
+                    } elseif ($challenge->requested_by_type !== 'user' || empty($meta['pin_identity_checked'])
+                        || $user->pin_recovery_needs_review || !config('amial_otp.pin_recovery_require_password', true)
+                        || !Hash::check((string) $request->input('current_password'), (string) $user->password)) {
+                        throw new RuntimeException('PIN_RECOVERY_PROOF_REQUIRED');
+                    }
                     $newPin = (string) $request->input('new_pin');
                     if (! empty($user->password) && Hash::check($newPin, (string) $user->password)) {
                         throw new \InvalidArgumentException('رمز PIN الجديد لا يجوز أن يطابق كلمة مرور الدخول');
                     }
                     $this->pins->setPin($user, $newPin);
+                    app(\App\Services\NotificationService::class)->dispatch(
+                        $user, 'security_alert', 'تغيير رمز المعاملات',
+                        'تم تعيين رمز معاملات جديد بعد استعادة الوصول. إذا لم تطلب التغيير، أبلغ الدعم فوراً.'
+                    );
                     $recoveryMeta = $this->applyPinRecoverySecurityHoldIfNeeded($user, $challenge, $request);
                 } else {
                     $newPassword = (string) $request->input('password');
@@ -256,6 +293,7 @@ class EmailOtpController extends Controller
                         throw new \InvalidArgumentException('كلمة المرور الجديدة لا يجوز أن تطابق رمز المعاملات (PIN)');
                     }
                     $user->password = Hash::make($newPassword);
+                    $user->pin_recovery_needs_review = true;
                     $user->save();
                     if (Schema::hasTable('account_security_events')) {
                         \App\Models\AccountSecurityEvent::create([
@@ -342,8 +380,8 @@ class EmailOtpController extends Controller
             }
 
             $user = User::whereKey($row->user_id)->first();
-            if (! $user || empty($user->password)) {
-                return ['ok' => true];
+            if (! $user) {
+                throw new \RuntimeException('EMAIL_IDENTITY_CHANGED');
             }
 
             if ($providedPassword !== '' && Hash::check($providedPassword, (string) $user->password)) {
@@ -788,6 +826,7 @@ class EmailOtpController extends Controller
         }
 
         return match ($message) {
+            'PIN_RECOVERY_PROOF_REQUIRED' => $this->error('PIN_RECOVERY_PROOF_REQUIRED', 'تحقق من بيانات الاستعادة الحضورية.', 403),
             'EMAIL_IDENTITY_CHANGED' => $this->error('EMAIL_IDENTITY_CHANGED', 'هوية البريد أو حالة الحساب تغيّرت. اطلب رمزاً جديداً.', 409),
             'INVALID_EMAIL' => $this->error('INVALID_EMAIL', 'صيغة البريد الإلكتروني غير صحيحة', 422),
             'OTP_DELIVERY_FAILED' => $this->error('OTP_DELIVERY_FAILED', 'تعذر إرسال الرمز حالياً. حاول مرة أخرى بعد قليل.', 503),

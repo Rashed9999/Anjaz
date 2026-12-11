@@ -21,6 +21,7 @@ use Tests\TestCase;
 class EmailOtpLifecycleTest extends TestCase
 {
     use RefreshDatabase;
+    use \Tests\Concerns\UsesReviewedPinRecovery;
 
     private array $messages = [];
     private int $providerStatus = 200;
@@ -82,9 +83,9 @@ class EmailOtpLifecycleTest extends TestCase
 
     private function proof(User $user, string $purpose): array
     {
-        $issued = $this->issue($purpose, $user);
+        $issued = $purpose === 'pin_recovery' ? $this->reviewedPinRecovery($user) : $this->issue($purpose, $user);
         $token = app(EmailOtpService::class)->verify($issued['challenge_id'], $user->email, $purpose, $this->code());
-        return ['challenge_id' => $issued['challenge_id'], 'email' => $user->email, 'verification_token' => $token];
+        return $issued + ['email' => $user->email, 'verification_token' => $token];
     }
 
     #[Test]
@@ -215,14 +216,29 @@ class EmailOtpLifecycleTest extends TestCase
     }
 
     #[Test]
+    public function mailbox_only_recovery_is_refused_even_with_an_existing_verified_proof(): void
+    {
+        $user = User::factory()->create();
+        $request = $this->otpRequest('requestCode', ['email' => $user->email, 'purpose' => 'pin_recovery']);
+        $this->assertSame('OTP_ACCEPTED', $request->getData(true)['code']);
+        Http::assertNothingSent();
+
+        $legacy = $this->issue('pin_recovery', $user);
+        $token = app(EmailOtpService::class)->verify($legacy['challenge_id'], $user->email, 'pin_recovery', $this->code());
+        $result = $this->otpRequest('resetPin', [
+            'email' => $user->email, 'challenge_id' => $legacy['challenge_id'], 'verification_token' => $token,
+            'new_pin' => '739582', 'new_pin_confirmation' => '739582',
+        ]);
+        $this->assertSame('CURRENT_PASSWORD_INVALID', $result->getData(true)['code']);
+        $this->assertSame($user->transaction_pin, $user->fresh()->transaction_pin);
+    }
+
+    #[Test]
     public function a_weak_pin_does_not_burn_valid_proof_and_retry_changes_only_the_pin(): void
     {
         $user = User::factory()->create();
         $oldPassword = $user->password;
         $proof = $this->proof($user, 'pin_recovery');
-        $noPass = $this->otpRequest('resetPin', $proof + ['new_pin' => '739582', 'new_pin_confirmation' => '739582']);
-        $this->assertSame('CURRENT_PASSWORD_INVALID', $noPass->getData(true)['code']);
-        $this->assertNull($this->row($proof['challenge_id'])->consumed_at);
         $bad = $this->otpRequest('resetPin', $proof + ['current_password' => 'password', 'new_pin' => '1234', 'new_pin_confirmation' => '1234']);
         $this->assertSame('WEAK_PIN', $bad->getData(true)['code']);
         $this->assertNull($this->row($proof['challenge_id'])->consumed_at);

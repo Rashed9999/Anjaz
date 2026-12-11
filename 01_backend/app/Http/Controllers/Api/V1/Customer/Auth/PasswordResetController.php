@@ -229,6 +229,7 @@ class PasswordResetController extends Controller
 
         if ($consumed) {
             $customer->password = bcrypt($request['confirm_password']);
+            $customer->pin_recovery_needs_review = true;
             $customer->save();
             // جلسات ما قبل الاستعادة تُبطل كاملةً (access + refresh + user_log_histories).
             $tokenIds = DB::table('oauth_access_tokens')->where('user_id', $customer->id)->pluck('id');
