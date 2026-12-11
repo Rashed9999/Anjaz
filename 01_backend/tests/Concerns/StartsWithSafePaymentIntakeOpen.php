@@ -16,6 +16,8 @@ trait StartsWithSafePaymentIntakeOpen
 {
     protected function startWithSafePaymentIntakeOpen(): void
     {
+        $this->seed(\Database\Seeders\FeatureFlagsSeeder::class);
+        DB::table('feature_flags')->where('key', 'safe_payment')->update(['enabled' => true]);
         DB::table('control_center_policies')->updateOrInsert(
             ['feature_key' => 'safe_payment'],
             ['mode' => 'RUNNING', 'revision' => 1, 'created_at' => now(), 'updated_at' => now()]
