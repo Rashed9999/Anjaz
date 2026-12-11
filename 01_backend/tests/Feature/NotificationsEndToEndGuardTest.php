@@ -38,6 +38,7 @@ use Tests\TestCase;
 class NotificationsEndToEndGuardTest extends TestCase
 {
     use RefreshDatabase;
+    use \Tests\Concerns\StartsWithSafePaymentIntakeOpen;
 
     public function test_unified_fcm_endpoint_supports_all_roles_isolates_device_and_clears_on_logout(): void
     {
@@ -239,12 +240,7 @@ class NotificationsEndToEndGuardTest extends TestCase
     {
         Queue::fake();
 
-        if (\Illuminate\Support\Facades\Schema::hasTable('control_center_policies')) {
-            DB::table('control_center_policies')->updateOrInsert(
-                ['feature_key' => 'safe_payment'],
-                ['mode' => 'RUNNING', 'updated_at' => now(), 'created_at' => now()]
-            );
-        }
+        $this->startWithSafePaymentIntakeOpen();
 
         $buyer = $this->makeFundedCustomer('967771000401', '50000.0000');
         $seller = $this->makeFundedCustomer('967771000402', '5000.0000');
