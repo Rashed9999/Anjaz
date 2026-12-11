@@ -218,13 +218,19 @@ class EmailOtpController extends Controller
         $pin = $purpose === EmailOtpService::PURPOSE_PIN_RECOVERY;
         try {
             DB::transaction(function () use ($request, $purpose, $pin): void {
+                if ($pin) {
+                    // Account protection actions lock the user before invalidating proofs.
+                    $ownerId = DB::table('otp_challenges')->where('challenge_id', $request->input('challenge_id'))
+                        ->where('purpose', $purpose)->value('user_id');
+                    $pinOwner = User::whereKey($ownerId)->lockForUpdate()->first();
+                }
                 $challenge = $this->otp->consumeVerification(
                     (string) $request->input('challenge_id'),
                     (string) $request->input('email'),
                     $purpose,
                     (string) $request->input('verification_token'),
                 );
-                $user = User::whereKey($challenge->user_id)->lockForUpdate()->first();
+                $user = $pin ? $pinOwner : User::whereKey($challenge->user_id)->lockForUpdate()->first();
                 if (! $user || ! $this->identities->matchesVerifiedUser($user, (string) $challenge->identifier)) {
                     throw new RuntimeException('EMAIL_IDENTITY_CHANGED');
                 }

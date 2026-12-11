@@ -216,6 +216,24 @@ class EmailOtpLifecycleTest extends TestCase
     }
 
     #[Test]
+    public function mailbox_only_recovery_is_refused_even_with_an_existing_verified_proof(): void
+    {
+        $user = User::factory()->create();
+        $request = $this->otpRequest('requestCode', ['email' => $user->email, 'purpose' => 'pin_recovery']);
+        $this->assertSame('PIN_RECOVERY_REVIEW_REQUIRED', $request->getData(true)['code']);
+        Http::assertNothingSent();
+
+        $legacy = $this->issue('pin_recovery', $user);
+        $token = app(EmailOtpService::class)->verify($legacy['challenge_id'], $user->email, 'pin_recovery', $this->code());
+        $result = $this->otpRequest('resetPin', [
+            'email' => $user->email, 'challenge_id' => $legacy['challenge_id'], 'verification_token' => $token,
+            'new_pin' => '739582', 'new_pin_confirmation' => '739582',
+        ]);
+        $this->assertSame(403, $result->getStatusCode());
+        $this->assertSame($user->transaction_pin, $user->fresh()->transaction_pin);
+    }
+
+    #[Test]
     public function a_weak_pin_does_not_burn_valid_proof_and_retry_changes_only_the_pin(): void
     {
         $user = User::factory()->create();

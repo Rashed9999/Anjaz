@@ -194,7 +194,9 @@ class ApprovalService
     /** التنفيذ الفعلي للإجراء المعتمد. */
     private function execute(ApprovalRequest $req, User $checker, string $identity, string $handoff): void
     {
-        $user = User::findOrFail($req->subject_user_id);
+        $user = $req->action_type === 'reset_pin'
+            ? User::whereKey($req->subject_user_id)->lockForUpdate()->firstOrFail()
+            : User::findOrFail($req->subject_user_id);
 
         match ($req->action_type) {
             'unfreeze_wallet' => tap($user, function (User $u) {
