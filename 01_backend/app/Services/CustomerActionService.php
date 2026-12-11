@@ -134,6 +134,9 @@ class CustomerActionService
         if ((int) ($c->is_temp_blocked ?? 0) === ($frozen ? 1 : 0)) {
             throw new DomainException('NO_CHANGE: حالة التجميد مطبّقة بالفعل');
         }
+        if ($frozen) {
+            PinRecoveryIdentity::cancelOutstanding($c);
+        }
         $c->forceFill([
             'is_temp_blocked' => $frozen ? 1 : 0,
             'temp_block_time' => $frozen ? now() : null,
@@ -231,6 +234,7 @@ class CustomerActionService
 
     private function revokeSessions(User $c): array
     {
+        PinRecoveryIdentity::cancelOutstanding($c);
         $deviceRows = DB::table('user_log_histories')->where('user_id', $c->id)
             ->update(['is_active' => 0]);
 

@@ -21,6 +21,7 @@ use Tests\TestCase;
 class EmailOtpLifecycleTest extends TestCase
 {
     use RefreshDatabase;
+    use \Tests\Concerns\UsesReviewedPinRecovery;
 
     private array $messages = [];
     private int $providerStatus = 200;
@@ -82,9 +83,9 @@ class EmailOtpLifecycleTest extends TestCase
 
     private function proof(User $user, string $purpose): array
     {
-        $issued = $this->issue($purpose, $user);
+        $issued = $purpose === 'pin_recovery' ? $this->reviewedPinRecovery($user) : $this->issue($purpose, $user);
         $token = app(EmailOtpService::class)->verify($issued['challenge_id'], $user->email, $purpose, $this->code());
-        return ['challenge_id' => $issued['challenge_id'], 'email' => $user->email, 'verification_token' => $token];
+        return $issued + ['email' => $user->email, 'verification_token' => $token];
     }
 
     #[Test]
@@ -212,6 +213,24 @@ class EmailOtpLifecycleTest extends TestCase
             $this->otpRequest('requestCode', ['email' => $user->email, 'purpose' => 'pin_recovery']);
         }
         Http::assertNothingSent();
+    }
+
+    #[Test]
+    public function mailbox_only_recovery_is_refused_even_with_an_existing_verified_proof(): void
+    {
+        $user = User::factory()->create();
+        $request = $this->otpRequest('requestCode', ['email' => $user->email, 'purpose' => 'pin_recovery']);
+        $this->assertSame('PIN_RECOVERY_REVIEW_REQUIRED', $request->getData(true)['code']);
+        Http::assertNothingSent();
+
+        $legacy = $this->issue('pin_recovery', $user);
+        $token = app(EmailOtpService::class)->verify($legacy['challenge_id'], $user->email, 'pin_recovery', $this->code());
+        $result = $this->otpRequest('resetPin', [
+            'email' => $user->email, 'challenge_id' => $legacy['challenge_id'], 'verification_token' => $token,
+            'new_pin' => '739582', 'new_pin_confirmation' => '739582',
+        ]);
+        $this->assertSame(403, $result->getStatusCode());
+        $this->assertSame($user->transaction_pin, $user->fresh()->transaction_pin);
     }
 
     #[Test]

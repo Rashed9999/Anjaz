@@ -53,6 +53,9 @@ class EmailOtpController extends Controller
                 && ! in_array('email', $this->otp->channelsFor($purpose), true))) {
             return $this->error('EMAIL_OTP_DISABLED', 'التحقق بالبريد غير مفعّل لهذا الإجراء حالياً.', 409);
         }
+        if ($purpose === EmailOtpService::PURPOSE_PIN_RECOVERY) {
+            return $this->error('PIN_RECOVERY_REVIEW_REQUIRED', 'راجع مركز الخدمة بهويتك لاستعادة رمز المعاملات.', 409);
+        }
         $user = null;
 
         if ($purpose === EmailOtpService::PURPOSE_REGISTRATION) {
@@ -215,22 +218,41 @@ class EmailOtpController extends Controller
         $pin = $purpose === EmailOtpService::PURPOSE_PIN_RECOVERY;
         try {
             DB::transaction(function () use ($request, $purpose, $pin): void {
+                if ($pin) {
+                    // Account protection actions lock the user before invalidating proofs.
+                    $ownerId = DB::table('otp_challenges')->where('challenge_id', $request->input('challenge_id'))
+                        ->where('purpose', $purpose)->value('user_id');
+                    $pinOwner = User::whereKey($ownerId)->lockForUpdate()->first();
+                }
                 $challenge = $this->otp->consumeVerification(
                     (string) $request->input('challenge_id'),
                     (string) $request->input('email'),
                     $purpose,
                     (string) $request->input('verification_token'),
                 );
-                $user = User::whereKey($challenge->user_id)->lockForUpdate()->first();
+                $user = $pin ? $pinOwner : User::whereKey($challenge->user_id)->lockForUpdate()->first();
                 if (! $user || ! $this->identities->matchesVerifiedUser($user, (string) $challenge->identifier)) {
                     throw new RuntimeException('EMAIL_IDENTITY_CHANGED');
                 }
                 if ($pin) {
+                    $meta = json_decode((string) $challenge->meta, true);
+                    $handoff = $request->input('in_person_code');
+                    $identity = $request->input('identification_number');
+                    if ($challenge->requested_by_type !== 'admin' || !is_string($handoff)
+                        || !preg_match('/^[a-f0-9]{24}\z/', $handoff)
+                        || !hash_equals((string) ($meta['handoff_hash'] ?? ''), hash('sha256', $handoff))
+                        || !is_string($identity) || !\App\Services\PinRecoveryIdentity::matches($user, $identity)) {
+                        throw new RuntimeException('PIN_RECOVERY_PROOF_REQUIRED');
+                    }
                     $newPin = (string) $request->input('new_pin');
                     if (! empty($user->password) && Hash::check($newPin, (string) $user->password)) {
                         throw new \InvalidArgumentException('رمز PIN الجديد لا يجوز أن يطابق كلمة مرور الدخول');
                     }
                     $this->pins->setPin($user, $newPin);
+                    app(\App\Services\NotificationService::class)->dispatch(
+                        $user, 'security_alert', 'تغيير رمز المعاملات',
+                        'تم تعيين رمز معاملات جديد بعد استعادة الوصول. إذا لم تطلب التغيير، أبلغ الدعم فوراً.'
+                    );
                 } else {
                     $newPassword = (string) $request->input('password');
                     if (! empty($user->transaction_pin) && Hash::check($newPassword, (string) $user->transaction_pin)) {
@@ -521,6 +543,7 @@ class EmailOtpController extends Controller
         }
 
         return match ($message) {
+            'PIN_RECOVERY_PROOF_REQUIRED' => $this->error('PIN_RECOVERY_PROOF_REQUIRED', 'تحقق من بيانات الاستعادة الحضورية.', 403),
             'EMAIL_IDENTITY_CHANGED' => $this->error('EMAIL_IDENTITY_CHANGED', 'هوية البريد أو حالة الحساب تغيّرت. اطلب رمزاً جديداً.', 409),
             'INVALID_EMAIL' => $this->error('INVALID_EMAIL', 'صيغة البريد الإلكتروني غير صحيحة', 422),
             'OTP_DELIVERY_FAILED' => $this->error('OTP_DELIVERY_FAILED', 'تعذر إرسال الرمز حالياً. حاول مرة أخرى بعد قليل.', 503),
