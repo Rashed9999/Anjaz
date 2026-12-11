@@ -71,6 +71,14 @@ class FeatureFlagMaintenanceTest extends TestCase
         $this->svc()->disable($this->admin, 'safe_payment', 'محاولة إيقاف');
     }
 
+    public function test_pending_seller_acceptance_counts_as_held_funds(): void
+    {
+        $this->seedSafePayment('pending_seller_acceptance', '1200.0000');
+        $this->assertSame('1200.0000', $this->svc()->outstandingBalance('safe_payment')['amount']);
+        $this->expectException(\App\Exceptions\FeatureHasFundsException::class);
+        $this->svc()->disable($this->admin, 'safe_payment', 'Cannot disable while a pending payment holds funds.');
+    }
+
     public function test_disable_blocked_shows_outstanding_amount_via_api(): void
     {
         $this->seedSafePayment('in_delivery', '7500.0000');
