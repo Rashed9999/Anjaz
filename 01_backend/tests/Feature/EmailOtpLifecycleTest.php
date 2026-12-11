@@ -21,6 +21,7 @@ use Tests\TestCase;
 class EmailOtpLifecycleTest extends TestCase
 {
     use RefreshDatabase;
+    use \Tests\Concerns\UsesReviewedPinRecovery;
 
     private array $messages = [];
     private int $providerStatus = 200;
@@ -82,9 +83,9 @@ class EmailOtpLifecycleTest extends TestCase
 
     private function proof(User $user, string $purpose): array
     {
-        $issued = $this->issue($purpose, $user);
+        $issued = $purpose === 'pin_recovery' ? $this->reviewedPinRecovery($user) : $this->issue($purpose, $user);
         $token = app(EmailOtpService::class)->verify($issued['challenge_id'], $user->email, $purpose, $this->code());
-        return ['challenge_id' => $issued['challenge_id'], 'email' => $user->email, 'verification_token' => $token];
+        return $issued + ['email' => $user->email, 'verification_token' => $token];
     }
 
     #[Test]

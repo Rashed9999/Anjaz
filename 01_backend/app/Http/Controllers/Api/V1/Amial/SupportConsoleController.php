@@ -685,7 +685,10 @@ class SupportConsoleController extends Controller
         if ($resp = $this->requireAdmin($request)) return $resp;
 
         try {
-            $req = $this->approvals->approve($request->user(), $id, $request->input('note'));
+            $handoff = bin2hex(random_bytes(12));
+            $identity = $request->input('identification_number');
+            $req = $this->approvals->approve($request->user(), $id, $request->input('note'),
+                is_string($identity) ? $identity : '', $handoff);
         } catch (\DomainException $e) {
             return match ($e->getMessage()) {
                 'SELF_APPROVAL_FORBIDDEN' => $this->error('SELF_APPROVAL_FORBIDDEN',
@@ -698,7 +701,11 @@ class SupportConsoleController extends Controller
             return $this->error('REQUEST_NOT_FOUND', 'طلب الموافقة غير موجود', 404);
         }
 
-        return $this->ok(['approval' => $req], 'OK', "اعتُمد الطلب {$req->request_number} ونُفِّذ الإجراء");
+        $result = ['approval' => $req];
+        if ($req->action_type === 'reset_pin') {
+            $result['in_person_code'] = $handoff;
+        }
+        return $this->ok($result, 'OK', "اعتُمد الطلب {$req->request_number} ونُفِّذ الإجراء")->header('Cache-Control', 'no-store');
     }
 
     /** POST /admin/support/approvals/{id}/reject  {note} */

@@ -822,7 +822,7 @@
                 <td class="small">${esc(a.reason)}</td>
                 <td class="small">${esc(a.created_at)}</td>
                 <td class="text-nowrap">
-                    <button class="btn btn-sm btn-success js-apr" data-apr="approve" data-id="${a.id}">اعتماد</button>
+                    <button class="btn btn-sm btn-success js-apr" data-apr="approve" data-action="${esc(a.action_type)}" data-id="${a.id}">اعتماد</button>
                     <button class="btn btn-sm btn-outline-danger js-apr" data-apr="reject" data-id="${a.id}">رفض</button>
                 </td>
             </tr>`).join('');
@@ -838,8 +838,17 @@
         if (!dialog) return;
         const id = b.dataset.id;
         if (b.dataset.apr === 'approve') {
-            const note = await dialog.request('ملاحظة الاعتماد (اختياري):', {title: 'اعتماد طلب', okLabel: 'اعتماد'}) || null;
-            const j = await post(`/approvals/${id}/approve`, {note});
+            let identity;
+            if (b.dataset.action === 'reset_pin') {
+                identity = await dialog.request('طابق صاحب الحساب حضورياً مع وثيقته الأصلية وملف التوثيق، ثم أدخل رقم الهوية. سلّم رمز الاستعادة للعميل الحاضر فقط.', {title: 'تحقق حضوري لاستعادة PIN'});
+                if (!identity) return;
+            }
+            const note = await dialog.request('ملاحظة الاعتماد (اختياري):', {title: 'اعتماد طلب', okLabel: 'اعتماد'});
+            if (note === null) return;
+            const j = await post(`/approvals/${id}/approve`, {note, identification_number: identity});
+            if (j.success && j.meta?.in_person_code) {
+                await dialog.show('سلّم هذا الرمز حضورياً للعميل فقط: ' + j.meta.in_person_code, 'رمز استعادة للاستخدام مرة واحدة');
+            }
             await dialog.show(j.message || (j.success ? 'اعتُمد' : 'فشل'), j.success ? 'تم الاعتماد' : 'تعذّر الاعتماد');
         } else {
             const note = await dialog.request('سبب الرفض (5 أحرف على الأقل):', {title: 'رفض طلب', okLabel: 'رفض', danger: true});
