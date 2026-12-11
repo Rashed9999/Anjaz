@@ -36,7 +36,11 @@ class FinancialGuardService
     public function assertNotUnderSecurityHold(\App\Models\User|int $userOrId): void
     {
         $userId = $userOrId instanceof \App\Models\User ? (int) $userOrId->id : (int) $userOrId;
-        $user = \App\Models\User::find($userId);
+        $query = \App\Models\User::whereKey($userId)->useWritePdo();
+        if (DB::transactionLevel() > 0) {
+            $query->sharedLock();
+        }
+        $user = $query->first();
         if (! $user) {
             throw new \RuntimeException("User {$userId} not found");
         }

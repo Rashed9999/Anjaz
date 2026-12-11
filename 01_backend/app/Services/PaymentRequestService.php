@@ -496,6 +496,7 @@ class PaymentRequestService
             $recipientCredit, $feeBearer, $feeData, $idempotencyKey,
             $applySendMoneyFee,
         ) {
+            $this->guard()->assertNotUnderSecurityHold($payer);
             $locked = PaymentRequest::whereKey($request->getKey())->lockForUpdate()->first();
             if (!$locked) {
                 throw new RuntimeException('الطلب غير موجود');

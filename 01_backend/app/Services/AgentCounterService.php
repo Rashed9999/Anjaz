@@ -478,6 +478,7 @@ class AgentCounterService
             : null;
 
         return DB::transaction(function () use ($branch, $customer, $amount, $actor, $note, $reference, $q, $total, $shift, $ledgerIdemKey) {
+            app(FinancialGuardService::class)->assertNotUnderSecurityHold($customer);
             app(ServiceControlRegistry::class)->assertAdmissionOpen(
                 ServiceControlRegistry::CASH_OUT,
                 ServiceControlRegistry::SHARED,

@@ -194,7 +194,7 @@ class ApprovalService
     /** التنفيذ الفعلي للإجراء المعتمد. */
     private function execute(ApprovalRequest $req, User $checker, string $identity, string $handoff): void
     {
-        $user = $req->action_type === 'reset_pin'
+        $user = in_array($req->action_type, ['reset_pin', 'clear_security_hold'], true)
             ? User::whereKey($req->subject_user_id)->lockForUpdate()->firstOrFail()
             : User::findOrFail($req->subject_user_id);
 
@@ -205,7 +205,13 @@ class ApprovalService
                 $u->save();
             }),
 
-            'clear_security_hold' => tap($user, function (User $u) {
+            'clear_security_hold' => tap($user, function (User $u) use ($req) {
+                if (!in_array($u->security_hold_reason, ['pin_recovery_after_password_reset', 'pin_recovery_cooldown'], true)
+                    || $u->security_hold_reason !== ($req->payload['hold_reason'] ?? null)
+                    || !$u->security_hold_until?->isFuture()
+                    || $u->security_hold_until->toIso8601String() !== ($req->payload['hold_until'] ?? null)) {
+                    throw new \DomainException('SECURITY_HOLD_CHANGED');
+                }
                 if (in_array((string) ($u->security_hold_reason ?? ''), ['phone_change_self', 'phone_change_admin_approved'], true)) {
                     throw new \DomainException('PHONE_CHANGE_HOLD_PROTECTED');
                 }

@@ -412,6 +412,7 @@ class BillPayService
     ): array {
         try {
             return DB::transaction(function () use ($user, $provider, $service, $product, $subscriberAccount, $subscriberExtra, $amount, $fee, $totalDebited, $quote, $idempotencyKey) {
+            $this->guard->assertNotUnderSecurityHold($user);
                 app(ServiceControlRegistry::class)->assertAdmissionOpen(
                     ServiceControlRegistry::BILL_PAY,
                     ServiceControlRegistry::SHARED,

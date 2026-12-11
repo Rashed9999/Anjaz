@@ -149,13 +149,14 @@ class CustomerActionService
         return ['message' => $frozen ? 'جُمّد الحساب' : 'رُفع التجميد'];
     }
 
-    private function requestApproval(User $customer, User $actor, string $approvalAction, string $reason): array
+    private function requestApproval(User $customer, User $actor, string $approvalAction, string $reason, array $payload = []): array
     {
         $request = $this->approvals->submit(
             maker: $actor,
             actionType: $approvalAction,
             subjectUserId: (int) $customer->id,
             reason: $reason,
+            payload: $payload,
         );
 
         return [
@@ -473,6 +474,12 @@ class CustomerActionService
             throw new DomainException('PHONE_CHANGE_HOLD_PROTECTED: حجز تغيير رقم الهاتف مرتبط بمهمة جدولة ولا يُرفع يدوياً من هنا');
         }
 
-        return $this->requestApproval($customer, $actor, 'clear_security_hold', $reason);
+        if (!in_array($customer->security_hold_reason, ['pin_recovery_after_password_reset', 'pin_recovery_cooldown'], true)) {
+            throw new DomainException('SECURITY_HOLD_PROTECTED');
+        }
+        return $this->requestApproval($customer, $actor, 'clear_security_hold', $reason, [
+            'hold_reason' => $customer->security_hold_reason,
+            'hold_until' => $customer->security_hold_until->toIso8601String(),
+        ]);
     }
 }

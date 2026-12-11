@@ -619,8 +619,8 @@ class RuntimeConfigService
             'otp.pin_recovery_require_password' => [
                 'group' => 'otp',
                 'type' => 'bool',
-                'label_ar' => 'اشتراط كلمة مرور الدخول عند الاستعادة الذاتية لرمز PIN',
-                'help_ar' => 'درع الهاتف المسروق (الطبقة 1): يمنع سارق الهاتف المفتوح الذي يملك البريد والشريحة من تغيير رمز PIN دون معرفة كلمة مرور الدخول.',
+                'label_ar' => 'إتاحة استعادة PIN بالهوية وكلمة المرور الحالية',
+                'help_ar' => 'عند إيقاف الاستعادة الذاتية يتطلب التغيير اعتماد الدعم والتحقق الحضوري.',
                 'config' => ['amial_otp.pin_recovery_require_password'],
                 'default' => true,
             ],

@@ -263,6 +263,7 @@ class FamilyFundService
         $this->kyc->assertIndividualTransactionAllowed($user, $amountNormalized, 'family_fund');
 
         return DB::transaction(function () use ($fund, $user, $amountNormalized, $note) {
+            $this->guard->assertNotUnderSecurityHold($user);
             app(ServiceControlRegistry::class)->assertAdmissionOpen(
                 ServiceControlRegistry::FAMILY_FUND,
                 ServiceControlRegistry::SHARED,

@@ -109,6 +109,7 @@ class SafePaymentService
         }
 
         $payment = DB::transaction(function () use ($buyer, $seller, $title, $description, $amountNormalized, $deliveryTerms, $attachments) {
+            $this->guard->assertNotUnderSecurityHold($buyer);
             // Defense in depth: lock the intake policy before any debit.
             // A concurrent PAUSE_NEW approval must serialize with this
             // transaction; there can be no newly funded payment admitted

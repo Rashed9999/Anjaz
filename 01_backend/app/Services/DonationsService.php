@@ -90,6 +90,7 @@ class DonationsService
             $donor, $campaign, $amountNormalized, $platformFee, $netToCharity, $isAnonymous, $message,
             &$org,
         ) {
+            $this->guard->assertNotUnderSecurityHold($donor);
             app(ServiceControlRegistry::class)->assertAdmissionOpen(
                 ServiceControlRegistry::DONATIONS,
                 ServiceControlRegistry::SHARED,

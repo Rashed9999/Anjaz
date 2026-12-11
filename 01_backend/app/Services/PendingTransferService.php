@@ -104,6 +104,7 @@ class PendingTransferService
 
         // 4) حجز المبلغ (خصم فعلي من المرسل) + إنشاء pending
         return DB::transaction(function () use ($sender, $recipient, $amount, $fee, $total, $note, $cooldown) {
+            $this->guard->assertNotUnderSecurityHold($sender);
             app(ServiceControlRegistry::class)->assertAdmissionOpen(
                 ServiceControlRegistry::SEND_MONEY,
                 ServiceControlRegistry::SHARED,
