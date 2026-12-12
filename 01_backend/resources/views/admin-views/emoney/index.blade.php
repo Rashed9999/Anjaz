@@ -39,7 +39,9 @@
                     <div class="alert alert-warning small">
                         ⚠️ {{ translate('هذه العملية تُصدر رصيداً مقابل احتياطي خزينة موثق. المرجع والسبب إلزاميان، والقيد المزدوج وسجل التدقيق يُنشآن معاً.') }}
                     </div>
-                    <form method="POST" action="{{ route('admin.emoney.store') }}" onsubmit="return confirm('{{ translate('تأكيد تسجيل طلب الإصدار؟ سيُنشأ قيدٌ مزدوجٌ وسجلُّ تدقيق.') }}')">
+                    <form method="POST" action="{{ route('admin.emoney.store') }}" id="issuance"
+                          data-threshold="{{ \App\Services\MoneyService::normalize((string) config('amial.treasury.approval_threshold', '0')) }}"
+                          data-balance="{{ \App\Services\MoneyService::normalize($balance['unused_balance'] ?? 0) }}">
                         @csrf
                         {{-- AMIAL-TREASURY-SOURCE-001 — **يبدأ الطلبُ من
                              «أين وصل المالُ الحقيقيّ؟»**، والطرفُ المقابلُ
@@ -52,7 +54,7 @@
                             <select name="funding_source" class="form-select" required
                                     data-testid="emoney-funding-source">
                                 @foreach (\App\Services\PlatformTreasuryService::FUNDING_SOURCES as $key => $src)
-                                    <option value="{{ $key }}">{{ $src['label'] }}</option>
+                                    <option data-account="{{ $src['account'] }}" value="{{ $key }}">{{ $src['label'] }}</option>
                                 @endforeach
                             </select>
                             <div class="form-text">
@@ -61,7 +63,7 @@
                         </div>
                         <div class="mb-3">
                             <label class="form-label">{{ translate('المبلغ') }} (ر.ي)</label>
-                            <input type="number" name="amount" step="0.01" min="0" class="form-control form-control-lg"
+                            <input type="number" name="amount" step="0.01" min="0.01" class="form-control form-control-lg"
                                    required placeholder="0.00" style="font-weight:bold;color:var(--amial-primary)">
                         </div>
                         <div class="mb-3">
@@ -74,6 +76,7 @@
                             <textarea name="reason" maxlength="500" class="form-control" rows="2" required
                                       placeholder="توريد نقد موثق إلى خزينة المنصة"></textarea>
                         </div>
+                        <output id="issuance-impact" class="alert alert-info d-block" aria-live="polite"></output>
                         <button type="submit" class="btn w-100 text-white" style="background:var(--amial-primary)">
                             <i class="tio-add-circle"></i> {{ translate('سجّل طلب الإصدار') }}
                         </button>
@@ -83,4 +86,65 @@
         </div>
     </div>
 </div>
+<section class="card p-3 mt-3">
+    <h5>طلبات اعتماد الإصدار</h5>
+    @forelse($issuances as $item)
+        <div class="border-bottom py-2 text-break">
+            {{ $item->request_number }} · سند {{ $item->payload['reference'] ?? '—' }} · {{ $item->payload['amount'] ?? '—' }} ر.ي
+            · {{ ['pending'=>'بانتظار الاعتماد', 'approved'=>'مقبول', 'rejected'=>'مرفوض', 'expired'=>'منتهي', 'failed'=>'تعذّر التنفيذ'][$item->status] ?? $item->status }}
+            @if($item->executed_at)
+                · القيد {{ $linked['treasury:'.hash('sha256', $item->payload['reference'] ?? '')] ?? 'غير مرتبط' }}
+            @endif
+        </div>
+    @empty
+        <small>لا توجد طلبات</small>
+    @endforelse
+    {{ $issuances->links() }}
+    <h5 class="mt-3">قيود الإصدار المنفذة</h5>
+    @foreach($entries as $entry)
+        <div class="border-bottom py-2 text-break">
+            سند {{ $entry->metadata['reference'] ?? '—' }} · {{ $entry->total_amount }} {{ $entry->currency }}
+            · {{ $entry->posted_at }} · القيد {{ $entry->entry_ulid }}
+        </div>
+    @endforeach
+    {{ $entries->links() }}
+</section>
 @endsection
+
+@push('script')
+<script nonce="{{ request()->attributes->get('csp_nonce') }}">
+(() => {
+    const form = document.getElementById('issuance');
+    if (!form) return;
+    const output = document.getElementById('issuance-impact');
+    const units = value => {
+        const [whole, part = ''] = value.replace(/^-/, '').split('.');
+        return (value.startsWith('-') ? -1n : 1n) * BigInt(whole + part.padEnd(4, '0'));
+    };
+    const format = amount => {
+        const digits = String(amount < 0n ? -amount : amount).padStart(5, '0');
+        return (amount < 0n ? '-' : '') + digits.slice(0, -4) + '.' + digits.slice(-4);
+    };
+    function preview() {
+        const raw = form.elements.amount.value;
+        if (!/^\d+(\.\d{1,2})?$/.test(raw) || units(raw) <= 0n) {
+            output.textContent = 'أدخل مبلغاً موجباً حتى منزلتين عشريتين.';
+            return false;
+        }
+        const amount = units(raw);
+        const source = form.elements.funding_source.selectedOptions[0];
+        const mode = amount <= units(form.dataset.threshold) ? 'إصدار مباشر' : 'طلب يحتاج اعتماد مشرف ثانٍ';
+        output.textContent = mode + ' • مدين ' + source.dataset.account + ' • دائن محفظة الإدارة ' + raw +
+            ' ر.ي • الحالي ' + form.dataset.balance + ' ر.ي • الرصيد التقديري بعد الإصدار ' + format(units(form.dataset.balance) + amount) + ' ر.ي';
+        return true;
+    }
+    form.addEventListener('input', preview);
+    form.addEventListener('submit', event => {
+        if (!preview() || !confirm(output.textContent + '\nمرجع السند ' + form.elements.reference.value + '\nهل تؤكد؟')) {
+            event.preventDefault();
+        }
+    });
+    preview();
+})();
+</script>
+@endpush

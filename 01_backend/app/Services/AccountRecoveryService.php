@@ -311,6 +311,10 @@ class AccountRecoveryService
         }
 
         return DB::transaction(function () use ($request, $adminId, $adminNotes) {
+            $request = AccountRecoveryRequest::lockForUpdate()->findOrFail($request->id);
+            if ($request->status !== 'pending_review') {
+                return false;
+            }
             $request->update([
                 'status' => 'approved',
                 'reviewed_by' => $adminId,
@@ -326,7 +330,12 @@ class AccountRecoveryService
                 'security_hold_reason' => 'phone_change_admin_approved',
             ])->save();
 
+            $active = $user->tokens()->where('revoked', false);
+            $revoked = (clone $active)->count();
             $user->tokens->each(fn($t) => $t->revoke());
+            if ($active->exists()) {
+                throw new \RuntimeException('تعذّر إبطال كل رموز الوصول السابقة.');
+            }
             DB::table('users')->where('id', $user->id)->update(['fcm_token' => null]);
 
             AccountSecurityEvent::create([
@@ -337,11 +346,12 @@ class AccountRecoveryService
                 'metadata' => [
                     'request_ulid' => $request->request_ulid,
                     'admin_id' => $adminId,
+                    'revoked_count' => $revoked,
                     'hold_until' => $holdUntil->toIso8601String(),
                 ],
             ]);
 
-            $this->audit->record([
+            $this->audit->recordCritical([
                 'actor_type' => 'admin',
                 'actor_user_id' => $adminId,
                 'subject_type' => 'user',
@@ -371,28 +381,34 @@ class AccountRecoveryService
             return false;
         }
 
-        $request->update([
-            'status' => 'rejected',
-            'reviewed_by' => $adminId,
-            'reviewed_at' => now(),
-            'admin_notes' => $reason,
-        ]);
+        return DB::transaction(function () use ($request, $adminId, $reason) {
+            $request = AccountRecoveryRequest::lockForUpdate()->findOrFail($request->id);
+            if ($request->status !== 'pending_review') {
+                return false;
+            }
+            $request->update([
+                'status' => 'rejected',
+                'reviewed_by' => $adminId,
+                'reviewed_at' => now(),
+                'admin_notes' => $reason,
+            ]);
 
-        $this->audit->record([
-            'actor_type' => 'admin',
-            'actor_user_id' => $adminId,
-            'subject_type' => 'user',
-            'subject_id' => (string)$request->user_id,
-            'action' => 'RECOVERY_REJECTED',
-            'decision_code' => 'RECOVERY_DENIED',
-            'reason' => mb_substr($reason, 0, 255),
-            'severity' => 'warning',
-            'context' => [
-                'request_ulid' => $request->request_ulid,
-            ],
-        ]);
+            $this->audit->recordCritical([
+                'actor_type' => 'admin',
+                'actor_user_id' => $adminId,
+                'subject_type' => 'user',
+                'subject_id' => (string)$request->user_id,
+                'action' => 'RECOVERY_REJECTED',
+                'decision_code' => 'RECOVERY_DENIED',
+                'reason' => mb_substr($reason, 0, 255),
+                'severity' => 'warning',
+                'context' => [
+                    'request_ulid' => $request->request_ulid,
+                ],
+            ]);
 
-        return true;
+            return true;
+        });
     }
 
     /**

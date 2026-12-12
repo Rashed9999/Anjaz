@@ -337,4 +337,26 @@ class AccountRecoveryTest extends TestCase
         // 30 (حديث) + 25 (لا KYC) = 55
         $this->assertGreaterThanOrEqual(55, $req->risk_score);
     }
+
+    public function test_evidence_request_keeps_credentials_and_private_notes_separate(): void
+    {
+        $admin = User::factory()->create(['type' => ADMIN_TYPE, 'is_active' => 1]);
+        app(\App\Services\PlatformRoleService::class)->assign($admin, \App\Services\PlatformRoleService::ADMIN);
+        $user = User::factory()->create(['type' => 2, 'phone' => '+967777111', 'zone_code' => 'SOUTH']);
+        $request = $this->svc->initiateLostPhoneRecovery(
+            $user, '+967777222', ['d.jpg'], 'note', '1.2.3.4', 'Test'
+        );
+        $before = $user->fresh()->only(['phone', 'password', 'security_hold_until']);
+        $url = route('admin.amial.evidence.recovery', ['recovery', $request->request_ulid]);
+        $data = [
+            'missing' => 'legibility', 'internal' => 'private reviewer comment',
+            'due' => now()->addDays(2)->toDateString(), 'revision' => 0,
+        ];
+        $this->actingAs($admin->refresh(), 'user')->post($url, $data)->assertRedirect()->assertSessionHasNoErrors();
+        $this->post($url, $data)->assertSessionHasErrors('evidence');
+        $notice = \App\Models\AmialNotification::where('user_id', $user->id)->where('type', 'evidence_request')->sole();
+        $this->assertStringNotContainsString($data['internal'], $notice->toJson());
+        $this->assertSame($before, $user->fresh()->only(['phone', 'password', 'security_hold_until']));
+        $this->assertSame('pending_review', $request->fresh()->status);
+    }
 }

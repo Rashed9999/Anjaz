@@ -31,7 +31,9 @@ class AccountRecoveryController extends Controller
     {
         $status = $request->query('status', 'pending_review');
         $query = AccountRecoveryRequest::with(['user', 'reviewer'])
-            ->orderByDesc('created_at');
+            ->when($request->boolean('high_risk'), fn ($q) => $q->where('risk_score', '>=', 60))
+            ->orderBy('created_at', $request->boolean('oldest') ? 'asc' : 'desc')
+            ->orderBy('request_ulid');
 
         if ($status !== 'all') {
             $query->where('status', $status);
@@ -46,8 +48,18 @@ class AccountRecoveryController extends Controller
 
         $requests = $query->paginate(20)->withQueryString();
 
+        $evidenceRequests = \App\Models\AuditDecision::where('subject_type', 'recovery')
+            ->where('action', 'REQUEST_EVIDENCE')->whereIn('subject_id', $requests->getCollection()->pluck('request_ulid'))
+            ->orderByDesc('id')->get()->unique('subject_id')->keyBy('subject_id');
+
+        $revocations = \App\Models\AccountSecurityEvent::where('event_type', 'PHONE_CHANGE_ADMIN_APPROVED')
+            ->whereIn('user_id', $requests->getCollection()->pluck('user_id'))
+            ->get(['metadata'])->keyBy(fn ($event) => $event->metadata['request_ulid'] ?? '');
+
         return view('admin-views.amial.recovery.index', [
+            'revocations' => $revocations,
             'requests' => $requests,
+            'evidenceRequests' => $evidenceRequests,
             'filteredUserId' => $userId > 0 ? $userId : null,
         ]);
     }

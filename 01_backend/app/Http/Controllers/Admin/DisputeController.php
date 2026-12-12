@@ -61,7 +61,10 @@ class DisputeController extends Controller
             ->paginate(Helpers::pagination_limit())
             ->appends($queryParam);
 
-        return view('admin-views.disputes.index', compact('disputes', 'transactionType', 'search', 'senderType'));
+        $journals = \App\Models\Ledger\LedgerJournalEntry::where('source_type', 'dispute_resolution')
+            ->whereIn('source_id', $disputes->getCollection()->pluck('trx_id')->filter())
+            ->pluck('entry_ulid', 'source_id');
+        return view('admin-views.disputes.index', compact('journals', 'disputes', 'transactionType', 'search', 'senderType'));
     }
 
     public function changeStatus(Request $request): RedirectResponse
@@ -69,7 +72,8 @@ class DisputeController extends Controller
         $request->validate([
             'dispute_id' => 'required|exists:disputes,id',
             'status' => 'required|in:approved,disputed,denied',
-            'denied_note' => 'nullable|string|max:150',
+            'denied_note' => 'required_if:status,denied|nullable|string|min:5|max:150',
+            'expected_status' => 'sometimes|in:pending,approved',
         ]);
 
         $dispute = Dispute::find($request->dispute_id);
@@ -93,28 +97,37 @@ class DisputeController extends Controller
             return back();
         }
 
-        $dispute->status = $request->status;
-
-        if ($request->status == 'denied') {
-            $dispute->denied_note = $request->denied_note;
-        }
-
-        // ══════════════════════════════════════════════════════════════
-        // AMIAL-WRONG-TRANSFER-001 — **الحفظُ وحركةُ المال في معاملةٍ واحدة.**
-        //
-        // **الثمنُ الذي دُفع:** كان `$dispute->save()` يجري هنا **قبل**
-        // `disputeTransaction()` وبلا `try/catch`. فإن سقطت حركةُ المال —
-        // ورصيدُ المتنازَع عليه صِفرٌ لأنّه أنفقه، وهي الحالةُ الأشيع —
-        // خرج الاستثناءُ صفحةَ ٥٠٠ **والملفُّ محفوظٌ «disputed»**.
-        //
-        // فالسجلُّ يقول «حُلّ» ولا ريالَ تحرّك، ويُغلَق الملفُّ على المشتكي
-        // إلى الأبد. **وسجلٌّ ماليٌّ يكذب أسوأ من سجلٍّ لا يوجد.**
-        //
-        // والعلاجُ معاملةٌ واحدةٌ تضمّ الاثنين: إمّا حُفظ الملفُّ وتحرّك
-        // المالُ معاً، وإمّا لم يقع شيءٌ **وقيل السببُ بالعربيّة**.
-        // ══════════════════════════════════════════════════════════════
         try {
-            DB::transaction(function () use ($dispute, $request) {
+            $dispute = DB::transaction(function () use ($dispute, $request) {
+                $dispute = Dispute::lockForUpdate()->findOrFail($dispute->id);
+                $before = $dispute->status;
+                if (!in_array($before, ['pending', 'approved'], true)
+                    || $before === $request->status
+                    || $request->input('expected_status', $before) !== $before) {
+                    throw new \DomainException('تغيّرت حالة البلاغ. حدّث الصفحة قبل اتخاذ القرار.');
+                }
+                if ($request->status === 'disputed') {
+                    $original = \App\Models\Transaction::whereKey($dispute->transaction_id)
+                        ->where('transaction_id',$dispute->trx_id)->lockForUpdate()->first();
+                    if (!$original || (int)$original->from_user_id !== (int)$dispute->sender_id
+                        || (int)$original->to_user_id !== (int)$dispute->disputed_user_id
+                        || bccomp((string)$dispute->getRawOriginal('amount'),'0',4) <= 0
+                        || bccomp((string)$original->debit,(string)$dispute->getRawOriginal('amount'),4) !== 0
+                        || \App\Models\Ledger\LedgerJournalEntry::where('source_type','dispute_resolution')
+                            ->where('source_id',$dispute->trx_id)->lockForUpdate()->first()) {
+                        throw new \DomainException('العملية الأصلية غير مطابقة أو سبق رد المبلغ. راجع القيود.');
+                    }
+                }
+                $dispute->status = $request->status;
+                if ($request->status === 'denied') {
+                    $dispute->denied_note = $request->denied_note;
+                }
+                app(\App\Services\AuditService::class)->recordCritical([
+                    'actor_type' => 'admin', 'actor_user_id' => $request->user()->id,
+                    'subject_type' => 'dispute', 'subject_id' => $dispute->id,
+                    'action' => 'dispute.'.$request->status, 'decision_code' => strtoupper($request->status), 'severity' => 'warning',
+                    'context' => ['previous' => $before, 'amount' => (string) $dispute->amount],
+                ]);
                 $dispute->save();
 
                 if ($request->status == 'disputed') {
@@ -122,10 +135,14 @@ class DisputeController extends Controller
                         ref_transaction_id: $dispute->trx_id,
                         dispute_claimed_user_id: $dispute->sender_id,
                         disputed_user_id: $dispute->disputed_user_id,
-                        amount: $dispute->amount,
+                        amount: (string)$dispute->getRawOriginal('amount'),
                     );
                 }
+                return $dispute;
             }, 3);
+        } catch (\DomainException $e) {
+            Toastr::error($e->getMessage());
+            return back();
         } catch (\App\Exceptions\InsufficientBalanceException $e) {
             // **الرسالةُ تقول ما العمل، لا «خطأ ما».**
             Toastr::error(
@@ -138,7 +155,7 @@ class DisputeController extends Controller
             \Illuminate\Support\Facades\Log::error(
                 'AMIAL-DISPUTE: تعذّر حسمُ النزاع '.$dispute->id.' — '.$e->getMessage());
 
-            Toastr::error('تعذّر حسمُ النزاع، ولم يتغيّر شيء: '.$e->getMessage());
+            Toastr::error('تعذّر حسم النزاع. راجع سجل الأخطاء.');
 
             return back();
         }

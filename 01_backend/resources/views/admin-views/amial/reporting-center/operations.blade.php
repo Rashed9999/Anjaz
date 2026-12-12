@@ -88,13 +88,19 @@
             @foreach($reviews as $review)
                 <article class="border rounded p-2 my-2">
                     <strong>{{ $topics[$review->topic] }} · {{ $review->reference }} · {{ $states[$review->state] }}</strong>
-                    <div class="small">المسؤول #{{ $review->owner_id }} · {{ $review->updated_at }}</div>
+                    <div class="small">المسؤول #{{ $review->owner_id }} ·
+                        @if($review->due_on ?? null)
+                            <strong class="{{ $review->due_on < today()->toDateString() && $review->state !== 'closed' ? 'text-danger' : '' }}">المهلة {{ $review->due_on }}</strong>
+                        @endif
+                        · {{ $review->updated_at }}</div>
                     <p class="text-break">{{ $review->note }}</p>
                     <form method="post" action="{{ route($prefix.'reviews') }}">
                         @csrf
                         @foreach(['topic','reference','revision'] as $field)
                             <input type="hidden" name="{{ $field }}" value="{{ $review->$field }}">
                         @endforeach
+                        <label>تعديل المهلة<input class="form-control" type="date" name="due_on" min="{{ today()->toDateString() }}"></label>
+                        <label>إسناد للموظف رقم<input class="form-control" type="number" name="owner_id" min="1" value="{{ $review->owner_id }}"></label>
                         <input required name="note" minlength="12" maxlength="500" class="form-control mb-2" placeholder="سبب القرار أو دليل المعالجة">
                         @if($review->state === 'closed')
                             <button name="state" value="open" class="btn btn-sm btn-outline-primary">إعادة الفتح</button>

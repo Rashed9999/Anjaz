@@ -356,6 +356,20 @@ class SettlementEngineTest extends TestCase
         $this->svc->startProcessing($s, $agent);
     }
 
+    public function test_reusing_a_bank_reference_cannot_complete_a_second_settlement(): void
+    {
+        $this->createCompleted();
+        $s = $this->svc->create($this->revenueWallet->id, $this->partner->id, '100000', $this->admin);
+        $s = $this->approveFully($this->svc->submit($s, $this->admin));
+        $s = $this->svc->startProcessing($s, $this->admin);
+        try {
+            $this->svc->complete($s, $this->admin, ' ref-001 ');
+            $this->fail('Duplicate transfer reference accepted');
+        } catch (\DomainException $e) {
+            $this->assertSame(Settlement::STATUS_PROCESSING, $s->fresh()->status);
+        }
+    }
+
     private function createCompleted(): Settlement
     {
         $s = $this->svc->create($this->revenueWallet->id, $this->partner->id, '100000', $this->admin);

@@ -185,6 +185,8 @@ class AmlInvestigationService
         }
 
         return DB::transaction(function () use ($inv, $actor, $action, $reason) {
+            $inv = AmlInvestigation::whereKey($inv->id)->lockForUpdate()->firstOrFail();
+            $this->assertOpen($inv);
             // الإجراء يُنفَّذ فعلاً لا يُسجَّل وحسب. وإجراءٌ يُكتب في الخطّ
             // الزمنيّ ولا يقع هو أخطر من عدمه: من يقرأ الملفّ يظنّ الحساب
             // مجمَّداً وهو يعمل.
@@ -222,17 +224,38 @@ class AmlInvestigationService
     {
         $subject = User::find($inv->subject_user_id);
         if (!$subject) {
-            return;
+            throw new DomainException('الحساب المرتبط بالقضية غير موجود.');
         }
 
         match ($action) {
             'freeze_account' => $this->freezeAccount($subject),
+            'freeze_transaction' => $this->holdTransfer($inv, $actor),
+            'request_source_of_funds' => \App\Models\AmialNotification::create([
+                'user_id'=>$subject->id,'type'=>'evidence_request','title'=>'استكمال مستندات الحساب',
+                'body'=>'يرجى تقديم إثبات مصدر الأموال عبر الدعم الرسمي. لا تشارك رموز الدخول.',
+            ]),
             'request_kyc' => $this->kycUpdates->request($subject, $actor, 'aml_investigation'),
             'blacklist' => $this->blacklist($subject, $inv),
-            // التصعيد وطلب مصدر الأموال وتجميد العملية: أثرُها في الملفّ
-            // وفي إشعار العميل، لا في حالة الحساب.
             default => null,
         };
+    }
+
+    private function holdTransfer(AmlInvestigation $inv, User $actor): void
+    {
+        if (!$actor->hasPlatformPermission('platform.aml.decide') || $inv->opened_from !== 'flagged_transaction') {
+            throw new \DomainException('يتطلب تعليق التحويل صلاحية القرار وقضية مرتبطة بعملية محددة.');
+        }
+        $flag = AmlFlaggedTransaction::where('flag_ulid', $inv->source_ulid)->first();
+        $transfer = $flag?->transaction_ulid
+            ? \App\Models\PendingTransfer::where('transfer_ulid', $flag->transaction_ulid)
+                ->where('sender_user_id', $inv->subject_user_id)->lockForUpdate()->first()
+            : null;
+        if (!$transfer || $transfer->status !== 'holding' || bccomp((string) $transfer->amount, (string) $flag->amount, 4) !== 0) {
+            throw new \DomainException('لم يُعثر على تحويل معلّق مطابق. لم يُسجّل أي تجميد.');
+        }
+        $scope = 'transfer:'.$transfer->id;
+        $row = OperationControl::row($scope);
+        OperationControl::change($scope, $actor, $row->revision, 'pause', 'AML '.$inv->case_number);
     }
 
     private function freezeAccount(User $user): void

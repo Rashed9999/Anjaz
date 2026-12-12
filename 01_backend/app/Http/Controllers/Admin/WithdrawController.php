@@ -37,7 +37,7 @@ class WithdrawController extends Controller
 
         $method = $request->withdrawal_method;
         $withdrawRequests = $this->withdrawRequest->with('user', 'withdrawal_method')
-            ->when($request->has('search'), function ($query) use ($request) {
+            ->when($request->filled('search'), function ($query) use ($request) {
                 $key = explode(' ', $request['search']);
 
                 $userIds = $this->user->where(function ($q) use ($key) {
@@ -59,11 +59,18 @@ class WithdrawController extends Controller
                 return $query->where('withdrawal_method_id', $request->withdrawal_method);
             });
 
-        $queryParam = ['search' => $request['search'], 'request_status' => $request['request_status']];
-        $withdrawRequests = $withdrawRequests->latest()->paginate(Helpers::pagination_limit())->appends($queryParam);
+        $queryParam = $request->only(['search', 'request_status', 'withdrawal_method', 'oldest']);
+        $pending = (clone $withdrawRequests)->where('request_status', 'pending')
+            ->selectRaw('COUNT(*) AS pending_count, COALESCE(SUM(amount + COALESCE(admin_charge, 0)), 0) AS pending_sum')
+            ->first();
+        $withdrawRequests = $withdrawRequests->orderBy('created_at', $request->boolean('oldest') ? 'asc' : 'desc')->orderBy('id')->paginate(Helpers::pagination_limit())->appends($queryParam);
         $withdrawalMethods = $this->withdrawalMethod->latest()->get();
 
-        return view('admin-views.withdraw.index', compact('withdrawRequests', 'withdrawalMethods', 'method', 'search', 'requestStatus'));
+        $evidenceRequests = \App\Models\AuditDecision::where('subject_type', 'withdraw')
+            ->where('action', 'REQUEST_EVIDENCE')->whereIn('subject_id', $withdrawRequests->getCollection()->pluck('id')->map(fn ($id) => (string) $id))
+            ->orderByDesc('id')->get()->unique('subject_id')->keyBy('subject_id');
+
+        return view('admin-views.withdraw.index', compact('evidenceRequests', 'pending', 'withdrawRequests', 'withdrawalMethods', 'method', 'search', 'requestStatus'));
     }
 
     public function status_update(Request $request): RedirectResponse
@@ -71,6 +78,8 @@ class WithdrawController extends Controller
         $request->validate([
             'request_id' => 'required',
             'request_status' => 'required|in:approve,deny',
+            'payout_reference' => 'sometimes|nullable|string|min:3|max:80',
+            'admin_note' => 'nullable|string|max:140',
         ]);
 
         $withdrawRequest = $this->withdrawRequest->with(['user'])->find($request['request_id']);
@@ -182,9 +191,12 @@ class WithdrawController extends Controller
                         throw new \App\Exceptions\WithdrawAlreadyProcessedException();
                     }
 
+                    \App\Services\OperationControl::check('payout:method-'.$fresh->id);
                     $withdrawRequest->request_status = 'approved';
                     $withdrawRequest->is_paid = 1;
-                    $withdrawRequest->admin_note = $request->admin_note ?? null;
+                    $withdrawRequest->admin_note = $request->filled('payout_reference')
+                        ? trim('مرجع الصرف '.$request->payout_reference.' · '.$request->admin_note)
+                        : $request->admin_note;
                     $withdrawRequest->save();
                 });
             } catch (\App\Exceptions\WithdrawAlreadyProcessedException $e) {
@@ -215,7 +227,7 @@ class WithdrawController extends Controller
     {
         $withdrawRequests = $this->withdrawRequest
             ->with('user', 'withdrawal_method')
-            ->when($request->has('search'), function ($query) use ($request) {
+            ->when($request->filled('search'), function ($query) use ($request) {
                 $key = explode(' ', $request['search']);
 
                 $userIds = $this->user->where(function ($q) use ($key) {

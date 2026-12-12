@@ -734,6 +734,7 @@ class TransactionController extends Controller
 
         $insufficientBalance = false;
         DB::transaction(function () use ($request, $amount, $charge, $totalAmount, $values, &$insufficientBalance) {
+            \App\Services\OperationControl::withdraw((string) (int) $request->withdrawal_method_id, $amount);
             $userEmoney = $this->eMoney
                 ->where('user_id', $request->user()->id)
                 ->lockForUpdate()

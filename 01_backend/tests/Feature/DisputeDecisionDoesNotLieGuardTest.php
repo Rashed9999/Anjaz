@@ -227,4 +227,19 @@ class DisputeDecisionDoesNotLieGuardTest extends TestCase
             'comment' => 'حوّلتُ إلى رقمٍ لا أعرفه',
         ]);
     }
+
+    public function test_accepted_claim_can_be_decided_once_and_only_from_current_screen(): void
+    {
+        $claim = $this->openDispute('100000');
+        $url = route('admin.disputes.change-status');
+        $this->actingAs($this->admin, 'user');
+        $decision = ['dispute_id' => $claim->id, 'status' => 'denied', 'denied_note' => 'تمت مراجعة الإثبات'];
+        $this->post($url, ['dispute_id' => $claim->id, 'status' => 'approved'])->assertRedirect();
+        $this->post($url, $decision + ['expected_status' => 'pending'])->assertRedirect();
+        $this->assertSame('approved', $claim->fresh()->status);
+        $this->post($url, $decision + ['expected_status' => 'approved'])->assertRedirect();
+        $this->post($url, ['dispute_id' => $claim->id, 'status' => 'approved'])->assertRedirect();
+        $this->assertSame('denied', $claim->fresh()->status);
+        $this->assertSame(0, Transaction::where('transaction_type', ADDED_DISPUTE_MONEY)->count());
+    }
 }

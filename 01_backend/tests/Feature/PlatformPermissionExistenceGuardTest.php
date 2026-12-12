@@ -41,12 +41,10 @@ class PlatformPermissionExistenceGuardTest extends TestCase
         $codes = [];
 
         foreach (Route::getRoutes() as $route) {
-            foreach ($route->gatherMiddleware() as $mw) {
-                if (! is_string($mw) || ! str_starts_with($mw, 'platform:')) {
-                    continue;
+            foreach (\App\Http\Middleware\PlatformPermissionMiddleware::routePermissionSets($route->gatherMiddleware()) as $set) {
+                foreach ($set as $code) {
+                    $codes[$code][] = $route->getName() ?: $route->uri();
                 }
-
-                $codes[substr($mw, strlen('platform:'))][] = $route->getName() ?: $route->uri();
             }
         }
 

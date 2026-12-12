@@ -103,13 +103,23 @@ class PendingTransferService
         }
 
         // 4) حجز المبلغ (خصم فعلي من المرسل) + إنشاء pending
-        return DB::transaction(function () use ($sender, $recipient, $amount, $fee, $total, $note, $cooldown) {
+        $transferUlid = (string) Str::ulid();
+        if (config('amial.aml.enabled', false) && in_array('send_money', (array) config('amial.aml.screened_types', []), true)) {
+            $decision = app(AmlScreeningService::class)->screen(new \App\Aml\TransactionContext(
+                actorUserId: $sender->id, counterpartyUserId: $recipient->id,
+                transactionType: 'send_money', amount: $amount, timestamp: now(),
+                transactionUlid: $transferUlid, ipAddress: request()?->ip(),
+            ));
+            if (!$decision->shouldExecuteTransaction()) {
+                throw new RuntimeException('تعذر بدء التحويل وفق سياسة الامتثال.');
+            }
+        }
+        return DB::transaction(function () use ($sender, $recipient, $amount, $fee, $total, $note, $cooldown, $transferUlid) {
             $this->guard->assertNotUnderSecurityHold($sender);
             app(ServiceControlRegistry::class)->assertAdmissionOpen(
                 ServiceControlRegistry::SEND_MONEY,
                 ServiceControlRegistry::SHARED,
             );
-            $transferUlid = (string) Str::ulid();
 
             // خصم المرسل (المال محجوز الآن، لا يملكه أحد)
             $this->guard->debit($sender->id, $total, "pending_transfer_hold:{$transferUlid}");
@@ -234,6 +244,9 @@ class PendingTransferService
             if ($locked->status !== 'holding') {
                 // سبق إلغاؤه أو تسليمه — لا شيء نفعله
                 return ['transfer' => $locked->fresh(), 'delivered' => false];
+            }
+            if (OperationControl::read('transfer:'.$locked->id)['paused'] ?? false) {
+                return ['transfer' => $locked, 'delivered' => false];
             }
             if ($locked->releasable_at->isFuture()) {
                 throw new RuntimeException('النافذة لم تنتهِ بعد');

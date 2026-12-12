@@ -373,4 +373,23 @@ class FamilyFundServiceTest extends TestCase
         ], $attributes));
     }
 
+    public function test_holding_disbursement_keeps_deposits_open_and_prevents_pending_payment(): void
+    {
+        $fund = $this->service->create($this->owner, 'Test Fund', null, true);
+        $membership = $this->service->inviteMember($fund, $this->owner, $this->memberUser->phone);
+        $this->service->acceptInvitation($membership, $this->memberUser);
+        $this->service->contribute($fund, $this->memberUser, '300.0000');
+        $tx = $this->service->proposeDisbursement($fund, $this->memberUser, $this->memberUser, '50.0000');
+        $admin = \App\Models\User::factory()->create(['type'=>ADMIN_TYPE]);
+        \App\Services\OperationControl::change('disburse:'.$fund->id,$admin,0,'pause','Investigate pending payment');
+        $this->service->contribute($fund, $this->memberUser, '10.0000');
+        $balance = $fund->fresh()->balance;
+        try {
+            $this->service->approveDisbursement($tx, $this->owner);
+            $this->fail('Frozen disbursement was approved');
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            $this->assertSame('pending_approval',$tx->fresh()->status);
+            $this->assertSame($balance,$fund->fresh()->balance);
+        }
+    }
 }

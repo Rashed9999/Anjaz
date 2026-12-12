@@ -154,6 +154,7 @@
                 @include('admin-views.amial.control-center.partials.quick')
             @endif
 
+            @include('admin-views.amial.operations-link')
             @yield('content')
         </main>
     </div>
