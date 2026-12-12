@@ -189,11 +189,7 @@ class TwoFactorAuthService
             if (hash_equals($expected, $code)) {
                 // replay protection: تأكد أن هذا الـ step لم يُستخدم
                 $replayKey = 'totp_used:' . md5($secret) . ":{$step}";
-                if (Cache::has($replayKey)) {
-                    return false; // أُستخدم مسبقاً
-                }
-                Cache::put($replayKey, true, self::PERIOD * 2);
-                return true;
+                return Cache::add($replayKey, true, self::PERIOD * (2 * self::WINDOW_TOLERANCE + 1));
             }
         }
 

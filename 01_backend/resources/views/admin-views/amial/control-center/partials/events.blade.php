@@ -7,6 +7,11 @@
             @foreach($events->take(12) as $event)
                 <div class="acc-audit-row">
                     <strong>{{ [
+                        'CANCELLED' => 'ألغى مقدّم الطلب طلبه',
+                        'SUPERSEDED' => 'حلّ قرار فوري محل الطلب',
+                        'PAUSE_NEW' => 'توقّف استقبال العمليات الجديدة',
+                        'EMERGENCY_LOCK' => 'قفل طوارئ للعمليات الجديدة',
+                        'MAINTENANCE' => 'وضع الصيانة',
                         'REQUESTED' => 'طُلب تغيير تشغيلي',
                         'ENABLED' => 'تم تشغيل الخدمة',
                         'DISABLED' => 'تم إيقاف الخدمة',

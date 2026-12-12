@@ -113,7 +113,7 @@ class FeatureFlagService
     /** كل الميزات مع حالتها وتراكمها المالي الحيّ (للوحة). */
     public function overview(): array
     {
-        return FeatureFlag::orderBy('category')->orderBy('name_ar')->get()->map(function (FeatureFlag $f) {
+        return FeatureFlag::query()->useWritePdo()->orderBy('category')->orderBy('name_ar')->get()->map(function (FeatureFlag $f) {
             $out = $this->outstandingBalance($f->key);
             return [
                 'key' => $f->key,
