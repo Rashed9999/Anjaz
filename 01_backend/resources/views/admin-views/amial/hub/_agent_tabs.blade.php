@@ -139,7 +139,13 @@
         </div>
     </div>
 
+    @error('review')<div class="alert alert-warning">{{ $message }}</div>@enderror
+    @if(session('success'))<div class="alert alert-success">{{ session('success') }}</div>@endif
     <div id="stl-detail" class="mt-3"></div>
+    <div id="custody-history"></div>
+    <div id="agent-review" hidden>
+        @include('admin-views.amial.review-start', ['topic' => 'reconciliation', 'reference' => '', 'inventory'=>true, 'caption'=>'فتح ملف وطلب إثبات الجرد'])
+    </div>
 </div>
 
 @push('script')
@@ -366,11 +372,47 @@
         const b = e.target.closest('[data-stl]');
         if (!b) return;
         const box = document.getElementById('stl-detail');
+        const review = document.getElementById('agent-review');
+        review.hidden = true;
+        document.getElementById('custody-history').replaceChildren();
+        box.dataset.agent = b.dataset.stl;
         box.innerHTML = '<div class="text-muted small">جارٍ التحميل…</div>';
 
         const j = await get(`${base}/agents/${b.dataset.stl}/settlement.json`);
+        if (box.dataset.agent !== b.dataset.stl) return;
         const p = j.position, d = j.daily;
+        const form = review.querySelector('form');
+        if (form && String(p.agent.id) === b.dataset.stl) {
+            form.reset();
+            const branch = form.elements.inventory_branch;
+            branch.replaceChildren(...j.branches.map(x => new Option(x.name + ' #' + x.id, x.id)));
+            branch.onchange = () => {
+                form.elements.reference.value = 'custody-' + p.agent.id + '-' + d.date.replaceAll('-', '') + '-' + branch.value;
+                form.elements.note.value = 'فرق النقد الإجمالي ' + p.cash.difference + ' · فرق الرصيد الإلكتروني ' + p.float.difference +
+                    ' · الفرع #' + branch.value + ' · تاريخ الجرد ' + d.date;
+            };
+            branch.onchange();
+            review.hidden = !j.branches.length;
+        }
         const fb = p.float.breakdown, cb = p.cash.breakdown;
+        const history = document.getElementById('custody-history');
+        history.replaceChildren();
+        const refresh = document.createElement('button');
+        refresh.type = 'button';
+        refresh.className = 'btn btn-sm btn-outline-primary';
+        refresh.textContent = 'إعادة المطابقة دون إغلاق الملف';
+        refresh.onclick = () => { if (b.isConnected) b.click(); else loadSettlement(); };
+        history.append(refresh);
+        const details = document.createElement('details');
+        const summary = document.createElement('summary');
+        summary.textContent = 'آخر 100 حركة نقدية للفروع في ' + d.date;
+        details.append(summary);
+        for (const move of j.movements) {
+            const line = document.createElement('div');
+            line.textContent = 'فرع #' + move.branch_id + ' · ' + move.direction + ' · ' + move.amount + ' · ' + move.reason + ' · ' + (move.reference || move.id);
+            details.append(line);
+        }
+        history.append(details);
 
         box.innerHTML = `
             <div class="card stat-card p-3">

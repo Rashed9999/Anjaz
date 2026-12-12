@@ -104,6 +104,7 @@ class WithdrawController extends Controller
         try {
             DB::beginTransaction();
 
+            \App\Services\OperationControl::withdraw((string) (int) $request->withdrawal_method_id, $amount);
             $merchantEmoney = $this->eMoney
                 ->where('user_id', auth()->user()->id)
                 ->lockForUpdate()

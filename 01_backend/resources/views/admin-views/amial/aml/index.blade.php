@@ -560,13 +560,15 @@
                 <td class="fw-bold">${esc(f.amount)}</td>
                 <td><span class="badge bg-${f.total_risk_score >= 70 ? 'danger' : (f.total_risk_score >= 40 ? 'warning text-dark' : 'secondary')}">${esc(f.total_risk_score)}</span></td>
                 <td class="small">${reasons}</td>
-                <td class="small ${waitClass(f.created_at)}">${waited(f.created_at)}</td>
+                <td class="small ${waitClass(f.created_at)}">${f.reviewed_at ? 'المراجع #' + esc(f.reviewed_by_admin_id) + ' · ' + esc(f.review_minutes) + ' دقيقة' : waited(f.created_at)}</td>
                 <td class="text-nowrap">
                     <button class="btn btn-sm btn-outline-secondary js-aml-profile" data-user="${f.actor_user_id}">ملفّ الخطر</button>
-                    <button class="btn btn-sm btn-outline-dark js-aml-open-case" data-ulid="${esc(f.flag_ulid)}">فتح قضية</button>
+                    ${f.investigation_id
+                        ? '<button class="btn btn-sm btn-outline-dark js-aml-case" data-id="' + esc(f.investigation_id) + '">القضية #' + esc(f.investigation_id) + '</button>'
+                        : '<button class="btn btn-sm btn-outline-dark js-aml-open-case" data-ulid="' + esc(f.flag_ulid) + '">فتح قضية</button>'}
                 </td>
                 <td>${pending
-                    ? `<button class="btn btn-sm btn-success js-aml-flag" data-do="approve" data-ulid="${esc(f.flag_ulid)}">اعتماد</button>
+                    ? `<button class="btn btn-sm btn-success js-aml-flag" data-do="approve" data-ulid="${esc(f.flag_ulid)}">اعتماد المراجعة</button>
                        <button class="btn btn-sm btn-outline-danger js-aml-flag" data-do="reject" data-ulid="${esc(f.flag_ulid)}">رفض</button>`
                     : `<span class="badge bg-${f.current_status === 'approved_by_admin' ? 'success' : 'dark'}">${f.current_status === 'approved_by_admin' ? 'معتمَدة' : 'مرفوضة'}</span>`}</td>
             </tr>`;
@@ -583,7 +585,7 @@
         const isApprove = b.dataset.do === 'approve';
         // السبب إلزاميّ في الطرفين: القرار يُراجَع لاحقاً من مدقّق لا يعرف
         // ما دار في الغرفة يوم اتُّخذ.
-        const note = prompt((isApprove ? 'سبب الاعتماد' : 'سبب الرفض') + ' (إلزامي — 10 أحرف على الأقل، يُسجَّل في التدقيق):');
+        const note = prompt('مراجعة فقط دون تنفيذ مالي — ' + b.dataset.ulid + '\n' + (isApprove ? 'سبب الاعتماد' : 'سبب الرفض') + ' (إلزامي — 10 أحرف على الأقل، يُسجَّل في التدقيق):');
         if (!note || note.trim().length < 10) { alert('السبب إلزامي (10 أحرف على الأقل)'); return; }
         const j = await send(`/flagged/${b.dataset.ulid}/${b.dataset.do}`, {note: note.trim()});
         alert(j.message || (j.success ? 'تم' : 'فشل'));
@@ -748,6 +750,7 @@
         if (!b) return;
         const j = await get('/investigations/' + b.dataset.id);
         if (!j.success) return;
+        bootstrap.Tab.getOrCreateInstance(document.querySelector('[data-bs-target="#aml-tab-cases"]')).show();
         renderCase(j.meta);
     });
 

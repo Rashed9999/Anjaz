@@ -241,10 +241,26 @@ class AdminAgentNetworkController extends Controller
     /** تسليماتٌ لم يؤكّدها مستلِمُها بعد — الأقدمُ أوّلاً. */
     public function pendingHandovers(): JsonResponse
     {
+        $disputes = \Illuminate\Support\Facades\DB::table('cash_handovers')
+            ->where('status', 'disputed')->orderByDesc('updated_at')->limit(200)
+            ->get(['handover_ulid', 'amount', 'reference', 'dispute_reason', 'updated_at']);
+        $reviews = \Illuminate\Support\Facades\DB::table('report_reviews')
+            ->where('topic', 'reconciliation')
+            ->whereIn('reference', $disputes->map(fn ($row) => 'handover-'.$row->handover_ulid))
+            ->get(['reference', 'state', 'due_on', 'owner_id'])->keyBy('reference');
+        foreach ($disputes as $dispute) {
+            $dispute->review = $reviews['handover-'.$dispute->handover_ulid] ?? null;
+        }
+
         return new JsonResponse([
             'success' => true, 'code' => 'OK', 'message' => 'OK', 'errors' => (object) [],
             'meta' => [
-                'items' => app(\App\Services\CashHandoverService::class)->unconfirmed(),
+                'disputes' => $disputes,
+                'items' => array_map(static function ($row) {
+                    $row['has_evidence'] = !empty($row['evidence_path']);
+                    unset($row['evidence_path']);
+                    return $row;
+                }, app(\App\Services\CashHandoverService::class)->unconfirmed()),
                 'directions' => \App\Services\CashHandoverService::DIRECTIONS,
             ],
         ]);
@@ -271,8 +287,33 @@ class AdminAgentNetworkController extends Controller
     public function disputeHandover(Request $request, string $ulid): JsonResponse
     {
         try {
-            $row = app(\App\Services\CashHandoverService::class)
-                ->dispute($ulid, $request->user(), (string) $request->input('reason', ''));
+            $data = $request->validate([
+                'reason' => 'required|string|min:5|max:500',
+                'due_on' => 'required|date_format:Y-m-d|after_or_equal:today',
+            ]);
+            $row = \Illuminate\Support\Facades\DB::transaction(function () use ($request, $ulid, $data) {
+                $actor = $request->user();
+                $handover = \Illuminate\Support\Facades\DB::table('cash_handovers')
+                    ->where('handover_ulid', $ulid)->lockForUpdate()->first();
+                if (!$handover || $handover->status !== 'pending') {
+                    throw new \DomainException('سبق اتخاذ قرار على التسليم.');
+                }
+                $row = app(\App\Services\CashHandoverService::class)->dispute($ulid, $actor, $data['reason']);
+                $key = ['topic' => 'reconciliation', 'reference' => 'handover-'.$ulid];
+                $saved = \Illuminate\Support\Facades\DB::table('report_reviews')->insertOrIgnore($key + [
+                    'state' => 'open', 'owner_id' => $actor->id, 'note' => $data['reason'],
+                    'due_on' => $data['due_on'], 'revision' => 1, 'created_at' => now(), 'updated_at' => now(),
+                ]);
+                if (!$saved) {
+                    throw new \DomainException('ملف المتابعة موجود مسبقًا. راجع مركز التقارير.');
+                }
+                app(\App\Services\AuditService::class)->recordCritical([
+                    'actor_type' => 'admin', 'actor_user_id' => $actor->id, 'subject_type' => 'cash_handover',
+                    'subject_id' => $ulid, 'action' => 'HANDOVER_DISPUTED', 'decision_code' => 'OPEN',
+                    'reason' => mb_substr($data['reason'], 0, 255), 'context' => ['due_on' => $data['due_on']],
+                ]);
+                return $row;
+            });
         } catch (\DomainException $e) {
             return $this->error('HANDOVER_DISPUTE_REJECTED', $e->getMessage(), 422);
         }

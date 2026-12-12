@@ -235,4 +235,22 @@ class CashHandoverTest extends TestCase
         $this->assertGreaterThanOrEqual(70, $list[0]['age_hours'],
             'عمرُ التسليم غيرُ محسوب — والرقمُ وحدَه لا يقول كم انتظر');
     }
+
+    public function test_admin_dispute_opens_a_single_case_and_blocks_conflicting_receipt(): void
+    {
+        $admin = $this->admin();
+        app(\App\Services\PlatformRoleService::class)->assign($admin, \App\Services\PlatformRoleService::ADMIN);
+        $this->actingAs($admin->refresh(), 'user');
+        $h = $this->svc()->open('agent_to_platform', '1000', $this->agent(), null, $this->admin());
+        $id = $h['handover_ulid'];
+        $data = ['reason' => 'المبلغ غير مطابق للجرد', 'due_on' => now()->addDay()->toDateString()];
+        $url = route('admin.amial.cash-handovers.dispute', $id);
+        $this->postJson($url, $data)->assertOk();
+        $this->postJson($url, $data)->assertStatus(422);
+        $this->postJson(route('admin.amial.cash-handovers.confirm', $id))->assertStatus(422);
+        $this->assertSame(1, DB::table('report_reviews')->where('reference', 'handover-'.$id)->count());
+        $this->assertDatabaseHas('cash_handovers', [
+            'handover_ulid' => $id, 'status' => 'disputed', 'dispute_reason' => $data['reason'],
+        ]);
+    }
 }

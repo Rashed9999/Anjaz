@@ -75,6 +75,10 @@
             {{-- AMIAL-SAFEPAY-EVIDENCE-001: الأدلّة قبل القرار لا بعده --}}
             <div class="fw-bold mb-2">الأدلّة المرفوعة</div>
             <div id="d-evidence" class="mb-3"></div>
+            <div id="response-due"></div>
+            <div id="response-tracker" hidden>
+                @include('admin-views.amial.review-start', ['topic'=>'transaction-exceptions', 'reference'=>'', 'caption'=>'تحديد مهلة الرد ومسؤول المتابعة'])
+            </div>
 
             <div class="fw-bold mb-2">سجلّ الأحداث</div>
             <ul class="list-group mb-3" id="d-events" style="max-height:200px;overflow-y:auto"></ul>
@@ -356,6 +360,8 @@
 
     async function openDispute(ulid) {
         currentUlid = ulid;
+        document.getElementById('response-due').textContent = '';
+        document.getElementById('response-tracker').hidden = true;
         currentPayment = null;
         currentCanDecide = false;
         document.getElementById('d-error').textContent = '';
@@ -375,6 +381,7 @@
             document.getElementById('d-info').innerHTML = '<div class="alert alert-danger mb-0">تعذّر فتح ملف النزاع.</div>';
             return;
         }
+        if (currentUlid !== ulid) return;
         const meta = j.meta || {};
         const p = meta.payment || {};
         currentPayment = p;
@@ -402,6 +409,28 @@
                 </div></div>
             </div>`;
 
+        if (meta.requires_two && p.status === 'disputed') {
+            const signed = document.createElement('p');
+            signed.className = 'alert alert-warning';
+            const first = meta.pending_decision;
+            signed.textContent = !first ? 'يلزم توقيعان مستقلان قبل الصرف.' :
+                'توقيع أول #' + first.maker + ' · ' + ({release:'إفراج',refund:'رد',partial:'جزئي'})[first.action] +
+                ' · للمشتري ' + first.amount + ' · ' + first.reason + ' · اختلاف الخيار أو المبلغ يبدأ اعتمادًا جديدًا.';
+            document.getElementById('d-info').append(signed);
+        }
+        if (meta.journals?.length) {
+            const journalLine = document.createElement('div');
+            journalLine.textContent = 'قيود الحسم ' + meta.journals.join(' • ');
+            document.getElementById('d-info').append(journalLine);
+        }
+        const tracker = document.getElementById('response-tracker');
+        const follow = tracker.querySelector('form');
+        if (follow && p.status === 'disputed' && !meta.response_due) {
+            follow.reset();
+            follow.elements.reference.value = 'safe-' + ulid;
+            tracker.hidden = false;
+        }
+        if (meta.response_due) document.getElementById('response-due').textContent = 'مهلة الرد ' + meta.response_due;
         renderEvidence(meta.evidence || {});
         renderAudit(meta.audit_trail || [], p.id);
         const canResolve = p.status === 'disputed' && !p.admin_resolved_at && currentCanDecide;
@@ -437,19 +466,35 @@
             const rawAmt = String(extra?.buyer_refund_amount ?? '').trim();
             const held = Number(currentPayment.held_amount ?? currentPayment.amount ?? 0);
             const numAmt = Number(rawAmt);
-            if (!rawAmt || !Number.isFinite(numAmt) || numAmt < 0 || numAmt > held) {
+            if (!/^\d+(\.\d{1,2})?$/.test(rawAmt) || !Number.isFinite(numAmt) || numAmt < 0 || numAmt > held) {
                 errEl.textContent = `أدخل مبلغاً صحيحاً للمشتري بين 0 و ${fmt(held)} ر.ي.`;
                 return;
             }
         }
         const labels = {release: 'إفراج كامل للبائع', refund: 'إعادة كاملة للمشتري', partial: 'تسوية جزئية'};
-        if (!window.confirm(`هل تؤكد ${labels[action]}؟ القرار المالي نهائي ويُسجّل باسمك.`)) return;
+        const target = currentUlid;
         const buttons = ['d-release', 'd-refund', 'd-partial'].map(id => document.getElementById(id));
         buttons.forEach(b => b.disabled = true);
         try {
-            const j = await post(`${base}/${currentUlid}/${action}`, Object.assign({reason}, extra || {}));
+            let impact = 'المبلغ المحجوز ' + currentPayment.held_amount;
+            {
+                extra = extra || {};
+                const buyer = action === 'partial' ? extra.buyer_refund_amount :
+                    (action === 'release' ? '0' : String(currentPayment.held_amount));
+                const response = await post(base + '/' + target + '/partial-preview', {buyer_refund_amount: buyer});
+                const q = response.meta;
+                if (!q?.fingerprint || currentUlid !== target ||
+                    (action === 'partial' && document.getElementById('d-partial-amount').value !== buyer) ||
+                    document.getElementById('d-reason').value.trim() !== reason) {
+                    errEl.textContent = 'تغيّرت البيانات، أعد المعاينة.'; return;
+                }
+                impact = 'للمشتري ' + q.buyerAmount + ' • الرسم ' + q.feeInfo.fee + ' • صافي البائع ' + q.sellerCredit;
+                extra.expected_quote = q.fingerprint;
+            }
+            if (!window.confirm(labels[action] + ' — ' + target + '\n' + impact + ' ر.ي\nقرار مالي نهائي. هل تؤكد؟')) return;
+            const j = await post(`${base}/${target}/${action}`, Object.assign({reason}, extra || {}));
             bootstrap.Modal.getInstance(document.getElementById('modal-dispute')).hide();
-            alert(j.message || 'تم الحسم'); load();
+            alert(j.meta?.awaiting_second ? j.message : (j.message || 'تم الحسم') + '\nالقيود ' + (j.meta?.journals || []).join(' • ')); load();
         } catch (err) { errEl.textContent = err.message; }
         finally { buttons.forEach(b => b.disabled = false); }
     }

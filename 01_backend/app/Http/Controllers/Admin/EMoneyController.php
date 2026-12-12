@@ -41,7 +41,17 @@ class EMoneyController extends Controller
         $balance['used_balance'] = $usedBalance + $pendingBalance;
         $balance['unused_balance'] = $unusedBalance;
         $balance['total_earned'] = $chargeEarned;
-        return view('admin-views.emoney.index', compact('balance'));
+        $issuances = \App\Models\ApprovalRequest::where('action_type', 'treasury_issuance')
+            ->orderByRaw("CASE WHEN status = 'pending' THEN 0 ELSE 1 END")
+            ->orderByDesc('id')->paginate(10, ['*'], 'requests')->withQueryString();
+        $entries = \App\Models\Ledger\LedgerJournalEntry::where('source_type', 'treasury_issuance')
+            ->orderByDesc('id')->paginate(10, ['*'], 'entries')->withQueryString();
+        $keys = $issuances->getCollection()->map(fn ($item) =>
+            'treasury:'.hash('sha256', $item->payload['reference'] ?? ''));
+        $linked = \App\Models\Ledger\LedgerJournalEntry::whereIn('idempotency_key', $keys)
+            ->pluck('entry_ulid', 'idempotency_key');
+
+        return view('admin-views.emoney.index', compact('balance', 'issuances', 'entries', 'linked'));
     }
 
     public function store(Request $request): RedirectResponse

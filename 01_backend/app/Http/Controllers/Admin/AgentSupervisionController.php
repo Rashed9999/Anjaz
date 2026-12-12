@@ -79,9 +79,16 @@ class AgentSupervisionController extends Controller
 
         $engine = app(\App\Services\AgentSettlementEngine::class);
 
+        $daily = $engine->dailySettlement($agent, $request->query('date'));
+        $branches = \App\Models\Agent\AgentBranch::where('agent_user_id', $id)->get(['id', 'name']);
+        $moves = \App\Models\Agent\AgentCashMovement::whereIn('branch_id', $branches->pluck('id'))
+            ->whereDate('created_at', $daily['date'])->latest('id')->limit(100)
+            ->get(['id', 'branch_id', 'direction', 'amount', 'reason', 'reference']);
+
         return response()->json([
+            'branches' => $branches, 'movements' => $moves,
             'position' => $engine->position($agent),
-            'daily' => $engine->dailySettlement($agent, $request->query('date')),
+            'daily' => $daily,
         ]);
     }
 
