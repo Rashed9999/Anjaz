@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Http\Controllers\Admin\OperationsDeskController;
 use Closure;
 use Illuminate\Http\Request;
 use App\Models\User;
@@ -22,6 +23,74 @@ use Illuminate\Support\Facades\Log;
  */
 class PlatformPermissionMiddleware
 {
+    public const AREA_READ = 'operations-area-read';
+    public const AREA_WRITE = 'operations-area-write';
+
+    private static function isAreaSelector(string $selector): bool
+    {
+        return in_array($selector, [self::AREA_READ, self::AREA_WRITE], true);
+    }
+
+    /** Resolve an area selector to existing RBAC codes, never to a new grant. */
+    public static function requiredPermissions(string $selector, ?string $area = null): ?array
+    {
+        if (! self::isAreaSelector($selector)) {
+            return [$selector];
+        }
+
+        $definition = OperationsDeskController::AREAS[$area ?? ''] ?? null;
+        if ($definition === null) {
+            return null;
+        }
+
+        $required = ['platform.'.$definition[2]];
+        if ($selector === self::AREA_WRITE) {
+            $required[] = 'platform.'.$definition[3];
+        }
+
+        return $required;
+    }
+
+    /**
+     * Enumerate the actual permission conjunction for every possible area.
+     * Static route guards are included in every alternative. Security scans
+     * must examine each alternative, not treat the selector as a grant.
+     *
+     * @return list<list<string>>
+     */
+    public static function routePermissionSets(iterable $middlewares): array
+    {
+        $selectors = [];
+        foreach ($middlewares as $middleware) {
+            if (! is_string($middleware)) {
+                continue;
+            }
+            foreach (['platform:', self::class.':'] as $prefix) {
+                if (str_starts_with($middleware, $prefix)) {
+                    $selectors[] = substr($middleware, strlen($prefix));
+                    break;
+                }
+            }
+        }
+        if ($selectors === []) {
+            return [];
+        }
+
+        $areas = array_filter($selectors, [self::class, 'isAreaSelector'])
+            ? array_keys(OperationsDeskController::AREAS) : [null];
+
+        $sets = [];
+        foreach ($areas as $area) {
+            $required = [];
+            foreach ($selectors as $selector) {
+                $required = array_merge($required, self::requiredPermissions($selector, $area) ?? []);
+            }
+            $sets[] = array_values(array_unique($required));
+        }
+
+        return $sets;
+    }
+
     public function handle(Request $request, Closure $next, string $permission): mixed
     {
         // Authorize the same principal selected by the route authentication
@@ -41,9 +110,21 @@ class PlatformPermissionMiddleware
                 : redirect()->route('admin.auth.login');
         }
 
-        if ($user->hasPlatformPermission($permission)) {
+        $area = $request->route('area');
+        $required = self::requiredPermissions($permission, is_string($area) ? $area : null);
+        abort_if($required === null, 404);
+
+        $missing = null;
+        foreach ($required as $code) {
+            if (! $user->hasPlatformPermission($code)) {
+                $missing = $code;
+                break;
+            }
+        }
+        if ($missing === null) {
             return $next($request);
         }
+        $permission = $missing;
 
         Log::warning('Platform permission denied', [
             'user_id' => $user->id,

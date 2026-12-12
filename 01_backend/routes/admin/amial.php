@@ -919,11 +919,14 @@ Route::prefix('executive')->name('executive.')->middleware('platform:platform.an
 // ============ AMIAL-ADMIN-HUB-001 — اللوحات المركزية الأربع ============
 Route::prefix('operations/{area}')->name('operations.')->group(function () {
     $desk = \App\Http\Controllers\Admin\OperationsDeskController::class;
-    Route::get('/', [$desk, 'index'])->name('index');
-    Route::post('/policy', [$desk, 'policy'])->middleware(['throttle:20,1','amial.idempotency'])->name('policy');
-    Route::post('/records/{id}', [$desk, 'note'])->whereNumber('id')->middleware('throttle:30,1')->name('note');
-    Route::get('/handover/{id}', [$desk, 'handover'])->whereNumber('id')->name('handover');
-    Route::get('/evidence/{event}', [$desk, 'evidence'])->whereNumber('event')->name('evidence');
+    // The middleware resolves the area to its existing read and execution
+    // permissions before validation, throttling/idempotency, or side effects.
+    // The controller retains its checks as defence in depth.
+    Route::get('/', [$desk, 'index'])->middleware('platform:operations-area-read')->name('index');
+    Route::post('/policy', [$desk, 'policy'])->middleware(['platform:operations-area-write','throttle:20,1','amial.idempotency'])->name('policy');
+    Route::post('/records/{id}', [$desk, 'note'])->whereNumber('id')->middleware(['platform:operations-area-write','throttle:30,1'])->name('note');
+    Route::get('/handover/{id}', [$desk, 'handover'])->whereNumber('id')->middleware('platform:operations-area-write')->name('handover');
+    Route::get('/evidence/{event}', [$desk, 'evidence'])->whereNumber('event')->middleware('platform:operations-area-write')->name('evidence');
 });
 
 Route::prefix('settlements/handovers')->name('cash-handovers.')->group(function () {

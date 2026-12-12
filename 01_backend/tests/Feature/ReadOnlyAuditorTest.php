@@ -108,24 +108,12 @@ class ReadOnlyAuditorTest extends TestCase
                 continue;
             }
 
-            $perms = [];
-
-            foreach ($route->gatherMiddleware() as $mw) {
-                if (is_string($mw) && str_starts_with($mw, 'platform:')) {
-                    $perms[] = substr($mw, strlen('platform:'));
+            // Every possible area must deny the auditor, not merely the
+            // union of all permissions (which would conceal a weak area).
+            foreach (\App\Http\Middleware\PlatformPermissionMiddleware::routePermissionSets($route->gatherMiddleware()) as $perms) {
+                if (! array_diff($perms, $held)) {
+                    $offences[] = $name . '  ←  ' . implode(' + ', $perms);
                 }
-            }
-
-            $perms = array_values(array_unique($perms));
-
-            // بلا حارسٍ إطلاقاً؟ يمسكه `AdminDoorsAreGuardedTest`، لا هذا.
-            if ($perms === []) {
-                continue;
-            }
-
-            // **والشرطُ اجتماعُ الكلّ**: يكفي شرطٌ واحدٌ لا يملكه ليُردّ.
-            if (! array_diff($perms, $held)) {
-                $offences[] = $name . '  ←  ' . implode(' + ', $perms);
             }
         }
 

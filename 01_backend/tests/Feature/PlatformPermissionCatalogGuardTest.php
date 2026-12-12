@@ -48,13 +48,9 @@ class PlatformPermissionCatalogGuardTest extends TestCase
         $used = [];
 
         foreach (Route::getRoutes() as $route) {
-            foreach ($route->gatherMiddleware() as $middleware) {
-                if (!is_string($middleware) || !str_starts_with($middleware, 'platform:')) {
-                    continue;
-                }
-
-                foreach (explode(',', substr($middleware, 9)) as $code) {
-                    $used[trim($code)] = 'وسيطُ المسار ' . $route->uri();
+            foreach (\App\Http\Middleware\PlatformPermissionMiddleware::routePermissionSets($route->gatherMiddleware()) as $set) {
+                foreach ($set as $code) {
+                    $used[$code] = 'وسيطُ المسار ' . $route->uri();
                 }
             }
         }

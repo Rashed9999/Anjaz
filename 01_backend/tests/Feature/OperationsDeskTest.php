@@ -68,6 +68,62 @@ class OperationsDeskTest extends TestCase
         $this->assertSame([],OperationControl::read('issuance:YER'));
     }
 
+    public function test_read_only_auditor_cannot_write_in_any_operations_area(): void
+    {
+        $actor = $this->officer(PlatformRoleService::AUDITOR);
+        $this->actingAs($actor, 'user');
+
+        foreach (array_keys(OperationsDeskController::AREAS) as $area) {
+            $this->postJson(route('admin.amial.operations.policy', $area), [])->assertForbidden();
+        }
+        foreach (array_keys(OperationsDeskController::AREAS) as $area) {
+            $this->postJson(route('admin.amial.operations.note', ['area'=>$area, 'id'=>1]), [])->assertForbidden();
+        }
+        $this->assertDatabaseCount('operation_controls', 0);
+        $this->assertDatabaseCount('operation_files', 0);
+    }
+
+    public function test_direct_grants_require_both_area_permissions_and_do_not_cross_areas(): void
+    {
+        $admin = $this->officer();
+        $reader = $this->officer(PlatformRoleService::SUPPORT);
+        $writer = $this->officer(PlatformRoleService::SUPPORT);
+        $grants = app(\App\Services\PlatformTabAccessService::class);
+        $grants->sync($reader, [], $admin->id, ['platform.money.view']);
+        $grants->sync($writer, [], $admin->id, ['platform.money.view', 'platform.money.move']);
+
+        $policy = route('admin.amial.operations.policy', 'counter');
+        $note = route('admin.amial.operations.note', ['area'=>'counter', 'id'=>1]);
+        $this->actingAs($reader->refresh(), 'user')->postJson($policy, [])->assertForbidden();
+        $this->postJson($note, [])->assertForbidden();
+
+        $this->actingAs($writer->refresh(), 'user')->postJson($policy, [])->assertUnprocessable();
+        $this->postJson($note, [])->assertUnprocessable();
+        $this->postJson(route('admin.amial.operations.policy', 'funds'), [])->assertForbidden();
+        $this->postJson(route('admin.amial.operations.note', ['area'=>'funds', 'id'=>1]), [])->assertForbidden();
+
+        $this->actingAs($admin, 'user')->postJson(route('admin.amial.operations.policy', 'not-a-real-area'), [])->assertNotFound();
+        $this->assertDatabaseCount('operation_controls', 0);
+        $this->assertDatabaseCount('operation_files', 0);
+    }
+
+    public function test_route_scan_reports_actual_area_permission_pairs(): void
+    {
+        $middleware = \App\Http\Middleware\PlatformPermissionMiddleware::class;
+        $routes = app('router')->getRoutes();
+
+        foreach (['policy', 'note', 'handover', 'evidence'] as $action) {
+            $sets = $middleware::routePermissionSets($routes->getByName('admin.amial.operations.'.$action)->gatherMiddleware());
+            $this->assertCount(count(OperationsDeskController::AREAS), $sets);
+            $this->assertContains(['platform.money.view', 'platform.treasury.issue'], $sets);
+            $this->assertContains(['platform.aml.investigate', 'platform.aml.decide'], $sets);
+            $this->assertContains(['platform.recovery.view', 'platform.recovery.approve'], $sets);
+            foreach ($sets as $pair) {
+                $this->assertCount(2, $pair);
+            }
+        }
+    }
+
     public function test_repeated_schedule_ticks_create_one_task_without_posting_money(): void
     {
         $this->travelTo(now()->startOfDay()->addHours(13));
