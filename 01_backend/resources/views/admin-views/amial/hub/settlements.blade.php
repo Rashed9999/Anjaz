@@ -21,7 +21,7 @@
     <div class="row g-3 mb-4">
         <div class="col-md-3 col-6"><div class="card stat-card p-3">
             <small class="text-muted">تسويات معلّقة</small>
-            <div class="fs-3 fw-bold text-warning" id="s-pending">…</div>
+            <button type="button" data-filter="pending" class="btn btn-link p-0 fs-3 fw-bold text-warning" id="s-pending">…</button>
         </div></div>
         <div class="col-md-3 col-6"><div class="card stat-card p-3">
             <small class="text-muted">مبلغ معلّق</small>
@@ -29,7 +29,7 @@
         </div></div>
         <div class="col-md-3 col-6"><div class="card stat-card p-3">
             <small class="text-muted">تسويات مكتملة</small>
-            <div class="fs-3 fw-bold text-success" id="s-done">…</div>
+            <button type="button" data-filter="completed" class="btn btn-link p-0 fs-3 fw-bold text-success" id="s-done">…</button>
         </div></div>
         <div class="col-md-3 col-6"><div class="card stat-card p-3">
             <small class="text-muted">مبلغ مكتمل</small>
@@ -144,12 +144,15 @@
         }
     });
 
+    let loadSequence = 0;
     async function load() {
+        const sequence = ++loadSequence;
         loadHandovers();
         const tbody = document.getElementById('tbody');
         tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted py-4">جارٍ التحميل…</td></tr>';
         const r = await fetch(`${base}/settlements/list.json?status=${status}&page=${page}`, {headers: {'Accept': 'application/json'}});
         const j = await r.json();
+        if (sequence !== loadSequence) return;
         lastPage = j.last_page;
         document.getElementById('page-info').textContent = `${j.total} تسوية — صفحة ${j.current_page} من ${j.last_page}`;
         const s = j.summary || {};
@@ -168,8 +171,8 @@
                 <td class="small">${esc(x.created_at ?? '')}</td>
                 <td class="text-nowrap">
                     ${x.status === 'pending' ? `
-                        <button class="btn btn-sm btn-success" data-act="approve" data-ulid="${esc(x.ulid)}">اعتماد</button>
-                        <button class="btn btn-sm btn-outline-danger" data-act="reject" data-ulid="${esc(x.ulid)}">رفض</button>`
+                        <button class="btn btn-sm btn-success" data-act="approve" data-amount="${esc(x.amount)}" data-ulid="${esc(x.ulid)}">اعتماد</button>
+                        <button class="btn btn-sm btn-outline-danger" data-act="reject" data-amount="${esc(x.amount)}" data-ulid="${esc(x.ulid)}">رفض</button>`
                     : (x.status === 'completed' ? '<span class="badge bg-success">مكتملة</span>' : '<span class="badge bg-danger">مرفوضة</span>')}
                 </td>
             </tr>`).join('')
@@ -180,20 +183,33 @@
         const btn = e.target.closest('button[data-act]');
         if (!btn) return;
         const ulid = btn.dataset.ulid;
+        const row = btn.closest('tr');
+        const details = ulid + ' — ' + btn.dataset.amount + ' ر.ي';
+        row.querySelectorAll('button').forEach(b => b.disabled = true);
         try {
             if (btn.dataset.act === 'approve') {
-                if (!confirm('اعتماد التسوية وإضافة الرصيد للوكيل؟')) return;
+                if (!confirm(details + '\nاعتماد التسوية وإضافة الرصيد للوكيل؟')) return;
                 const j = await post(`${base}/settlements/${ulid}/approve`, {});
                 alert(j.message);
             } else {
-                const reason = prompt('سبب الرفض:') || '';
+                const reason = prompt(details + '\nسبب الرفض (10 أحرف على الأقل)')?.trim();
+                if (reason == null) return;
+                if (reason.length < 10 || reason.length > 255) { alert('اكتب سبباً من 10 إلى 255 حرفاً'); return; }
                 const j = await post(`${base}/settlements/${ulid}/reject`, {reason});
                 alert(j.message);
             }
-            load();
+            await load();
         } catch (err) { alert(err.message); }
+        finally { row.querySelectorAll('button').forEach(b => b.disabled = false); }
     });
 
+    for (const button of document.querySelectorAll('#s-pending, #s-done')) {
+        button.addEventListener('click', () => {
+            const select = document.getElementById('status-filter');
+            select.value = button.dataset.filter;
+            select.dispatchEvent(new Event('change'));
+        });
+    }
     document.getElementById('status-filter').addEventListener('change', (e) => { status = e.target.value; page = 1; load(); });
     document.getElementById('prev-page').addEventListener('click', () => { if (page > 1) { page--; load(); } });
     document.getElementById('next-page').addEventListener('click', () => { if (page < lastPage) { page++; load(); } });

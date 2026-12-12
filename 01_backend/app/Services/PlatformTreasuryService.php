@@ -118,6 +118,9 @@ class PlatformTreasuryService
         ?string $idempotencyKey = null,
     ): array {
         $amount = MoneyService::normalize($amount);
+        if (bccomp($amount, '0', 4) <= 0) {
+            throw new RuntimeException('يجب أن يكون مبلغ الإصدار موجباً.');
+        }
         $threshold = MoneyService::normalize(
             (string) config('amial.treasury.approval_threshold', '0'));
 

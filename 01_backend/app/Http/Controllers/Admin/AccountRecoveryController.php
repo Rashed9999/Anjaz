@@ -31,7 +31,9 @@ class AccountRecoveryController extends Controller
     {
         $status = $request->query('status', 'pending_review');
         $query = AccountRecoveryRequest::with(['user', 'reviewer'])
-            ->orderByDesc('created_at');
+            ->when($request->boolean('high_risk'), fn ($q) => $q->where('risk_score', '>=', 60))
+            ->orderBy('created_at', $request->boolean('oldest') ? 'asc' : 'desc')
+            ->orderBy('request_ulid');
 
         if ($status !== 'all') {
             $query->where('status', $status);

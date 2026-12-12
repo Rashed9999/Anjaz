@@ -566,7 +566,7 @@
                     <button class="btn btn-sm btn-outline-dark js-aml-open-case" data-ulid="${esc(f.flag_ulid)}">فتح قضية</button>
                 </td>
                 <td>${pending
-                    ? `<button class="btn btn-sm btn-success js-aml-flag" data-do="approve" data-ulid="${esc(f.flag_ulid)}">اعتماد</button>
+                    ? `<button class="btn btn-sm btn-success js-aml-flag" data-do="approve" data-ulid="${esc(f.flag_ulid)}">اعتماد المراجعة</button>
                        <button class="btn btn-sm btn-outline-danger js-aml-flag" data-do="reject" data-ulid="${esc(f.flag_ulid)}">رفض</button>`
                     : `<span class="badge bg-${f.current_status === 'approved_by_admin' ? 'success' : 'dark'}">${f.current_status === 'approved_by_admin' ? 'معتمَدة' : 'مرفوضة'}</span>`}</td>
             </tr>`;
@@ -583,7 +583,7 @@
         const isApprove = b.dataset.do === 'approve';
         // السبب إلزاميّ في الطرفين: القرار يُراجَع لاحقاً من مدقّق لا يعرف
         // ما دار في الغرفة يوم اتُّخذ.
-        const note = prompt((isApprove ? 'سبب الاعتماد' : 'سبب الرفض') + ' (إلزامي — 10 أحرف على الأقل، يُسجَّل في التدقيق):');
+        const note = prompt('مراجعة فقط دون تنفيذ مالي — ' + b.dataset.ulid + '\n' + (isApprove ? 'سبب الاعتماد' : 'سبب الرفض') + ' (إلزامي — 10 أحرف على الأقل، يُسجَّل في التدقيق):');
         if (!note || note.trim().length < 10) { alert('السبب إلزامي (10 أحرف على الأقل)'); return; }
         const j = await send(`/flagged/${b.dataset.ulid}/${b.dataset.do}`, {note: note.trim()});
         alert(j.message || (j.success ? 'تم' : 'فشل'));

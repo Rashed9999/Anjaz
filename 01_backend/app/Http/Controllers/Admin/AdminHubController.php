@@ -1316,6 +1316,7 @@ class AdminHubController extends Controller
     /** POST hub/settlements/{ulid}/reject */
     public function settlementReject(Request $request, string $ulid): JsonResponse
     {
+        $request->validate(['reason' => 'required|string|min:10|max:255']);
         $s = \App\Models\AgentSettlement::where('settlement_ulid', $ulid)->first();
         if (!$s) return response()->json(['message' => 'التسوية غير موجودة'], 404);
         try {

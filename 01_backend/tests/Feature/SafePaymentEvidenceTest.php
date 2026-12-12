@@ -442,4 +442,25 @@ class SafePaymentEvidenceTest extends TestCase
             ->assertOk()
             ->assertHeader('Content-Type', $record->mime);
     }
+
+    public function test_partial_preview_conserves_funds_and_rejects_a_stale_quote(): void
+    {
+        [$payment] = $this->deal();
+        $payment->status = 'disputed';
+        $payment->save();
+        $admin = $this->admin();
+        $base = "/admin/amial/safe-payments/{$payment->payment_ulid}";
+        $data = ['buyer_refund_amount' => '1234.50'];
+        $quote = $this->actingAs($admin, 'user')->postJson($base.'/partial-preview', $data)
+            ->assertOk()->json('meta');
+        $total = bcadd($quote['buyerAmount'], bcadd($quote['sellerCredit'], $quote['feeInfo']['fee'], 4), 4);
+        $this->assertSame(0, bccomp((string) $payment->fresh()->held_amount, $total, 4));
+        $this->postJson($base.'/partial', [
+            'buyer_refund_amount' => '1234.51',
+            'reason' => 'تغير المبلغ بعد المعاينة',
+            'expected_quote' => $quote['fingerprint'],
+        ])->assertStatus(422);
+        $this->assertSame('disputed', $payment->fresh()->status);
+        $this->assertSame(0, bccomp((string) $payment->fresh()->held_amount, $total, 4));
+    }
 }

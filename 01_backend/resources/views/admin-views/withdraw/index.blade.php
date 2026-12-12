@@ -26,22 +26,21 @@
 
     {{-- ══ المؤشّرات: المعلّقُ أوّلاً، فهو ما ينتظر قراراً ══ --}}
     @php
-        $pendingCount = $withdrawRequests->where('request_status', 'pending')->count();
-        $pendingSum = $withdrawRequests->where('request_status', 'pending')
-            ->sum(fn ($r) => (float) $r->amount + (float) ($r->admin_charge ?? 0));
+        $pendingCount = $pending->pending_count;
+        $pendingSum = $pending->pending_sum;
     @endphp
 
     <div class="row mb-3">
         <div class="col-sm-6 col-lg-3 mb-2">
             <div class="card"><div class="card-body">
-                <div class="text-muted small">معلّقة في هذه الصفحة</div>
+                <div class="text-muted small">معلّقة في جميع النتائج المطابقة</div>
                 <div class="fs-3 fw-bold {{ $pendingCount ? 'text-warning' : 'text-success' }}"
                      data-testid="wd-pending-count">{{ $pendingCount }}</div>
             </div></div>
         </div>
         <div class="col-sm-6 col-lg-3 mb-2">
             <div class="card"><div class="card-body">
-                <div class="text-muted small">قيمتها (ريال)</div>
+                <div class="text-muted small">الإجمالي مع الرسوم (ريال)</div>
                 <div class="fs-3 fw-bold text-primary">{{ number_format($pendingSum, 2) }}</div>
             </div></div>
         </div>
@@ -83,6 +82,7 @@
             <div class="col-md-1">
                 <button class="btn btn-primary w-100" data-testid="wd-filter">تصفية</button>
             </div>
+            <label><input type="checkbox" name="oldest" value="1" @checked(request()->boolean('oldest'))> الأقدم أولاً</label>
         </form>
     </div></div>
 

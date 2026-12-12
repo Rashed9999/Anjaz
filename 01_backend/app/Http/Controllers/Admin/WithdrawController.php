@@ -37,7 +37,7 @@ class WithdrawController extends Controller
 
         $method = $request->withdrawal_method;
         $withdrawRequests = $this->withdrawRequest->with('user', 'withdrawal_method')
-            ->when($request->has('search'), function ($query) use ($request) {
+            ->when($request->filled('search'), function ($query) use ($request) {
                 $key = explode(' ', $request['search']);
 
                 $userIds = $this->user->where(function ($q) use ($key) {
@@ -59,11 +59,14 @@ class WithdrawController extends Controller
                 return $query->where('withdrawal_method_id', $request->withdrawal_method);
             });
 
-        $queryParam = ['search' => $request['search'], 'request_status' => $request['request_status']];
-        $withdrawRequests = $withdrawRequests->latest()->paginate(Helpers::pagination_limit())->appends($queryParam);
+        $queryParam = $request->only(['search', 'request_status', 'withdrawal_method', 'oldest']);
+        $pending = (clone $withdrawRequests)->where('request_status', 'pending')
+            ->selectRaw('COUNT(*) AS pending_count, COALESCE(SUM(amount + COALESCE(admin_charge, 0)), 0) AS pending_sum')
+            ->first();
+        $withdrawRequests = $withdrawRequests->orderBy('created_at', $request->boolean('oldest') ? 'asc' : 'desc')->orderBy('id')->paginate(Helpers::pagination_limit())->appends($queryParam);
         $withdrawalMethods = $this->withdrawalMethod->latest()->get();
 
-        return view('admin-views.withdraw.index', compact('withdrawRequests', 'withdrawalMethods', 'method', 'search', 'requestStatus'));
+        return view('admin-views.withdraw.index', compact('pending', 'withdrawRequests', 'withdrawalMethods', 'method', 'search', 'requestStatus'));
     }
 
     public function status_update(Request $request): RedirectResponse
@@ -215,7 +218,7 @@ class WithdrawController extends Controller
     {
         $withdrawRequests = $this->withdrawRequest
             ->with('user', 'withdrawal_method')
-            ->when($request->has('search'), function ($query) use ($request) {
+            ->when($request->filled('search'), function ($query) use ($request) {
                 $key = explode(' ', $request['search']);
 
                 $userIds = $this->user->where(function ($q) use ($key) {

@@ -806,15 +806,8 @@ class SafePaymentService
         return $payment;
     }
 
-    /**
-     * استرداد جزئي: المشتري يأخذ buyerAmount، البائع يأخذ الباقي.
-     */
-    public function adminResolvePartial(
-        SafePayment $payment,
-        User $admin,
-        string $buyerRefundAmount,
-        string $reason,
-    ): SafePayment {
+    public function partialQuote(SafePayment $payment, User $admin, string $buyerRefundAmount): array
+    {
         $this->assertDisputed($payment);
         $this->assertFourEyes($payment, $admin);
 
@@ -828,11 +821,41 @@ class SafePaymentService
 
         $sellerAmount = MoneyService::sub((string)$payment->held_amount, $buyerAmount);
 
-        DB::transaction(function () use ($payment, $admin, $buyerAmount, $sellerAmount, $reason) {
-            $locked = SafePayment::lockForUpdate()->find($payment->id);
-            if ($locked->status !== 'disputed') {
-                throw new \RuntimeException('Not disputed');
+        $feeInfo = bccomp($sellerAmount, '0', 4) > 0
+            ? $this->resolveSafePaymentFee($sellerAmount)
+            : ['fee' => '0.0000', 'scheme_id' => null, 'scheme_version' => null];
+        $sellerCredit = MoneyService::sub($sellerAmount, $feeInfo['fee']);
+        if (bccomp($sellerCredit, '0', 4) < 0) {
+            throw new \RuntimeException('حصة البائع أقل من الرسم.');
+        }
+        $fingerprint = hash('sha256', json_encode([
+            $payment->payment_ulid, $buyerAmount, $sellerAmount, $feeInfo, $sellerCredit,
+        ], JSON_THROW_ON_ERROR));
+
+        return compact('buyerAmount', 'sellerAmount', 'feeInfo', 'sellerCredit', 'fingerprint');
+    }
+
+    /**
+     * استرداد جزئي: المشتري يأخذ buyerAmount، البائع يأخذ الباقي.
+     */
+    public function adminResolvePartial(
+        SafePayment $payment,
+        User $admin,
+        string $buyerRefundAmount,
+        string $reason,
+        ?string $expectedQuote = null,
+    ): SafePayment {
+        $this->assertDisputed($payment);
+        $this->assertFourEyes($payment, $admin);
+
+        DB::transaction(function () use ($payment, $admin, $buyerRefundAmount, $reason, $expectedQuote) {
+            $locked = SafePayment::lockForUpdate()->findOrFail($payment->id);
+            $quote = $this->partialQuote($locked, $admin, $buyerRefundAmount);
+            if ($expectedQuote !== null && !hash_equals($quote['fingerprint'], $expectedQuote)) {
+                throw new \RuntimeException('تغيّر المبلغ أو الرسم. أعد المعاينة قبل الحسم.');
             }
+            $buyerAmount = $quote['buyerAmount'];
+            $sellerAmount = $quote['sellerAmount'];
 
             // 1) refund للمشتري (الجزء البخس)
             if (bccomp($buyerAmount, '0', 4) > 0) {
@@ -865,9 +888,9 @@ class SafePaymentService
             // 2) release للبائع (الجزء الآخر، minus fees)
             if (bccomp($sellerAmount, '0', 4) > 0) {
                 // AMIAL-FEE-ENGINE-001: رسم من المحرّك المركزي على الجزء المُفرَج
-                $feeInfo = $this->resolveSafePaymentFee($sellerAmount);
+                $feeInfo = $quote['feeInfo'];
                 $platformFee = $feeInfo['fee'];
-                $sellerCredit = MoneyService::sub($sellerAmount, $platformFee);
+                $sellerCredit = $quote['sellerCredit'];
 
                 $creditTxId = (string) Str::ulid();
                 $this->guard->credit(

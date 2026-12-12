@@ -139,7 +139,12 @@
         </div>
     </div>
 
+    @error('review')<div class="alert alert-warning">{{ $message }}</div>@enderror
+    @if(session('success'))<div class="alert alert-success">{{ session('success') }}</div>@endif
     <div id="stl-detail" class="mt-3"></div>
+    <div id="agent-review" hidden>
+        @include('admin-views.amial.review-start', ['topic' => 'reconciliation', 'reference' => ''])
+    </div>
 </div>
 
 @push('script')
@@ -366,10 +371,20 @@
         const b = e.target.closest('[data-stl]');
         if (!b) return;
         const box = document.getElementById('stl-detail');
+        const review = document.getElementById('agent-review');
+        review.hidden = true;
+        box.dataset.agent = b.dataset.stl;
         box.innerHTML = '<div class="text-muted small">جارٍ التحميل…</div>';
 
         const j = await get(`${base}/agents/${b.dataset.stl}/settlement.json`);
+        if (box.dataset.agent !== b.dataset.stl) return;
         const p = j.position, d = j.daily;
+        const form = review.querySelector('form');
+        if (form && String(p.agent.id) === b.dataset.stl) {
+            form.reset();
+            form.elements.reference.value = 'custody-' + p.agent.id + '-{{ now()->format("Ymd") }}';
+            review.hidden = false;
+        }
         const fb = p.float.breakdown, cb = p.cash.breakdown;
 
         box.innerHTML = `

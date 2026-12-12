@@ -163,6 +163,8 @@ Route::prefix('safe-payments')->name('safe-payments.')->middleware(['amial.idemp
         ->where('ulid', '[A-Z0-9]{26}')->middleware('platform:platform.disputes.decide')->name('release');
     Route::post('/{ulid}/refund', [AdminSafePaymentController::class, 'resolveRefund'])
         ->where('ulid', '[A-Z0-9]{26}')->middleware('platform:platform.disputes.decide')->name('refund');
+    Route::post('/{ulid}/partial-preview', [AdminSafePaymentController::class, 'previewPartial'])
+        ->where('ulid', '[A-Z0-9]{26}')->middleware('platform:platform.disputes.decide')->name('partial-preview');
     Route::post('/{ulid}/partial', [AdminSafePaymentController::class, 'resolvePartial'])
         ->where('ulid', '[A-Z0-9]{26}')->middleware('platform:platform.disputes.decide')->name('partial');
 });

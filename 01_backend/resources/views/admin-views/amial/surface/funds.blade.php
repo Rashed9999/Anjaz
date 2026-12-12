@@ -112,6 +112,18 @@
                                 <span class="badge bg-{{ $statusClasses[$st] ?? 'secondary' }}">
                                     {{ translate($statusLabels[$st] ?? ($st ?: '—')) }}
                                 </span>
+                                @if(in_array($st, ['active', 'frozen'], true) && auth('user')->user()?->hasPlatformPermission('platform.money.move'))
+                                    <details>
+                                        <summary>{{ $st === 'active' ? 'تجميد' : 'رفع التجميد' }}</summary>
+                                        <form method="POST" action="{{ route('admin.amial.surface.funds.status', $f->id) }}">
+                                            @csrf
+                                            <input type="hidden" name="idempotency_key" value="{{ (string) \Illuminate\Support\Str::ulid() }}">
+                                            <input type="hidden" name="action" value="{{ $st === 'active' ? 'freeze' : 'unfreeze' }}">
+                                            <input class="form-control" name="reason" required minlength="5" maxlength="500" placeholder="سبب القرار">
+                                            <button class="btn btn-sm btn-outline-danger">{{ $st === 'active' ? 'تأكيد تجميد' : 'تأكيد رفع تجميد' }} {{ $f->name }}</button>
+                                        </form>
+                                    </details>
+                                @endif
                             </td>
                             <td><small>{{ $f->created_at?->format('Y-m-d') ?? '—' }}</small></td>
                         </tr>

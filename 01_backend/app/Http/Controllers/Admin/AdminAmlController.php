@@ -134,47 +134,39 @@ class AdminAmlController extends Controller
 
     public function approveFlagged(Request $request, string $ulid): JsonResponse
     {
-        $v = Validator::make($request->all(), [
-            'note' => 'required|string|min:10|max:500',
-        ]);
-        if ($v->fails()) return $this->validationError($v);
-
-        $flag = AmlFlaggedTransaction::where('flag_ulid', $ulid)->first();
-        if (!$flag) return $this->error('NOT_FOUND', 'Not found', 404);
-        if (!$flag->isPending()) return $this->error('NOT_PENDING', 'Not in pending status', 422);
-
-        $flag->update([
-            'current_status' => 'approved_by_admin',
-            'reviewed_by_admin_id' => $request->user()->id,
-            'reviewed_at' => now(),
-            'review_decision_note' => $request->input('note'),
-            // ملاحظة: لا ننفذ المعاملة المالية تلقائياً هنا.
-            // العملية الحالية تم رفضها بالفعل. الـ approve هنا للـ audit فقط.
-            // إن أراد المستخدم إعادة المحاولة، عليه إعادة الإرسال.
-        ]);
-
-        return $this->ok(['flagged' => $flag], 'APPROVED', 'تم قبول المعاملة');
+        return $this->reviewFlag($request, $ulid, true);
     }
 
     public function rejectFlagged(Request $request, string $ulid): JsonResponse
     {
-        $v = Validator::make($request->all(), [
-            'note' => 'required|string|min:10|max:500',
-        ]);
+        return $this->reviewFlag($request, $ulid, false);
+    }
+
+    private function reviewFlag(Request $request, string $ulid, bool $approve): JsonResponse
+    {
+        $v = Validator::make($request->all(), ['note' => 'required|string|min:10|max:500']);
         if ($v->fails()) return $this->validationError($v);
 
-        $flag = AmlFlaggedTransaction::where('flag_ulid', $ulid)->first();
-        if (!$flag) return $this->error('NOT_FOUND', 'Not found', 404);
-        if (!$flag->isPending()) return $this->error('NOT_PENDING', 'Not in pending status', 422);
+        return \Illuminate\Support\Facades\DB::transaction(function () use ($request, $ulid, $approve) {
+            $flag = AmlFlaggedTransaction::where('flag_ulid', $ulid)->lockForUpdate()->first();
+            if (!$flag) return $this->error('NOT_FOUND', 'Not found', 404);
+            if (!$flag->isPending()) return $this->error('NOT_PENDING', 'سبق تسجيل القرار', 422);
 
-        $flag->update([
-            'current_status' => 'rejected_by_admin',
-            'reviewed_by_admin_id' => $request->user()->id,
-            'reviewed_at' => now(),
-            'review_decision_note' => $request->input('note'),
-        ]);
+            $flag->update([
+                'current_status' => $approve ? 'approved_by_admin' : 'rejected_by_admin',
+                'reviewed_by_admin_id' => $request->user()->id,
+                'reviewed_at' => now(),
+                'review_decision_note' => $request->input('note'),
+            ]);
+            app(\App\Services\AuditService::class)->recordCritical([
+                'actor_type' => 'admin', 'actor_user_id' => $request->user()->id,
+                'subject_type' => 'aml_flag', 'subject_id' => $ulid,
+                'action' => 'aml.flag.'.$flag->current_status, 'decision_code' => $approve ? 'APPROVED' : 'REJECTED', 'severity' => 'warning',
+            ]);
 
-        return $this->ok(['flagged' => $flag], 'REJECTED', 'تم رفض المعاملة');
+            return $this->ok(['flagged' => $flag], $approve ? 'APPROVED' : 'REJECTED',
+                'سُجل قرار المراجعة فقط. لم تُنفّذ أي حركة مالية.');
+        }, 3);
     }
 
     // ============ Alerts ============

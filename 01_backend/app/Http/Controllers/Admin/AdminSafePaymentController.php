@@ -338,10 +338,26 @@ class AdminSafePaymentController extends Controller
         return $this->ok(['payment' => $payment], 'RESOLVED_REFUND', 'تم الاسترداد للمشتري');
     }
 
+    public function previewPartial(Request $request, string $ulid): JsonResponse
+    {
+        $data = $request->validate(['buyer_refund_amount' => 'required|numeric|decimal:0,4|min:0']);
+        $payment = SafePayment::where('payment_ulid', $ulid)->firstOrFail();
+        try {
+            return $this->ok($this->service->partialQuote(
+                $payment, $request->user(), (string) $data['buyer_refund_amount']
+            ));
+        } catch (\DomainException $e) {
+            return $this->error('PREVIEW_DENIED', 'تعذّرت المعاينة لهذا المراجع.', 403);
+        } catch (\RuntimeException $e) {
+            return $this->error('PREVIEW_FAILED', 'راجع المبلغ وحالة النزاع والرسوم.', 422);
+        }
+    }
+
     public function resolvePartial(Request $request, string $ulid): JsonResponse
     {
         $v = Validator::make($request->all(), [
-            'buyer_refund_amount' => 'required|numeric|min:0',
+            'buyer_refund_amount' => 'required|numeric|decimal:0,4|min:0',
+            'expected_quote' => 'sometimes|string|size:64',
             'reason' => 'required|string|min:10|max:5000',
         ]);
         if ($v->fails()) return $this->validationError($v);
@@ -354,6 +370,7 @@ class AdminSafePaymentController extends Controller
                 $payment, $request->user(),
                 (string)$request->input('buyer_refund_amount'),
                 $request->input('reason'),
+                $request->input('expected_quote'),
             );
         } catch (\DomainException $e) {
             // AMIAL-FOUR-EYES-001: منعٌ مقصود لا عطل — والرسالة تقول ذلك

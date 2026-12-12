@@ -46,6 +46,7 @@
                 <option value="processing">قيد التنفيذ</option>
                 <option value="completed">مكتملة</option>
                 <option value="rejected">مرفوضة</option>
+                <option value="cancelled">ملغاة</option>
                 <option value="draft">مسودّات</option>
                 <option value="">الكل</option>
             </select>
@@ -73,7 +74,7 @@
     async function post(path, body) {
         const r = await fetch(BASE + path, {
             method: 'POST',
-            headers: {'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': CSRF},
+            headers: {'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': CSRF, 'Idempotency-Key': crypto.randomUUID()},
             body: JSON.stringify(body || {}),
         });
         return r.json();
@@ -191,11 +192,12 @@
     function actions(s) {
         const b = (act, label, cls) =>
             `<button class="btn btn-sm btn-${cls} js-ps" data-do="${act}" data-id="${s.id}" data-amount="${esc(s.amount)}">${label}</button>`;
+        const cancel = ' ' + b('cancel', 'إلغاء', 'outline-danger');
         switch (s.status) {
-            case 'draft':            return b('submit', 'تقديم للاعتماد', 'outline-primary');
-            case 'pending_approval': return b('approve', 'اعتماد', 'success') + ' ' + b('reject', 'رفض', 'outline-danger');
-            case 'approved':         return b('process', 'بدء التنفيذ', 'outline-info');
-            case 'processing':       return b('complete', 'تأكيد التحويل', 'outline-success');
+            case 'draft':            return b('submit', 'تقديم للاعتماد', 'outline-primary') + cancel;
+            case 'pending_approval': return b('approve', 'اعتماد', 'success') + ' ' + b('reject', 'رفض', 'outline-danger') + cancel;
+            case 'approved':         return b('process', 'بدء التنفيذ', 'outline-info') + cancel;
+            case 'processing':       return b('complete', 'تأكيد التحويل', 'outline-success') + cancel;
             default:                 return '';
         }
     }
@@ -206,7 +208,16 @@
         const id = b.dataset.id, act = b.dataset.do;
         let body = {};
 
-        if (act === 'reject') {
+        if (act === 'cancel') {
+            const reason = prompt('سبب الإلغاء (5 أحرف على الأقل)');
+            if (reason == null) return;
+            if (reason.trim().length < 5 || reason.trim().length > 500) {
+                alert('اكتب سبباً من 5 إلى 500 حرف'); return;
+            }
+            if (!confirm('إلغاء التسوية #' + id + ' بمبلغ ' + b.dataset.amount +
+                '؟ قد يُعكس قيد التنفيذ. تأكد أن الشريك لم يستلم التحويل.')) return;
+            body = {reason: reason.trim()};
+        } else if (act === 'reject') {
             const reason = prompt('سبب الرفض (إلزامي — 10 أحرف على الأقل):');
             if (!reason || reason.trim().length < 10) { alert('سبب الرفض إلزامي (10 أحرف على الأقل)'); return; }
             body = {reason: reason.trim()};
@@ -221,9 +232,17 @@
             body = {notes: prompt('ملاحظة الاعتماد (اختياري):') || null};
         }
 
-        const j = await post(`/${id}/${act}`, body);
-        alert(j.message || (j.success ? 'تم' : 'فشل'));
-        load();
+        const buttons = b.closest('tr').querySelectorAll('button');
+        buttons.forEach(button => button.disabled = true);
+        try {
+            const j = await post(`/${id}/${act}`, body);
+            alert(j.message || (j.success ? 'تم' : 'فشل'));
+            await load();
+        } catch {
+            alert('تعذّر التحقق من النتيجة. حدّث القائمة قبل إعادة المحاولة.');
+        } finally {
+            buttons.forEach(button => button.disabled = false);
+        }
     });
 
     loadTiles();

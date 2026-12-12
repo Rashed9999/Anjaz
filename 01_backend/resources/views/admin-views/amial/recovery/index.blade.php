@@ -30,12 +30,23 @@
         @foreach(['pending_review' => 'Pending review', 'pending_otp' => 'Pending OTP', 'approved' => 'Approved', 'rejected' => 'Rejected', 'all' => 'All'] as $key => $label)
             <li class="nav-item">
                 <a class="nav-link {{ request('status', 'pending_review') == $key ? 'active' : '' }}"
-                   href="{{ url()->current() }}?{{ http_build_query(array_filter(['status' => $key, 'user_id' => $filteredUserId ?? null])) }}">
+                   href="{{ url()->current() }}?{{ http_build_query(array_filter(['status' => $key, 'oldest' => request()->boolean('oldest'), 'high_risk' => request()->boolean('high_risk'), 'user_id' => $filteredUserId ?? null])) }}">
                     {{ translate($label) }}
                 </a>
             </li>
         @endforeach
     </ul>
+    @error('review')<div class="alert alert-warning">{{ $message }}</div>@enderror
+    @if(session('success'))<div class="alert alert-success">{{ session('success') }}</div>@endif
+    <form method="GET" class="d-flex flex-wrap gap-3 mb-3">
+        <input type="hidden" name="status" value="{{ request('status', 'pending_review') }}">
+        @if($filteredUserId ?? null)
+            <input type="hidden" name="user_id" value="{{ $filteredUserId }}">
+        @endif
+        <label><input type="checkbox" name="high_risk" value="1" @checked(request()->boolean('high_risk'))> خطر مرتفع (60 فأكثر)</label>
+        <label><input type="checkbox" name="oldest" value="1" @checked(request()->boolean('oldest'))> الأقدم أولاً</label>
+        <button class="btn btn-sm btn-primary">تطبيق</button>
+    </form>
 
     <div class="card">
         <div class="card-header">
@@ -80,8 +91,8 @@
                                 <span class="badge badge-soft-secondary">{{ $req->request_type }}</span>
                             @endif
                         </td>
-                        <td><small class="text-monospace">{{ $req->old_phone }}</small></td>
-                        <td><small class="text-monospace fw-bold">{{ $req->new_phone }}</small></td>
+                        <td><small class="text-monospace">{{ $req->old_phone ? '••••'.substr($req->old_phone, -3) : '—' }}</small></td>
+                        <td><small class="text-monospace fw-bold">{{ $req->new_phone ? '••••'.substr($req->new_phone, -3) : '—' }}</small></td>
                         <td>
                             @switch($req->status)
                                 @case('pending_review')
@@ -114,6 +125,7 @@
                             @endif
                         </td>
                         <td class="text-center">
+                            @include('admin-views.amial.review-start', ['topic' => 'auth-security', 'reference' => 'recovery-'.$req->request_ulid])
                             <a href="{{ route('admin.amial.recovery.show', $req->request_ulid) }}"
                                class="btn btn-sm btn-soft-primary">
                                 <i class="tio-visible"></i> {{ translate('Review') }}

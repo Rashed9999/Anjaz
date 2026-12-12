@@ -375,6 +375,7 @@
             document.getElementById('d-info').innerHTML = '<div class="alert alert-danger mb-0">تعذّر فتح ملف النزاع.</div>';
             return;
         }
+        if (currentUlid !== ulid) return;
         const meta = j.meta || {};
         const p = meta.payment || {};
         currentPayment = p;
@@ -437,17 +438,30 @@
             const rawAmt = String(extra?.buyer_refund_amount ?? '').trim();
             const held = Number(currentPayment.held_amount ?? currentPayment.amount ?? 0);
             const numAmt = Number(rawAmt);
-            if (!rawAmt || !Number.isFinite(numAmt) || numAmt < 0 || numAmt > held) {
+            if (!/^\d+(\.\d{1,2})?$/.test(rawAmt) || !Number.isFinite(numAmt) || numAmt < 0 || numAmt > held) {
                 errEl.textContent = `أدخل مبلغاً صحيحاً للمشتري بين 0 و ${fmt(held)} ر.ي.`;
                 return;
             }
         }
         const labels = {release: 'إفراج كامل للبائع', refund: 'إعادة كاملة للمشتري', partial: 'تسوية جزئية'};
-        if (!window.confirm(`هل تؤكد ${labels[action]}؟ القرار المالي نهائي ويُسجّل باسمك.`)) return;
+        const target = currentUlid;
         const buttons = ['d-release', 'd-refund', 'd-partial'].map(id => document.getElementById(id));
         buttons.forEach(b => b.disabled = true);
         try {
-            const j = await post(`${base}/${currentUlid}/${action}`, Object.assign({reason}, extra || {}));
+            let impact = 'المبلغ المحجوز ' + currentPayment.held_amount;
+            if (action === 'partial') {
+                const response = await post(base + '/' + target + '/partial-preview', extra);
+                const q = response.meta;
+                if (!q?.fingerprint || currentUlid !== target ||
+                    document.getElementById('d-partial-amount').value !== extra.buyer_refund_amount ||
+                    document.getElementById('d-reason').value.trim() !== reason) {
+                    errEl.textContent = 'تغيّرت البيانات، أعد المعاينة.'; return;
+                }
+                impact = 'للمشتري ' + q.buyerAmount + ' • الرسم ' + q.feeInfo.fee + ' • صافي البائع ' + q.sellerCredit;
+                extra.expected_quote = q.fingerprint;
+            }
+            if (!window.confirm(labels[action] + ' — ' + target + '\n' + impact + ' ر.ي\nقرار مالي نهائي. هل تؤكد؟')) return;
+            const j = await post(`${base}/${target}/${action}`, Object.assign({reason}, extra || {}));
             bootstrap.Modal.getInstance(document.getElementById('modal-dispute')).hide();
             alert(j.message || 'تم الحسم'); load();
         } catch (err) { errEl.textContent = err.message; }
