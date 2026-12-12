@@ -149,6 +149,22 @@
                     <tr>
                         <td>
                             <span class="fw-bold">{{ $op->labelAr }}</span><br>
+                            @if($s && $canWrite)
+                                <details class="my-2">
+                                    <summary class="text-primary">محاكاة هذه التسعيرة</summary>
+                                    <form method="post" class="scheme-preview" action="{{ route('admin.amial.fees.simulate') }}">
+                                        @csrf
+                                        @foreach(['code','zone_code','applies_to','fee_type','percent_rate','fixed_amount','min_fee','max_fee','agent_commission_percent','agent_commission_fixed','bearer'] as $field)
+                                            @if($s->$field !== null)
+                                                <input type="hidden" name="{{ $field }}" value="{{ $s->$field }}">
+                                            @endif
+                                        @endforeach
+                                        <input name="amount" type="number" required min="0.01" step="0.01" class="form-control my-2" placeholder="المبلغ">
+                                        <button class="btn btn-sm btn-primary">احسب دون حفظ</button>
+                                        <output class="d-block mt-1" role="status"></output>
+                                    </form>
+                                </details>
+                            @endif
                             <small class="text-muted font-monospace">{{ $op->code }}</small>
                             <small class="text-muted">· {{ \App\Support\Fees\FeeOperationRegistry::categoryLabel($op->category) }}</small>
                         </td>
@@ -389,3 +405,26 @@
 
 </div>
 @endsection
+
+@push('script')
+<script nonce="{{ request()->attributes->get('csp_nonce') }}">
+document.querySelectorAll('.scheme-preview').forEach(form => {
+    form.onsubmit = async event => {
+        event.preventDefault();
+        const out = form.querySelector('output');
+        const button = form.querySelector('button');
+        button.disabled = true;
+        out.textContent = 'جارٍ الحساب…';
+        try {
+            const response = await fetch(form.action, {method:'POST', headers:{Accept:'application/json'}, body:new FormData(form)});
+            const data = await response.json();
+            if (!response.ok || !data.success) { out.textContent = data.message || 'تعذر الحساب'; return; }
+            const r = data.result;
+            out.textContent = 'للمبلغ ' + r.amount + ' • الرسم ' + r.fee + ' • حصة الوكيل ' + r.agent_commission
+                + ' • ربح المنصة ' + r.platform_profit + ' • الخصم ' + r.total_debit + ' • صافي المستلم ' + r.net_credit;
+        } catch { out.textContent = 'تعذر الاتصال بالخادم'; }
+        finally { button.disabled = false; }
+    };
+});
+</script>
+@endpush

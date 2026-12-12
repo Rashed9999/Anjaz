@@ -429,6 +429,10 @@
 
                 return `<tr>
                     <td>
+                        @if(auth('user')->user()?->hasPlatformPermission('platform.approvals.decide'))
+                        ${c.status === 'active' ? `<button class="btn btn-sm btn-outline-danger mb-1" data-camp-act="pause" data-ulid="${esc(c.campaign_ulid)}">إيقاف الحملة</button>` : ''}
+                        ${c.status === 'paused' ? `<button class="btn btn-sm btn-success mb-1" data-camp-act="approve" data-ulid="${esc(c.campaign_ulid)}">استئناف الحملة</button>` : ''}
+                        @endif
                         ${c.cover_image_url
                             ? `<img src="${esc(c.cover_image_url)}" alt="" loading="lazy"
                                     style="width:56px;height:40px;object-fit:cover;border-radius:6px"
@@ -450,8 +454,8 @@
                     <td><span class="badge badge-soft-secondary">${esc(c.status ?? '')}</span></td>
                     <td>
                         <button class="btn btn-sm btn-outline-primary" data-donors="${esc(c.campaign_ulid)}">المتبرّعون</button>
-                        ${c.status === 'pending_approval' || c.status === 'paused' ? `<button class="btn btn-sm btn-success" data-camp-act="approve" data-ulid="${esc(c.campaign_ulid)}">اعتماد</button>` : ''}
-                        ${c.status === 'active' ? `<button class="btn btn-sm btn-outline-warning" data-camp-act="pause" data-ulid="${esc(c.campaign_ulid)}">إيقاف</button>` : ''}
+                        ${c.status === 'pending_approval' ? `<button class="btn btn-sm btn-success" data-camp-act="approve" data-ulid="${esc(c.campaign_ulid)}">اعتماد</button>` : ''}
+
                         ${c.status === 'paused' ? `<button class="btn btn-sm btn-outline-danger" data-camp-act="delete" data-ulid="${esc(c.campaign_ulid)}">حذف</button>` : ''}
                     </td>
                 </tr>`;
@@ -574,9 +578,9 @@
         }
 
         if (camp) {
-            const label = {approve: 'اعتماد', pause: 'إيقاف', delete: 'حذف'}[camp.dataset.campAct];
+            const label = camp.textContent.trim();
             const destructive = camp.dataset.campAct === 'delete';
-            if (!await amialDialog.ask(`${label} هذه الحملة؟`, {okLabel: label, danger: destructive})) return;
+            if (!await amialDialog.ask(`${label} — ${camp.closest('tr').querySelector('b')?.textContent || camp.dataset.ulid}؟`, {okLabel: label, danger: destructive})) return;
             let reason = null;
             if (camp.dataset.campAct === 'pause' || destructive) {
                 const question = destructive

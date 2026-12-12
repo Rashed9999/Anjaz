@@ -146,14 +146,16 @@
                         <td><small class="text-muted">{{ $g['last_at'] }}</small></td>
                         @if ($canRetry)
                         <td>
-                            <form method="POST" action="{{ route('admin.amial.ops.retry') }}" class="d-inline">
+                            <form method="POST" action="{{ route('admin.amial.ops.retry') }}" class="d-inline retry-selection" data-size="{{ $g['count'] }}">
                                 @csrf
                                 <input type="hidden" name="uuid" value="{{ $g['sample_uuid'] }}">
-                                <input type="hidden" name="scope" value="group">
-                                <button class="btn btn-sm btn-outline-primary"
-                                        onclick="return confirm('إعادة {{ $g['count'] }} مهمّة إلى الطابور؟ أصلِح السبب أوّلاً وإلّا فشلت من جديد.')">
-                                    إعادة الصنف
+                                <input type="hidden" name="snapshot" value="{{ hash('sha256', implode(',', $g['uuids'])) }}">
+                                <button class="btn btn-sm btn-primary" type="submit" name="scope" value="one">إعادة مهمة واحدة</button>
+                                @if($g['count'] > 1)
+                                <button name="scope" value="group" class="btn btn-sm btn-outline-primary">
+                                    إعادة الصنف المعروض
                                 </button>
+                                @endif
                             </form>
                         </td>
                         @endif
@@ -243,3 +245,24 @@
 
 </div>
 @endsection
+
+@push('script')
+<script nonce="{{ request()->attributes->get('csp_nonce') }}">
+document.querySelectorAll('.retry-selection').forEach(form => {
+    form.onsubmit = async event => {
+        event.preventDefault();
+        const choice = event.submitter?.value;
+        if (!choice) return;
+        const size = choice === 'one' ? 1 : form.dataset.size;
+        if (!await amialDialog.ask('عدد المهام التي ستعاد إلى الطابور ' + size + '. هل عالجت سبب الفشل وتحققت من أن التكرار آمن؟')) return;
+        const field = document.createElement('input');
+        field.type = 'hidden';
+        field.name = 'scope';
+        field.value = choice;
+        form.append(field);
+        form.querySelectorAll('button').forEach(button => button.disabled = true);
+        form.submit();
+    };
+});
+</script>
+@endpush

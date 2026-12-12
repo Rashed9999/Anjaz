@@ -524,6 +524,8 @@ Route::prefix('ledger')->name('ledger.')->middleware('platform:platform.audit.vi
         Route::get('/accounts', [$lc, 'accounts'])->name('accounts');
         Route::get('/accounts/{id}/statement', [$lc, 'statement'])
             ->where('id', '[0-9]+')->name('statement');
+        Route::post('/reconciliation/run', [$lc, 'runReconciliation'])
+            ->middleware(['platform:platform.ops.retry', 'throttle:2,10'])->name('reconciliation.run');
         Route::get('/reconciliation', [$lc, 'reconciliation'])->name('reconciliation');
         // تبويبا حالات المطابقة وتغطية التدفقات يستدعيهما قالب مركز الدفتر بالفعل.
         Route::get('/reconciliation-cases', [$lc, 'reconciliationCases'])->name('reconciliation-cases');

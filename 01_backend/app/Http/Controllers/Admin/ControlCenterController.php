@@ -57,6 +57,7 @@ final class ControlCenterController extends Controller
 
         $requests = $ready
             ? DB::table('control_center_requests')
+                ->orderByRaw("CASE WHEN status = 'pending' AND expires_at > ? THEN 0 ELSE 1 END", [now()])
                 ->orderByDesc('created_at')->limit(40)->get()
             : collect();
 

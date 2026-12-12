@@ -449,4 +449,44 @@ class OperationalControlPlaneV2Test extends TestCase
             'action' => 'CUSTOMER_REISSUE_ACTIVATION',
         ]);
     }
+
+    public function test_manual_checks_are_audited_and_do_not_mask_missing_nightly_runs(): void
+    {
+        $this->actingAs($this->operator(), 'user');
+        $before = DB::table('reconciliation_runs')->count();
+        foreach (['wallets', 'full'] as $scope) {
+            $this->postJson('/admin/amial/ledger/reconciliation/run', [
+                'scope' => $scope, 'reason' => 'Investigate a reported discrepancy',
+            ])->assertOk()->assertJsonStructure(['meta' => ['checked', 'diverged', 'status']]);
+            $this->assertDatabaseHas('audit_decisions', [
+                'action' => 'MANUAL_RECONCILIATION', 'subject_id' => $scope,
+            ]);
+        }
+        $this->assertSame($before, DB::table('reconciliation_runs')->count());
+    }
+
+    public function test_manual_check_rejects_missing_reason_and_unauthorized_operator(): void
+    {
+        $url = '/admin/amial/ledger/reconciliation/run';
+        $this->actingAs($this->operator('platform_support'), 'user')
+            ->postJson($url, ['scope' => 'full', 'reason' => 'check settlement'])->assertForbidden();
+        $this->actingAs($this->operator(), 'user')
+            ->postJson($url, ['scope' => 'wallets'])->assertUnprocessable();
+        $this->assertDatabaseMissing('audit_decisions', ['action' => 'MANUAL_RECONCILIATION']);
+    }
+
+    public function test_recurring_incident_cannot_be_closed_from_a_stale_page(): void
+    {
+        $id = DB::table('system_errors')->insertGetId([
+            'fingerprint' => hash('sha256', 'incident-test'), 'exception' => 'example',
+            'message' => 'test', 'status_flag' => 'open', 'occurrences' => 2,
+        ]);
+        $this->actingAs($this->operator(), 'user');
+        $url = '/admin/amial/system/errors/'.$id;
+        $body = ['previous' => 'open', 'note' => 'Verified repair manually', 'status_flag' => 'resolved'];
+        $this->postJson($url, $body + ['occurrences' => 1])->assertStatus(409);
+        $this->assertDatabaseHas('system_errors', ['id' => $id, 'status_flag' => 'open']);
+        $this->postJson($url, $body + ['occurrences' => 2])->assertOk();
+        $this->assertDatabaseHas('audit_decisions', ['action' => 'SYSTEM_ERROR_STATUS_CHANGED']);
+    }
 }

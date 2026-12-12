@@ -8,7 +8,8 @@
     $unknownBalances = count(array_filter($features, fn($f) => !($f['balance_verified'] ?? false)));
     $byKey = collect($features)->keyBy('key');
     $quickKeys = ['send_money', 'cash_out', 'cash_in', 'safe_payment', 'payment_requests', 'family_fund', 'donations', 'bill_pay', 'whatsapp_bot', 'receipts'];
-    $emergencyKeys = ['send_money', 'cash_out', 'cash_in', 'safe_payment', 'payment_requests', 'whatsapp_bot'];
+    $emergencyKeys = $byKey->where('connected', true)->keys()->all();
+    $pendingByKey = $requests->filter(fn($item) => $item->status === 'pending' && now()->lessThan($item->expires_at))->keyBy('feature_key');
     $activeTab = $section ?? 'home';
     $modeLabels = [
         'RUNNING' => 'تشغيل طبيعي (استقبال مفتوح)',
@@ -123,7 +124,9 @@
                                 <strong>{{ $f['name_ar'] }}</strong>
                                 <small>{{ $f['connected'] ? $modeText : 'غير مربوط بحارس API فعّال' }}</small>
                             </div>
-                            @if($f['connected'] && $ready && $canRequest)
+                            @if($pendingByKey->has($key))
+                                <a class="acc-btn outline sm" href="{{ route('admin.amial.control-center.emergency') }}#decision-{{ $pendingByKey[$key]->id }}">مراجعة الطلب #{{ $pendingByKey[$key]->id }}</a>
+                            @elseif($f['connected'] && $ready && $canRequest)
                                 <div style="display:flex;gap:6px;flex-wrap:wrap">
                                     <button class="acc-btn {{ $f['enabled'] ? 'danger' : 'green' }} sm js-change"
                                             data-key="{{ $f['key'] }}" data-name="{{ $f['name_ar'] }}"
@@ -180,7 +183,9 @@
                                 <td><span class="acc-tag {{ $tagClass }}">{{ $f['connected'] ? ($modeLabels[$mode] ?? $mode) : 'غير مربوط' }}</span></td>
                                 <td><span class="acc-tag {{ $f['approval_required'] ? 'warn' : 'ok' }}">{{ $f['approval_required'] ? 'موافقة مزدوجة' : 'تنفيذ مباشر مدقّق' }}</span></td>
                                 <td>
-                                    @if($f['connected'] && $canRequest && $ready)
+                                    @if($pendingByKey->has($f['key']))
+                                        <a class="acc-btn outline sm" href="{{ route('admin.amial.control-center.emergency') }}#decision-{{ $pendingByKey[$f['key']]->id }}">مراجعة الطلب</a>
+                                    @elseif($f['connected'] && $canRequest && $ready)
                                         <button class="acc-btn sm {{ $f['enabled'] ? 'danger' : 'green' }} js-change"
                                             data-key="{{ $f['key'] }}" data-name="{{ $f['name_ar'] }}"
                                             data-enabled="{{ $f['enabled'] ? '0' : '1' }}"
@@ -226,7 +231,9 @@
                         <strong>{{ $f['name_ar'] }}</strong>
                         <p>{{ $f['description_ar'] }}</p>
                         <div class="mb-2"><span class="acc-tag {{ $f['connected'] ? ($f['enabled'] ? 'ok' : 'bad') : 'muted' }}">{{ $f['connected'] ? ($modeLabels[$mode] ?? $mode) : 'غير مرتبط' }}</span></div>
-                        @if($f['connected'] && $ready && $canRequest)
+                        @if($pendingByKey->has($key))
+                            <a href="#decision-{{ $pendingByKey[$key]->id }}">مراجعة القرار المعلّق</a>
+                        @elseif($f['connected'] && $ready && $canRequest)
                             <button class="acc-btn {{ $f['enabled'] ? 'danger' : 'green' }} sm js-change"
                                 data-key="{{ $key }}" data-name="{{ $f['name_ar'] }}"
                                 data-enabled="{{ $f['enabled'] ? '0' : '1' }}"
@@ -252,7 +259,7 @@
                         @php
                             $reqTargetMode = $req->desired_mode ?? ($req->desired_enabled ? 'RUNNING' : 'PAUSE_NEW');
                         @endphp
-                        <tr>
+                        <tr id="decision-{{ $req->id }}">
                             <td>#{{ $req->id }}<div class="acc-mute">{{ $req->created_at }}</div></td>
                             <td>
                                 <strong>{{ $byKey->get($req->feature_key)['name_ar'] ?? $req->feature_key }}</strong>

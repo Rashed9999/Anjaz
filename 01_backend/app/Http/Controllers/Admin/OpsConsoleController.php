@@ -50,42 +50,49 @@ class OpsConsoleController extends Controller
             'scope' => 'required|in:one,group',
         ]);
 
-        $row = DB::table('failed_jobs')->where('uuid', $data['uuid'])->first();
-        if (!$row) {
-            return back()->with('error', 'المهمّة غير موجودة — ربّما أُعيدت بالفعل');
+        $lock = \Illuminate\Support\Facades\Cache::lock('amial:ops:retry', 300);
+        if (!$lock->get()) {
+            return back()->with('error', 'تجري إعادة محاولة أخرى. حدّث الصفحة.');
         }
 
-        $uuids = [$data['uuid']];
-        if ($data['scope'] === 'group') {
-            // «الصنف» = نفس المهمّة ونفس أوّل سطر من الاستثناء.
-            $head = strtok((string) $row->exception, "\n");
-            $uuids = DB::table('failed_jobs')
-                ->where('queue', $row->queue)
-                ->where('exception', 'like', $head . '%')
-                ->pluck('uuid')->all();
+        try {
+            $group = collect($this->health->failedSummary()['groups'])
+                ->firstWhere('sample_uuid', $data['uuid']);
+            if (!$group) {
+                return back()->with('error', 'تغيّرت قائمة المهام. راجعها قبل المحاولة.');
+            }
+            $uuids = [$data['uuid']];
+            if ($data['scope'] === 'group') {
+                if (!hash_equals(hash('sha256', implode(',', $group['uuids'])), (string) $request->input('snapshot'))) {
+                    return back()->with('error', 'تغيّر الصنف منذ عرضه. راجع العدد مجدداً.');
+                }
+                $uuids = $group['uuids'];
+            }
+
+            $this->audit->recordCritical([
+                'actor_type' => 'admin',
+                'actor_user_id' => $request->user()->id,
+                'subject_type' => 'failed_job',
+                'subject_id' => (string) $data['uuid'],
+                'action' => 'ops_retry',
+                'decision_code' => 'OPS_RETRY',
+                'reason' => 'طلب إعادة تشغيل من شاشة التشغيل',
+                'severity' => 'notice',
+                'context' => ['scope' => $data['scope'], 'count' => count($uuids), 'queue' => $group['queue']],
+            ]);
+            $sent = 0;
+            foreach ($uuids as $uuid) {
+                if (Artisan::call('queue:retry', ['id' => [$uuid]]) !== 0
+                    || DB::table('failed_jobs')->where('uuid', $uuid)->exists()) {
+                    return back()->with('error', "تعذر تأكيد الإعادة بعد {$sent} مهمة. راجع الطابور.");
+                }
+                $sent++;
+            }
+
+            return back()->with('success', $sent . ' مهمّة أُعيدت إلى الطابور. راقب نتيجة التنفيذ.');
+        } finally {
+            $lock->release();
         }
-
-        foreach ($uuids as $uuid) {
-            Artisan::call('queue:retry', ['id' => [$uuid]]);
-        }
-
-        $this->audit->record([
-            'actor_type' => 'admin',
-            'actor_user_id' => $request->user()->id,
-            'subject_type' => 'failed_job',
-            'subject_id' => (string) $data['uuid'],
-            'action' => 'ops_retry',
-            'decision_code' => 'OPS_RETRY',
-            'reason' => 'إعادة تشغيل من شاشة التشغيل',
-            'severity' => 'notice',
-            'context' => [
-                'scope' => $data['scope'],
-                'count' => count($uuids),
-                'queue' => (string) $row->queue,
-            ],
-        ]);
-
-        return back()->with('success', count($uuids) . ' مهمّة أُعيدت إلى الطابور');
     }
 
     /**

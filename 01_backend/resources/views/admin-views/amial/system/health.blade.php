@@ -36,8 +36,11 @@
             $cls = ['up' => 'h-up', 'degraded' => 'h-deg', 'down' => 'h-down'][$overall];
         @endphp
         <span class="badge" style="background:var(--amial-{{ $overall === 'up' ? 'success' : ($overall === 'degraded' ? 'warning' : 'danger') }});font-size:.85rem">
-            {{ $lbl }}
+            فحص المكونات — {{ $lbl }}
         </span>
+        @if($counts['open'] + $counts['ack'] > 0)
+            <a class="badge bg-danger" href="#incident-list">{{ $counts['open'] + $counts['ack'] }} عطلًا لم يُغلق</a>
+        @endif
         <span class="text-muted small">قِيست الآن — {{ now()->format('H:i:s') }}</span>
         @if(auth('user')->user()?->hasPlatformPermission('platform.ops.retry'))
             <div class="ms-auto d-flex gap-2 flex-wrap">
@@ -159,7 +162,7 @@
 
     <div class="card">
         <div class="table-responsive">
-            <table class="table table-sm align-middle mb-0">
+            <table id="incident-list" class="table table-sm align-middle mb-0">
                 <thead>
                     <tr>
                         <th>العطل</th>
@@ -192,7 +195,10 @@
                             <td class="text-center fw-bold" style="font-variant-numeric:tabular-nums">{{ $e->occurrences }}</td>
                             <td class="small">{{ \Carbon\Carbon::parse($e->last_seen_at)->diffForHumans() }}</td>
                             <td class="text-center">
-                                <select class="form-select form-select-sm err-state" data-id="{{ $e->id }}"
+                                @if($e->note ?? null)<small class="d-block">{{ $e->note }}</small>@endif
+                                <select data-previous="{{ $e->status_flag }}" data-count="{{ $e->occurrences }}"
+                                        @disabled(!auth('user')->user()?->hasPlatformPermission('platform.ops.retry'))
+                                        class="form-select form-select-sm err-state"  data-id="{{ $e->id }}"
                                         style="min-width:120px">
                                     <option value="open" @selected($e->status_flag === 'open')>مفتوح</option>
                                     <option value="acknowledged" @selected($e->status_flag === 'acknowledged')>مُقَرٌّ به</option>
@@ -252,25 +258,37 @@
 @push('script')
 <script nonce="{{ request()->attributes->get('csp_nonce') }}">
 document.querySelectorAll('.err-state').forEach(function (sel) {
-    sel.addEventListener('change', function () {
+    sel.addEventListener('change', async function () {
         var id = this.dataset.id, val = this.value, el = this;
+        const answer = await amialDialog.request('وثّق الإجراء أو نتيجة التحقق من الإصلاح (10 أحرف على الأقل)', {
+            title: 'العطل #' + id + ' — ' + el.selectedOptions[0].textContent
+        });
+        if (answer === null) { el.value = el.dataset.previous; return; }
+        const note = answer.trim();
+        if (note.length < 10 || note.length > 500) {
+            el.value = el.dataset.previous;
+            amialDialog.show('لم يتغير العطل. اكتب من 10 إلى 500 حرف.');
+            return;
+        }
         el.disabled = true;
 
         fetch('{{ url("admin/amial/system/errors") }}/' + id, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
+                'Accept': 'application/json',
                 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
             },
-            body: JSON.stringify({ status_flag: val }),
+            body: JSON.stringify({ status_flag: val, note, previous: el.dataset.previous, occurrences: el.dataset.count }),
         })
         .then(function (r) { return r.json(); })
         .then(function (j) {
             // **النتيجةُ تُقال** — لا تغييرٌ صامتٌ يُظنّ أنّه نجح.
-            toastr[j.success ? 'success' : 'error'](j.message || 'تعذّر الحفظ');
+            if (j.success) location.reload();
+            else amialDialog.show(j.message || 'تعذّر الحفظ');
         })
-        .catch(function () { toastr.error('تعذّر الاتّصال بالخادم'); })
-        .finally(function () { el.disabled = false; });
+        .catch(function () { amialDialog.show('تعذّر الاتّصال بالخادم'); })
+        .finally(function () { el.value = el.dataset.previous; el.disabled = false; });
     });
 });
 </script>

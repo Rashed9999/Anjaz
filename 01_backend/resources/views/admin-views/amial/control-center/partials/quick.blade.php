@@ -1,6 +1,7 @@
 @php
     $priorityKeys = match (true) {
-        request()->is('admin/amial/charity*') => ['donations'],
+        request()->routeIs('admin.amial.surface.payment-requests') => ['payment_requests'],
+        request()->routeIs('admin.amial.charity.*') || request()->is('admin/amial/charity*') => ['donations'],
         request()->is('admin/amial/safe-payments*') => ['safe_payment'],
         request()->is('admin/amial/agents*') => ['cash_in', 'cash_out'],
         request()->is('admin/amial/whatsapp*') => ['whatsapp_bot'],
@@ -78,7 +79,7 @@
             form.querySelector('[type=submit]').textContent = service.approval ? 'إرسال للموافقة' : 'تطبيق القرار';
             form.onsubmit = async event => {
                 event.preventDefault();
-                if (busy || !confirm(modes[select.value] + ' — ' + service.name + '؟')) return;
+                if (busy || !await amialDialog.ask(modes[select.value] + ' — ' + service.name + '؟')) return;
                 busy = true;
                 refresh.disabled = true;
                 const body = new FormData(form);
@@ -115,7 +116,8 @@
             if (!response.ok || !result.services.length) throw new Error();
             if (!keepMessage) status.textContent = '';
             const local = result.services.filter(service => priority.includes(service.key));
-            for (const service of local.length ? local : result.services) render(service, result.canRequest);
+            if (priority.length && !local.length) throw new Error();
+            for (const service of priority.length ? local : result.services) render(service, result.canRequest);
         } catch {
             status.textContent += ' تعذرت قراءة الحالة. استخدم تحديث الحالة.';
         } finally {

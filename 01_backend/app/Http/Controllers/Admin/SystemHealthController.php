@@ -135,23 +135,35 @@ class SystemHealthController extends Controller
     {
         $data = $request->validate([
             'status_flag' => 'required|in:open,acknowledged,resolved',
-            'note' => 'nullable|string|max:1000',
+            'note' => 'required|string|min:10|max:500',
+            'previous' => 'required|in:open,acknowledged,resolved',
+            'occurrences' => 'required|integer|min:0',
         ]);
 
-        $row = DB::table('system_errors')->where('id', $id)->first();
-
-        if (! $row) {
-            return response()->json(['success' => false, 'message' => 'العطل غير موجود'], 404);
-        }
-
-        DB::table('system_errors')->where('id', $id)->update([
-            'status_flag' => $data['status_flag'],
-            'note' => $data['note'] ?? $row->note,
-            'resolved_by_user_id' => $data['status_flag'] === 'resolved'
-                ? $request->user()->id : null,
-            'resolved_at' => $data['status_flag'] === 'resolved' ? now() : null,
-            'updated_at' => now(),
-        ]);
+        DB::transaction(function () use ($request, $id, $data) {
+            $row = DB::table('system_errors')->where('id', $id)->lockForUpdate()->first();
+            abort_unless($row, 404);
+            abort_if($row->status_flag !== $data['previous'] || (int) $row->occurrences !== (int) $data['occurrences'],
+                409, 'تغيّر العطل منذ فتح الصفحة. حدّث الصفحة أولاً.');
+            $resolved = $data['status_flag'] === 'resolved';
+            DB::table('system_errors')->where('id', $id)->update([
+                'status_flag' => $data['status_flag'],
+                'note' => $data['note'],
+                'resolved_by_user_id' => $resolved ? $request->user()->id : null,
+                'resolved_at' => $resolved ? now() : null,
+                'updated_at' => now(),
+            ]);
+            app(\App\Services\AuditService::class)->recordCritical([
+                'actor_type' => 'admin',
+                'actor_user_id' => $request->user()->id,
+                'subject_type' => 'system_error',
+                'subject_id' => (string) $id,
+                'action' => 'SYSTEM_ERROR_STATUS_CHANGED',
+                'decision_code' => strtoupper($data['status_flag']),
+                'reason' => $data['note'],
+                'context' => ['previous' => $row->status_flag, 'occurrences' => $row->occurrences],
+            ]);
+        });
 
         return response()->json(['success' => true, 'message' => 'حُدّثت الحالة']);
     }

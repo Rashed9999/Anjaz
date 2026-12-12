@@ -60,6 +60,50 @@ class LedgerCenterController extends Controller
         ));
     }
 
+    public function runReconciliation(
+        Request $request,
+        \App\Services\Reconciliation\ReconciliationService $service,
+        \App\Services\AuditService $audit
+    ): JsonResponse {
+        $data = $request->validate([
+            'scope' => 'required|in:wallets,full',
+            'reason' => 'required|string|min:10|max:500',
+        ]);
+        abort_unless(\Illuminate\Support\Facades\Schema::hasTable('reconciliation_cases'), 503);
+        $lock = \Illuminate\Support\Facades\Cache::lock('amial:manual-reconciliation', 1800);
+        if (!$lock->get()) {
+            return response()->json(['message' => 'يوجد فحص يدوي قيد التنفيذ'], 409);
+        }
+
+        try {
+            // Manual checks never refresh the nightly scheduler's freshness timestamp.
+            return DB::transaction(function () use ($request, $data, $service, $audit) {
+                $full = $data['scope'] === 'full';
+                $result = $full ? $service->run() : ['wallets' => $service->wallets()];
+                $summary = [
+                    'checked' => $result['wallets']['checked'],
+                    'diverged' => $result['wallets']['diverged'],
+                    'status' => $result['status'] ?? ($result['wallets']['diverged'] ? 'diverged' : 'clean'),
+                ];
+                $audit->recordCritical([
+                    'actor_type' => 'admin',
+                    'actor_user_id' => $request->user()->id,
+                    'subject_type' => 'reconciliation',
+                    'subject_id' => $data['scope'],
+                    'action' => 'MANUAL_RECONCILIATION',
+                    'decision_code' => strtoupper($summary['status']),
+                    'reason' => $data['reason'],
+                    'severity' => 'warning',
+                    'context' => $summary,
+                ]);
+
+                return $this->ok($summary);
+            });
+        } finally {
+            $lock->release();
+        }
+    }
+
     public function reconciliation(): JsonResponse
     {
         return $this->ok($this->reports->walletReconciliation());

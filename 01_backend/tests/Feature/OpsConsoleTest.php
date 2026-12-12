@@ -219,4 +219,18 @@ class OpsConsoleTest extends TestCase
             ->assertOk()
             ->assertSee('كل شيء يعمل');
     }
+
+    public function test_retry_rejects_changed_group_and_keeps_queues_separate(): void
+    {
+        $admin = $this->operator('platform_maintenance');
+        $uuid = $this->failedJob('receipts', 'Example failure');
+        $this->failedJob('notifications', 'Example failure');
+        $groups = app(\App\Services\OpsHealthService::class)->failedSummary()['groups'];
+        $this->assertCount(2, $groups);
+        $this->actingAs($admin, 'user')->post('/admin/amial/ops/retry', [
+            'uuid' => $uuid, 'scope' => 'group', 'snapshot' => 'stale',
+        ])->assertSessionHas('error');
+        $this->assertDatabaseCount('failed_jobs', 2);
+        $this->assertDatabaseMissing('audit_decisions', ['action' => 'ops_retry']);
+    }
 }
