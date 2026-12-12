@@ -222,8 +222,12 @@ class TreasuryMakerCheckerTest extends TestCase
         $this->checker();
         config(['amial.treasury.approval_threshold'=>'0']);
         $first = $this->treasury()->requestIssuance('1000',$this->maker,'REC-123','Cash supply test');
+        config(['amial.treasury.approval_threshold'=>'2000']);
         $again = $this->treasury()->requestIssuance('1000',$this->maker,'REC-123','Cash supply test');
         $this->assertSame($first['request']->id,$again['request']->id);
         $this->assertSame('pending',$first['request']->fresh()->status);
+        $this->assertSame(0, bccomp($this->adminBalance(), '0', 4));
+        $this->expectException(\RuntimeException::class);
+        $this->treasury()->requestIssuance('999',$this->maker,'REC-123','Different amount');
     }
 }
