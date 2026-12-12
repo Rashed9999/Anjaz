@@ -94,7 +94,11 @@ class AgentNetworkService
      */
     public function assertCashInAllowed(int $agentUserId, string $amount): void
     {
-        $profile = AgentProfile::where('user_id', $agentUserId)->first();
+        $additional = OperationControl::check('deposit:'.$agentUserId, $amount);
+        $profile = AgentProfile::where('user_id', $agentUserId)->lockForUpdate()->first();
+        if (!$profile && isset($additional['daily'])) {
+            throw new RuntimeException('يلزم ملف وكيل نشط لتطبيق الحد اليومي.');
+        }
         if (!$profile) {
             // SECURITY (AUDIT): سابقاً كانت تُرجِع بلا حدود (fail-open) — ثغرة إيداع
             // غير محدود لأي وكيل بلا profile. الآن fail-safe: نفرض سقفاً افتراضياً
@@ -122,6 +126,9 @@ class AgentNetworkService
         // الحد اليومي
         $todayLog = $this->getTodayFloatLog($agentUserId);
         $newDailyTotal = bcadd((string)$todayLog->cash_in_total, $amount, 4);
+        if (isset($additional['daily']) && bccomp($newDailyTotal, $additional['daily'], 4) > 0) {
+            throw new RuntimeException('تجاوز الحد اليومي الإضافي للوكيل.');
+        }
         if (bccomp($newDailyTotal, (string)$profile->daily_cash_in_limit, 4) > 0) {
             throw new RuntimeException(
                 "هذه العملية ستتجاوز حدك اليومي للإيداع (" . Helpers::money($profile->daily_cash_in_limit) . " ر.ي)"
@@ -138,7 +145,11 @@ class AgentNetworkService
     public function assertCashOutAllowed(int $agentUserId, string $amount): void
     {
         // يُستدعى من داخل معاملة تنفيذ السحب؛ القفل يمنع تجاوز الحد بسباق.
+        $additional = OperationControl::check('cashout:'.$agentUserId, $amount);
         $profile = AgentProfile::where('user_id', $agentUserId)->lockForUpdate()->first();
+        if (!$profile && isset($additional['daily'])) {
+            throw new RuntimeException('يلزم ملف وكيل نشط لتطبيق الحد اليومي.');
+        }
         if (!$profile) {
             $defaultSingle = (string) config('amial.agent.default_single_transaction_limit', '100000');
             if (bccomp($amount, $defaultSingle, 4) > 0) {
@@ -161,6 +172,9 @@ class AgentNetworkService
 
         $todayLog = $this->getTodayFloatLog($agentUserId);
         $newDailyTotal = bcadd((string) $todayLog->cash_out_total, $amount, 4);
+        if (isset($additional['daily']) && bccomp($newDailyTotal, $additional['daily'], 4) > 0) {
+            throw new RuntimeException('تجاوز الحد اليومي الإضافي للوكيل.');
+        }
         if (bccomp($newDailyTotal, (string) $profile->daily_cash_out_limit, 4) > 0) {
             throw new RuntimeException(
                 "هذه العملية ستتجاوز حدك اليومي للسحب النقدي (" . Helpers::money($profile->daily_cash_out_limit) . " ر.ي)"
@@ -250,7 +264,7 @@ class AgentNetworkService
     {
         $today = Carbon::today()->toDateString();
 
-        $log = AgentFloatLog::firstOrNew([
+        $log = AgentFloatLog::lockForUpdate()->firstOrNew([
             'agent_user_id' => $agentUserId,
             'log_date' => $today,
         ]);
@@ -430,6 +444,7 @@ class AgentNetworkService
                 throw new RuntimeException('التسوية ليست قيد الانتظار');
             }
 
+            OperationControl::check('agent:'.$settlement->agent_user_id, (string) $settlement->amount);
             $amount = (string) $settlement->amount;
 
             if ($settlement->settlement_type === 'topup') {

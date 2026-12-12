@@ -732,6 +732,7 @@ class SafePaymentService
 
         DB::transaction(function () use ($payment, $admin, $reason, $expectedQuote) {
             $locked = SafePayment::lockForUpdate()->find($payment->id);
+            OperationControl::check('escrow:'.$locked->id);
             if ($locked->status !== 'disputed') {
                 throw new \RuntimeException('Not in disputed status');
             }
@@ -783,6 +784,7 @@ class SafePaymentService
 
         DB::transaction(function () use ($payment, $admin, $reason, $expectedQuote) {
             $locked = SafePayment::lockForUpdate()->find($payment->id);
+            OperationControl::check('escrow:'.$locked->id);
             if ($locked->status !== 'disputed') {
                 throw new \RuntimeException('Not in disputed status');
             }
@@ -861,6 +863,7 @@ class SafePaymentService
 
         DB::transaction(function () use ($payment, $admin, $buyerRefundAmount, $reason, $expectedQuote) {
             $locked = SafePayment::lockForUpdate()->findOrFail($payment->id);
+            OperationControl::check('escrow:'.$locked->id);
             $quote = $this->partialQuote($locked, $admin, $buyerRefundAmount);
             if ($expectedQuote !== null && !hash_equals($quote['fingerprint'], $expectedQuote)) {
                 throw new \RuntimeException('تغيّر المبلغ أو الرسم. أعد المعاينة قبل الحسم.');

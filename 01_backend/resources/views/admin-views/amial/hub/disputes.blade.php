@@ -409,6 +409,15 @@
                 </div></div>
             </div>`;
 
+        if (meta.requires_two && p.status === 'disputed') {
+            const signed = document.createElement('p');
+            signed.className = 'alert alert-warning';
+            const first = meta.pending_decision;
+            signed.textContent = !first ? 'يلزم توقيعان مستقلان قبل الصرف.' :
+                'توقيع أول #' + first.maker + ' · ' + ({release:'إفراج',refund:'رد',partial:'جزئي'})[first.action] +
+                ' · للمشتري ' + first.amount + ' · ' + first.reason + ' · اختلاف الخيار أو المبلغ يبدأ اعتمادًا جديدًا.';
+            document.getElementById('d-info').append(signed);
+        }
         if (meta.journals?.length) {
             const journalLine = document.createElement('div');
             journalLine.textContent = 'قيود الحسم ' + meta.journals.join(' • ');
@@ -485,7 +494,7 @@
             if (!window.confirm(labels[action] + ' — ' + target + '\n' + impact + ' ر.ي\nقرار مالي نهائي. هل تؤكد؟')) return;
             const j = await post(`${base}/${target}/${action}`, Object.assign({reason}, extra || {}));
             bootstrap.Modal.getInstance(document.getElementById('modal-dispute')).hide();
-            alert((j.message || 'تم الحسم') + '\nالقيود ' + (j.meta?.journals || []).join(' • ')); load();
+            alert(j.meta?.awaiting_second ? j.message : (j.message || 'تم الحسم') + '\nالقيود ' + (j.meta?.journals || []).join(' • ')); load();
         } catch (err) { errEl.textContent = err.message; }
         finally { buttons.forEach(b => b.disabled = false); }
     }

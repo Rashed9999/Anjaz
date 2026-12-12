@@ -917,6 +917,15 @@ Route::prefix('executive')->name('executive.')->middleware('platform:platform.an
 });
 
 // ============ AMIAL-ADMIN-HUB-001 — اللوحات المركزية الأربع ============
+Route::prefix('operations/{area}')->name('operations.')->group(function () {
+    $desk = \App\Http\Controllers\Admin\OperationsDeskController::class;
+    Route::get('/', [$desk, 'index'])->name('index');
+    Route::post('/policy', [$desk, 'policy'])->middleware(['throttle:20,1','amial.idempotency'])->name('policy');
+    Route::post('/records/{id}', [$desk, 'note'])->whereNumber('id')->middleware('throttle:30,1')->name('note');
+    Route::get('/handover/{id}', [$desk, 'handover'])->whereNumber('id')->name('handover');
+    Route::get('/evidence/{event}', [$desk, 'evidence'])->whereNumber('event')->name('evidence');
+});
+
 Route::prefix('settlements/handovers')->name('cash-handovers.')->group(function () {
     $controller = \App\Http\Controllers\Admin\AdminAgentNetworkController::class;
     Route::get('pending', [$controller, 'pendingHandovers'])

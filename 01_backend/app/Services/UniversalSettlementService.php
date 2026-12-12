@@ -81,6 +81,7 @@ class UniversalSettlementService
         return DB::transaction(function () use (
             $sourceAccountId, $partnerId, $amount, $actor, $options, $account
         ) {
+            OperationControl::check('partner:'.$partnerId, $amount);
             $settlement = Settlement::create([
                 'reference_number'           => $this->generateReference(),
                 'source_ledger_account_id'   => $sourceAccountId,
@@ -264,6 +265,7 @@ class UniversalSettlementService
 
         return DB::transaction(function () use ($settlement, $actor) {
             $settlement = $this->lockForTransition($settlement, Settlement::STATUS_PROCESSING);
+            OperationControl::check('partner:'.$settlement->destination_partner_id, (string) $settlement->amount);
             $account = LedgerAccount::lockForUpdate()
                 ->findOrFail($settlement->source_ledger_account_id);
 

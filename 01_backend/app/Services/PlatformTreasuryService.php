@@ -121,6 +121,7 @@ class PlatformTreasuryService
         if (bccomp($amount, '0', 4) <= 0) {
             throw new RuntimeException('يجب أن يكون مبلغ الإصدار موجباً.');
         }
+        OperationControl::treasury($fundingSource, $amount);
         $threshold = MoneyService::normalize(
             (string) config('amial.treasury.approval_threshold', '0'));
 
@@ -144,21 +145,42 @@ class PlatformTreasuryService
 
         // **ولا يُصدَر شيءٌ هنا** — الترحيلُ يقع لحظةَ الاعتماد بيد
         // المُراجِع. وإصدارٌ يقع عند الطلب ثمّ «يُعتمَد» توقيعٌ على أمرٍ واقع.
-        $request = app(ApprovalService::class)->submit(
-            maker: $actor,
-            actionType: 'treasury_issuance',
-            subjectUserId: (int) Helpers::get_admin_id(),
-            reason: trim($reason),
-            payload: [
-                'amount' => $amount,
-                'reference' => trim($reference),
-                'funding_source' => $fundingSource,
-                // **المعاينةُ المحاسبيّةُ تُحفَظ مع الطلب** — فالمُراجِعُ
-                // يرى القيدَ الذي سيقع قبل أن يعتمد، لا بعده.
-                'preview' => $this->issuancePreview($amount, $fundingSource),
-            ],
-        );
-
+        $request = DB::transaction(function () use ($actor,$amount,$reference,$reason,$fundingSource) {
+            $ref = trim($reference);
+            if ($ref === '' || !isset(self::FUNDING_SOURCES[$fundingSource])) {
+                throw new RuntimeException('مرجع أو مصدر غير صالح.');
+            }
+            EMoney::where('user_id',Helpers::get_admin_id())->lockForUpdate()->firstOrFail();
+            OperationControl::treasury($fundingSource,$amount);
+            if (LedgerJournalEntry::where('idempotency_key','treasury:'.hash('sha256',$ref))->lockForUpdate()->first()) {
+                throw new RuntimeException('سند التوريد مقيد مسبقاً.');
+            }
+            $previous = \App\Models\ApprovalRequest::where('action_type','treasury_issuance')
+                ->where('status','pending')->where('payload->reference',$ref)
+                ->where('expires_at','>',now())->lockForUpdate()->first();
+            if ($previous) {
+                if ((int)$previous->maker_admin_id !== (int)$actor->id
+                    || ($previous->payload['funding_source'] ?? '') !== $fundingSource
+                    || bccomp($previous->payload['amount'],$amount,4) !== 0) {
+                    throw new RuntimeException('سند التوريد مستخدم في طلب آخر.');
+                }
+                return $previous;
+            }
+            return app(ApprovalService::class)->submit(
+                maker: $actor,
+                actionType: 'treasury_issuance',
+                subjectUserId: (int) Helpers::get_admin_id(),
+                reason: trim($reason),
+                payload: [
+                    'amount' => $amount,
+                    'reference' => trim($reference),
+                    'funding_source' => $fundingSource,
+                    // **المعاينةُ المحاسبيّةُ تُحفَظ مع الطلب** — فالمُراجِعُ
+                    // يرى القيدَ الذي سيقع قبل أن يعتمد، لا بعده.
+                    'preview' => $this->issuancePreview($amount, $fundingSource),
+                ],
+            );
+        },3);
         return ['mode' => 'pending_approval', 'request' => $request];
     }
 
@@ -264,6 +286,7 @@ class PlatformTreasuryService
                 ];
             }
 
+            OperationControl::treasury($fundingSource, $amount);
             $adminWallet = $this->ledger->getOrCreateUserWallet($adminId);
             $ledgerBefore = $this->ledger->computeBalanceFromLines($adminWallet->id);
             if (bccomp((string) $operationalWallet->current_balance, $ledgerBefore, 4) !== 0) {

@@ -107,6 +107,10 @@ class AgentTillService
                 );
             }
 
+            if ($direction === 'in' && $reason !== 'count_adjustment' && bccomp((string) $till->max_cash_on_hand, '0', 4) > 0
+                && bccomp($after, (string) $till->max_cash_on_hand, 4) > 0) {
+                throw new DomainException('العملية تتجاوز الحد الأعلى للخزنة. يلزم تسليم الفائض أولاً.');
+            }
             $till->cash_on_hand = $after;
             $till->save();
 

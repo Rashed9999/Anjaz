@@ -106,6 +106,18 @@ class DisputeController extends Controller
                     || $request->input('expected_status', $before) !== $before) {
                     throw new \DomainException('تغيّرت حالة البلاغ. حدّث الصفحة قبل اتخاذ القرار.');
                 }
+                if ($request->status === 'disputed') {
+                    $original = \App\Models\Transaction::whereKey($dispute->transaction_id)
+                        ->where('transaction_id',$dispute->trx_id)->lockForUpdate()->first();
+                    if (!$original || (int)$original->from_user_id !== (int)$dispute->sender_id
+                        || (int)$original->to_user_id !== (int)$dispute->disputed_user_id
+                        || bccomp((string)$dispute->getRawOriginal('amount'),'0',4) <= 0
+                        || bccomp((string)$original->debit,(string)$dispute->getRawOriginal('amount'),4) !== 0
+                        || \App\Models\Ledger\LedgerJournalEntry::where('source_type','dispute_resolution')
+                            ->where('source_id',$dispute->trx_id)->lockForUpdate()->first()) {
+                        throw new \DomainException('العملية الأصلية غير مطابقة أو سبق رد المبلغ. راجع القيود.');
+                    }
+                }
                 $dispute->status = $request->status;
                 if ($request->status === 'denied') {
                     $dispute->denied_note = $request->denied_note;
@@ -123,7 +135,7 @@ class DisputeController extends Controller
                         ref_transaction_id: $dispute->trx_id,
                         dispute_claimed_user_id: $dispute->sender_id,
                         disputed_user_id: $dispute->disputed_user_id,
-                        amount: $dispute->amount,
+                        amount: (string)$dispute->getRawOriginal('amount'),
                     );
                 }
                 return $dispute;

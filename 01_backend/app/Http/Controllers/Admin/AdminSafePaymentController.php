@@ -181,6 +181,10 @@ class AdminSafePaymentController extends Controller
                 ? (SafePaymentService::DISPUTE_REASONS[$payment->dispute_reason_code] ?? null)
                 : null,
             'can_decide' => $canDecide,
+            'requires_two' => $this->requiresTwo($payment),
+            'pending_decision' => $canDecide && $payment->status === 'disputed'
+                ? json_decode(\Illuminate\Support\Facades\DB::table('operation_controls')
+                    ->where('scope','decision:'.$payment->id)->value('proposal') ?? 'null',true) : null,
             'previous_actors' => $previousActors,
             'four_eyes_blocked' => $fourEyesBlocked,
             'trust_summary' => [
@@ -301,6 +305,59 @@ class AdminSafePaymentController extends Controller
             ->pluck('entry_ulid')->all();
     }
 
+    private function requiresTwo(SafePayment $payment): bool
+    {
+        $threshold = (string) config('amial.settlement.dual_approval_threshold', '0');
+        return !preg_match('/^\d+(\.\d{1,4})?$/D', $threshold)
+            || bccomp((string)$payment->held_amount, $threshold, 4) >= 0;
+    }
+
+    private function signedDecision(Request $request, SafePayment $payment, string $action): SafePayment|JsonResponse
+    {
+        return \Illuminate\Support\Facades\DB::transaction(function () use ($request,$payment,$action) {
+            $locked = SafePayment::lockForUpdate()->findOrFail($payment->id);
+            if ($locked->status !== 'disputed') throw new \RuntimeException('سبق حسم النزاع.');
+            $actor = $request->user();
+            $reason = $request->input('reason');
+            $expected = $request->input('expected_quote');
+            $amount = match ($action) {
+                'refund'=>(string)$locked->held_amount, 'release'=>'0',
+                'partial'=>(string)$request->input('buyer_refund_amount'),
+            };
+            if ($this->requiresTwo($locked)) {
+                \App\Services\OperationControl::check('escrow:'.$locked->id);
+                $quote = $this->service->partialQuote($locked,$actor,$amount);
+                if ($expected !== null && !hash_equals($quote['fingerprint'],$expected)) {
+                    throw new \RuntimeException('أعد المعاينة لتغيّر البيانات.');
+                }
+                $expected = $quote['fingerprint'];
+                $scope = 'decision:'.$locked->id;
+                $row = \App\Services\OperationControl::row($scope);
+                $previous = json_decode($row->proposal ?? 'null',true);
+                $table = \Illuminate\Support\Facades\DB::table('operation_controls')->where('scope',$scope);
+                if (!$previous || $previous['fingerprint'] !== $expected || $previous['action'] !== $action) {
+                    $proposal = ['action'=>$action,'amount'=>$quote['buyerAmount'],'fingerprint'=>$expected,
+                        'maker'=>$actor->id,'reason'=>$reason];
+                    $table->update(['proposal'=>json_encode($proposal,JSON_THROW_ON_ERROR),
+                        'maker'=>$actor->id,'revision'=>$row->revision+1,'updated_at'=>now()]);
+                    app(\App\Services\AuditService::class)->recordCritical([
+                        'actor_type'=>'admin','actor_user_id'=>$actor->id,'subject_type'=>'safe_payment',
+                        'subject_id'=>$locked->id,'action'=>'SAFE_PAYMENT_PROPOSED','decision_code'=>'AWAITING_SECOND',
+                        'reason'=>mb_substr($reason,0,240),'context'=>['action'=>$action,'quote'=>$expected,'previous'=>$previous['fingerprint'] ?? null],
+                    ]);
+                    return $this->ok(['awaiting_second'=>true],'AWAITING_SECOND','سُجّل التوقيع الأول. لم يتحرك المال. يلزم توقيع آخر على القرار نفسه.');
+                }
+                if ((int)$row->maker === (int)$actor->id) throw new \DomainException('FOUR_EYES_VIOLATION');
+                $table->update(['proposal'=>null,'maker'=>null,'revision'=>$row->revision+1,'updated_at'=>now()]);
+            }
+            return match ($action) {
+                'release'=>$this->service->adminResolveRelease($locked,$actor,$reason,$expected),
+                'refund'=>$this->service->adminResolveRefund($locked,$actor,$reason,$expected),
+                'partial'=>$this->service->adminResolvePartial($locked,$actor,$amount,$reason,$expected),
+            };
+        });
+    }
+
     public function resolveRelease(Request $request, string $ulid): JsonResponse
     {
         $v = Validator::make($request->all(), [
@@ -313,7 +370,9 @@ class AdminSafePaymentController extends Controller
         if (!$payment) return $this->error('NOT_FOUND', 'Not found', 404);
 
         try {
-            $payment = $this->service->adminResolveRelease($payment, $request->user(), $request->input('reason'), $request->input('expected_quote'));
+            $result = $this->signedDecision($request, $payment, 'release');
+            if ($result instanceof JsonResponse) return $result;
+            $payment = $result;
         } catch (\DomainException $e) {
             // AMIAL-FOUR-EYES-001: منعٌ مقصود لا عطل — والرسالة تقول ذلك
             // صراحةً كي لا يُعاد المحاولة ولا يُظنّ الخلل في النظام.
@@ -340,7 +399,9 @@ class AdminSafePaymentController extends Controller
         if (!$payment) return $this->error('NOT_FOUND', 'Not found', 404);
 
         try {
-            $payment = $this->service->adminResolveRefund($payment, $request->user(), $request->input('reason'), $request->input('expected_quote'));
+            $result = $this->signedDecision($request, $payment, 'refund');
+            if ($result instanceof JsonResponse) return $result;
+            $payment = $result;
         } catch (\DomainException $e) {
             // AMIAL-FOUR-EYES-001: منعٌ مقصود لا عطل — والرسالة تقول ذلك
             // صراحةً كي لا يُعاد المحاولة ولا يُظنّ الخلل في النظام.
@@ -383,12 +444,9 @@ class AdminSafePaymentController extends Controller
         if (!$payment) return $this->error('NOT_FOUND', 'Not found', 404);
 
         try {
-            $payment = $this->service->adminResolvePartial(
-                $payment, $request->user(),
-                (string)$request->input('buyer_refund_amount'),
-                $request->input('reason'),
-                $request->input('expected_quote'),
-            );
+            $result = $this->signedDecision($request, $payment, 'partial');
+            if ($result instanceof JsonResponse) return $result;
+            $payment = $result;
         } catch (\DomainException $e) {
             // AMIAL-FOUR-EYES-001: منعٌ مقصود لا عطل — والرسالة تقول ذلك
             // صراحةً كي لا يُعاد المحاولة ولا يُظنّ الخلل في النظام.

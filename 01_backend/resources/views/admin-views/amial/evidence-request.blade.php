@@ -8,7 +8,7 @@
         @if($last)
             <small>المسؤول #{{ $last->actor_user_id }} · داخلي · {{ $last->reason }}</small>
         @endif
-        <form action="{{ route('admin.amial.evidence.'.$kind, [$kind, $reference]) }}" method="POST">
+        <form action="{{ $kind === 'withdraw' ? route('admin.amial.evidence.withdraw', ['withdraw', $reference]) : route('admin.amial.evidence.recovery', ['recovery', $reference]) }}" method="POST">
             @csrf
             <input type="hidden" name="revision" value="{{ $last?->id ?? 0 }}">
             <label>المطلوب من العميل

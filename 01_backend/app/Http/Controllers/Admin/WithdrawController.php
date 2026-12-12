@@ -191,6 +191,7 @@ class WithdrawController extends Controller
                         throw new \App\Exceptions\WithdrawAlreadyProcessedException();
                     }
 
+                    \App\Services\OperationControl::check('payout:method-'.$fresh->id);
                     $withdrawRequest->request_status = 'approved';
                     $withdrawRequest->is_paid = 1;
                     $withdrawRequest->admin_note = $request->filled('payout_reference')

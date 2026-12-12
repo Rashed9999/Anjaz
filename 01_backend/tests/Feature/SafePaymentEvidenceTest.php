@@ -463,4 +463,19 @@ class SafePaymentEvidenceTest extends TestCase
         $this->assertSame('disputed', $payment->fresh()->status);
         $this->assertSame(0, bccomp((string) $payment->fresh()->held_amount, $total, 4));
     }
+
+    public function test_sensitive_resolution_requires_two_different_actors_for_the_same_quote(): void
+    {
+        config(['amial.settlement.dual_approval_threshold'=>'100']);
+        [$payment] = $this->deal();
+        $payment->update(['status'=>'disputed']);
+        $url = "/admin/amial/safe-payments/{$payment->payment_ulid}/partial";
+        $data = ['buyer_refund_amount'=>'1000.25','reason'=>'Split confirmed by evidence'];
+        $this->actingAs($this->admin(),'user')->postJson($url,$data)->assertOk()->assertJsonPath('meta.awaiting_second',true);
+        $this->postJson($url,$data)->assertForbidden();
+        $this->assertSame('disputed',$payment->fresh()->status);
+        $this->actingAs($this->admin(),'user')->postJson($url,$data)->assertOk();
+        $this->assertSame('partially_refunded',$payment->fresh()->status);
+        $this->postJson($url,$data)->assertStatus(422);
+    }
 }

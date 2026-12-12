@@ -263,6 +263,7 @@ class FamilyFundService
         $this->kyc->assertIndividualTransactionAllowed($user, $amountNormalized, 'family_fund');
 
         return DB::transaction(function () use ($fund, $user, $amountNormalized, $note) {
+            OperationControl::check('contribute:'.$fund->id, $amountNormalized);
             $this->guard->assertNotUnderSecurityHold($user);
             app(ServiceControlRegistry::class)->assertAdmissionOpen(
                 ServiceControlRegistry::FAMILY_FUND,
@@ -395,6 +396,10 @@ class FamilyFundService
         }
 
         return DB::transaction(function () use ($fund, $proposer, $beneficiary, $amountNormalized, $note) {
+            app(ServiceControlRegistry::class)->assertAdmissionOpen(
+                ServiceControlRegistry::FAMILY_FUND, ServiceControlRegistry::SHARED,
+            );
+            OperationControl::check('disburse:'.$fund->id, $amountNormalized);
             // PR #71: قفل الصندوق قبل فحص الحالة والعضوية وسياسة الموافقة وكفاية الرصيد.
             $lockedFund = FamilyFund::whereKey($fund->id)->lockForUpdate()->firstOrFail();
             if ($lockedFund->status !== 'active') {
@@ -475,6 +480,8 @@ class FamilyFundService
             if (!$lockedFund || $lockedFund->status !== 'active') {
                 throw new \RuntimeException('Fund is not active');
             }
+            OperationControl::check('disburse:'.$lockedFund->id, (string) $lockedTx->amount);
+            OperationControl::check('fund_tx:'.$lockedTx->id);
             if (!$lockedFund->canApproveDisbursement($approver->id)) {
                 throw new \RuntimeException('Only owner can approve disbursement');
             }
