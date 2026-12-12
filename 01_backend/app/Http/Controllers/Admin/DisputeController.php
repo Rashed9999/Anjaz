@@ -61,7 +61,10 @@ class DisputeController extends Controller
             ->paginate(Helpers::pagination_limit())
             ->appends($queryParam);
 
-        return view('admin-views.disputes.index', compact('disputes', 'transactionType', 'search', 'senderType'));
+        $journals = \App\Models\Ledger\LedgerJournalEntry::where('source_type', 'dispute_resolution')
+            ->whereIn('source_id', $disputes->getCollection()->pluck('trx_id')->filter())
+            ->pluck('entry_ulid', 'source_id');
+        return view('admin-views.disputes.index', compact('journals', 'disputes', 'transactionType', 'search', 'senderType'));
     }
 
     public function changeStatus(Request $request): RedirectResponse

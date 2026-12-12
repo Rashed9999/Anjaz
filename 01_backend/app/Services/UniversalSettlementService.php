@@ -341,7 +341,9 @@ class UniversalSettlementService
         $this->assertCanTransition($settlement, Settlement::STATUS_COMPLETED);
         $this->assertIsFinanceManager($actor); // AMIAL-FIX(H1): الإكمال يمسّ الدفتر
 
-        if (empty(trim($externalReference))) {
+        $externalReference = trim($externalReference);
+        $externalBankRef = trim((string) $externalBankRef) ?: null;
+        if (empty($externalReference)) {
             throw new \InvalidArgumentException('رقم الحوالة مطلوب لإكمال التسوية');
         }
 
@@ -350,6 +352,19 @@ class UniversalSettlementService
             $externalBankRef, $attachmentPath, $notes
         ) {
             $settlement = $this->lockForTransition($settlement, Settlement::STATUS_COMPLETED);
+            // Serialize confirmation for this partner, including the first use of a reference.
+            SettlementPartner::whereKey($settlement->destination_partner_id)->lockForUpdate()->firstOrFail();
+            $duplicate = Settlement::where('destination_partner_id', $settlement->destination_partner_id)
+                ->where('status', Settlement::STATUS_COMPLETED)
+                ->where(function ($query) use ($externalReference, $externalBankRef) {
+                    $query->whereRaw('LOWER(TRIM(external_reference)) = ?', [mb_strtolower($externalReference)]);
+                    if ($externalBankRef !== null) {
+                        $query->orWhereRaw('LOWER(TRIM(external_bank_ref)) = ?', [mb_strtolower($externalBankRef)]);
+                    }
+                })->lockForUpdate()->first();
+            if ($duplicate) {
+                throw new \DomainException('المرجع مرتبط بتسوية مكتملة لهذا الشريك. راجع الإثبات قبل المتابعة.');
+            }
             $suspense  = $this->getSettlementSuspenseAccount();
             $completed = $this->getSettlementCompletedAccount();
 

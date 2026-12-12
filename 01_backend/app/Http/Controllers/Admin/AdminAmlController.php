@@ -110,6 +110,13 @@ class AdminAmlController extends Controller
             $query->where('total_risk_score', '>=', $severity);
         }
         $items = $query->orderByDesc('id')->paginate(20);
+        $cases = \App\Models\Aml\AmlInvestigation::whereIn('source_ulid', $items->pluck('flag_ulid'))
+            ->pluck('id', 'source_ulid');
+        foreach ($items as $flag) {
+            $flag->investigation_id = $cases[$flag->flag_ulid] ?? null;
+            $flag->review_minutes = $flag->reviewed_at && $flag->created_at
+                ? (int) $flag->created_at->diffInMinutes($flag->reviewed_at, true) : null;
+        }
         return $this->ok([
             'pagination' => $this->pag($items),
             'items' => $items->items(),

@@ -560,10 +560,12 @@
                 <td class="fw-bold">${esc(f.amount)}</td>
                 <td><span class="badge bg-${f.total_risk_score >= 70 ? 'danger' : (f.total_risk_score >= 40 ? 'warning text-dark' : 'secondary')}">${esc(f.total_risk_score)}</span></td>
                 <td class="small">${reasons}</td>
-                <td class="small ${waitClass(f.created_at)}">${waited(f.created_at)}</td>
+                <td class="small ${waitClass(f.created_at)}">${f.reviewed_at ? 'المراجع #' + esc(f.reviewed_by_admin_id) + ' · ' + esc(f.review_minutes) + ' دقيقة' : waited(f.created_at)}</td>
                 <td class="text-nowrap">
                     <button class="btn btn-sm btn-outline-secondary js-aml-profile" data-user="${f.actor_user_id}">ملفّ الخطر</button>
-                    <button class="btn btn-sm btn-outline-dark js-aml-open-case" data-ulid="${esc(f.flag_ulid)}">فتح قضية</button>
+                    ${f.investigation_id
+                        ? '<button class="btn btn-sm btn-outline-dark js-aml-case" data-id="' + esc(f.investigation_id) + '">القضية #' + esc(f.investigation_id) + '</button>'
+                        : '<button class="btn btn-sm btn-outline-dark js-aml-open-case" data-ulid="' + esc(f.flag_ulid) + '">فتح قضية</button>'}
                 </td>
                 <td>${pending
                     ? `<button class="btn btn-sm btn-success js-aml-flag" data-do="approve" data-ulid="${esc(f.flag_ulid)}">اعتماد المراجعة</button>
@@ -748,6 +750,7 @@
         if (!b) return;
         const j = await get('/investigations/' + b.dataset.id);
         if (!j.success) return;
+        bootstrap.Tab.getOrCreateInstance(document.querySelector('[data-bs-target="#aml-tab-cases"]')).show();
         renderCase(j.meta);
     });
 

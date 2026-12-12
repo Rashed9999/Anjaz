@@ -16,6 +16,7 @@
     {{-- AMIAL-CASH-HANDOVER-001 — **قيدٌ في الدفتر ليس دليلاً على أنّ
          حقيبةً انتقلت.** ورصيدٌ رقميٌّ سُلّم مقابل نقدٍ لم يؤكّد أحدٌ
          استلامَه هو **مالٌ في الطريق** — وقد يكون في جيب. --}}
+    <div id="handover-disputes" class="mb-3"></div>
     <div id="handover-panel" class="mb-4"></div>
 
     <div class="row g-3 mb-4">
@@ -87,7 +88,18 @@
         try {
             const r = await fetch(`${base}/../settlements/handovers/pending`, {headers: {'Accept': 'application/json'}});
             const j = await r.json();
-            const items = (j.meta && j.meta.items) || [];
+            if (!r.ok || !j.meta) throw new Error('تعذّر تحميل التسليمات');
+            const items = j.meta.items || [];
+            const disputes = document.getElementById('handover-disputes');
+            disputes.replaceChildren();
+            for (const x of j.meta.disputes || []) {
+                const row = document.createElement('div');
+                row.className = 'alert alert-warning text-break';
+                row.textContent = 'خلاف تسليم ' + (x.reference || x.handover_ulid) + ' · ' + x.amount +
+                    ' ر.ي · ' + x.dispute_reason + ' · المسؤول #' + (x.review?.owner_id || '—') +
+                    ' · المهلة ' + (x.review?.due_on || '—') + ' · ' + (x.review?.state || '—');
+                disputes.append(row);
+            }
 
             if (!items.length) {
                 box.innerHTML = '';
@@ -105,7 +117,7 @@
                     <thead><tr><th>الاتجاه</th><th class="text-end">المبلغ</th><th>المرجع</th>
                         <th>منذ</th><th class="text-end">—</th></tr></thead><tbody>
                     ${items.map(h => `<tr>
-                        <td class="small">${esc(h.direction_label)}</td>
+                        <td class="small">${esc(h.direction_label)}<div class="small">من #${esc(h.from_user_id ?? 'المنصة')} إلى #${esc(h.to_user_id ?? 'المنصة')} · ${h.has_evidence ? 'إثبات مرفق' : 'لا مرفق'}</div></td>
                         <td class="text-end fw-bold">${fmt(h.amount)} ر.ي</td>
                         <td class="small font-monospace">${esc(h.reference || h.settlement_ulid || '—')}</td>
                         <td class="small ${h.age_hours > 24 ? 'text-danger fw-bold' : 'text-muted'}">
@@ -131,19 +143,54 @@
 
         try {
             if (c) {
-                if (!confirm('تؤكّد أنّك عددتَ المالَ واستلمتَه؟')) return;
+                if (!confirm('تؤكّد أنّك عددتَ المالَ واستلمتَه؟ ' + c.dataset.u)) return;
                 await post(`${base}/../settlements/handovers/${c.dataset.u}/confirm`, {});
             } else {
                 const reason = prompt('سببُ الخلاف (يُحفظ ولا يُمحى):');
                 if (!reason) return;
-                await post(`${base}/../settlements/handovers/${d.dataset.u}/dispute`, {reason});
+                const due_on = prompt('تاريخ متابعة الاعتراض بصيغة YYYY-MM-DD', '{{ now()->addDay()->toDateString() }}');
+                if (!due_on) return;
+                await post(`${base}/../settlements/handovers/${d.dataset.u}/dispute`, {reason, due_on});
             }
-            await loadHandovers();
+            await load();
         } catch (err) {
             alert(err.message);
         }
     });
 
+    function decisionFile(x) {
+        const details = document.createElement('details');
+        const summary = document.createElement('summary');
+        summary.textContent = 'ملف التسليم والمطابقة';
+        details.append(summary);
+        const line = document.createElement('div');
+        line.textContent = 'الوكيل #' + x.agent_id + ' · المقابل ' + (x.counterparty_id || 'المنصة') +
+            ' · المرجع ' + (x.reference || x.ulid) + ' · ' + (x.note || '');
+        details.append(line);
+        for (const h of x.proofs) {
+            const p = document.createElement('p');
+            p.textContent = (h.reference || h.handover_ulid) + ' · ' + h.delivered_at + ' · المسلّم #' +
+                h.delivered_by_user_id + ' · المستلم #' + (h.received_by_user_id || h.to_user_id || '—') +
+                ' · ' + h.status + ' · ' + (h.has_evidence ? 'إثبات مرفق' : 'لا مرفق') + ' · ' + (h.dispute_reason || '');
+            details.append(p);
+        }
+        if (!x.proofs.length) details.append('لا يوجد تسليم مرتبط.');
+        const balance = document.createElement('p');
+        details.append(balance);
+        details.dataset.agentId = x.agent_id;
+        return details.outerHTML;
+    }
+    document.getElementById('tbody').addEventListener('toggle', async e => {
+        const el = e.target;
+        if (!el.open || !el.dataset.agentId) return;
+        const out = el.lastElementChild;
+        out.textContent = 'جارٍ مطابقة العهدة…';
+        try {
+            const r = await fetch(base + '/agents/' + el.dataset.agentId + '/settlement.json', {headers: {'Accept':'application/json'}});
+            const {position} = await r.json();
+            out.textContent = 'فرق النقد الحالي ' + position.cash.difference + ' · فرق الرصيد الإلكتروني ' + position.float.difference;
+        } catch { out.textContent = 'تعذّرت مطابقة العهدة'; }
+    }, true);
     let loadSequence = 0;
     async function load() {
         const sequence = ++loadSequence;
@@ -167,7 +214,7 @@
                 <td><span class="badge bg-secondary">${esc(x.type)}</span></td>
                 <td class="fw-bold">${fmt(x.amount)} ر.ي</td>
                 <td>${fmt(x.commission)} ر.ي</td>
-                <td class="small">${esc(x.method ?? '—')}<div class="text-muted">${esc(x.reference ?? '')}</div></td>
+                <td class="small">${esc(x.method ?? '—')}<div class="text-muted">${esc(x.reference ?? '')}</div>${decisionFile(x)}</td>
                 <td class="small">${esc(x.created_at ?? '')}</td>
                 <td class="text-nowrap">
                     ${x.status === 'pending' ? `

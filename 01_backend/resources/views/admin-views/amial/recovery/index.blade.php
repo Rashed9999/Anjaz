@@ -36,6 +36,7 @@
             </li>
         @endforeach
     </ul>
+    @error('evidence')<div class="alert alert-warning">{{ $message }}</div>@enderror
     @error('review')<div class="alert alert-warning">{{ $message }}</div>@enderror
     @if(session('success'))<div class="alert alert-success">{{ session('success') }}</div>@endif
     <form method="GET" class="d-flex flex-wrap gap-3 mb-3">
@@ -125,6 +126,13 @@
                             @endif
                         </td>
                         <td class="text-center">
+                            <small>المراجع {{ $req->reviewed_by ?? 'لم يُحسم' }}</small>
+                            @if(isset($revocations[$req->request_ulid]->metadata['revoked_count']))
+                                <div>رموز الوصول التي أُبطلت عند الاعتماد {{ $revocations[$req->request_ulid]->metadata['revoked_count'] }}</div>
+                            @endif
+                            @if($req->status === 'pending_review')
+                                @include('admin-views.amial.evidence-request', ['kind'=>'recovery', 'reference'=>$req->request_ulid])
+                            @endif
                             @include('admin-views.amial.review-start', ['topic' => 'auth-security', 'reference' => 'recovery-'.$req->request_ulid])
                             <a href="{{ route('admin.amial.recovery.show', $req->request_ulid) }}"
                                class="btn btn-sm btn-soft-primary">

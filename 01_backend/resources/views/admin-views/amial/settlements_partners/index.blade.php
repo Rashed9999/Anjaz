@@ -149,11 +149,14 @@
     document.getElementById('ps-refresh').onclick = () => { loadTiles(); load(); };
     document.getElementById('ps-status').onchange = load;
 
+    let generation = 0;
     async function load() {
+        const current = ++generation;
         const st = document.getElementById('ps-status').value;
         const box = document.getElementById('ps-list');
         box.innerHTML = '<div class="p-4 text-muted">جارٍ التحميل…</div>';
         const j = await get('/list' + (st ? '?status=' + encodeURIComponent(st) : ''));
+        if (generation !== current) return;
         if (!j.success) { box.innerHTML = `<div class="alert alert-warning m-3">${esc(j.message)}</div>`; return; }
 
         const items = (j.meta && j.meta.settlements) || [];
@@ -174,7 +177,11 @@
                 <td>${esc(s.partner ? s.partner.name_ar : '—')}</td>
                 <td class="fw-bold">${esc(s.amount)} <span class="small text-muted">${esc(s.currency || 'YER')}</span></td>
                 <td><span class="badge bg-${statusColor[s.status] || 'secondary'}">${esc(statusLabel[s.status] || s.status)}</span></td>
-                <td>${approvalCell(s)}</td>
+                <td>${approvalCell(s)}
+                    <div class="small text-break">${s.status === 'processing' ? 'قيد التحقق لدى البنك منذ ' + esc(s.updated_at) : ''}
+                    ${s.completed_by ? 'أكّد التنفيذ #' + esc(s.completed_by) + ' · الحوالة ' + esc(s.external_reference) +
+                        ' · إثبات البنك ' + esc(s.external_bank_ref || 'غير متوفر') : ''}</div>
+                </td>
                 <td class="small">${nm(s.creator)}</td>
                 <td class="small">${esc((s.created_at || '').toString().slice(0, 16).replace('T', ' '))}</td>
                 <td class="text-nowrap">${actions(s)}</td>
@@ -226,7 +233,11 @@
             // مع كشف الشريك، فتصير إتماماً على الورق وحده.
             const ref = prompt('المرجع الخارجي للتحويل (إلزامي — رقم الحوالة/الإشعار البنكي):');
             if (!ref || ref.trim().length < 3) { alert('المرجع الخارجي إلزامي'); return; }
-            body = {external_reference: ref.trim(), external_bank_ref: prompt('مرجع بنكي إضافي (اختياري):') || null};
+            const proof = prompt('رقم إشعار البنك أو سند الإثبات. إذا لم يصل الرد ألغِ النافذة لتبقى التسوية قيد التحقق.');
+            if (!proof || proof.trim().length < 3 || proof.trim().length > 100) return;
+            if (!confirm('هل طابقت التحويل #' + id + ' ومبلغه ' + b.dataset.amount +
+                ' بالمرجع ' + ref.trim() + ' وإثبات البنك ' + proof.trim() + '؟')) return;
+            body = {external_reference: ref.trim(), external_bank_ref: proof.trim()};
         } else if (act === 'approve') {
             if (!confirm(`اعتماد تسوية بمبلغ ${b.dataset.amount}؟\n\nإن كانت فوق حدّ الموافقة المزدوجة، فهذا توقيعٌ واحد ولن تُعتمد حتى يوقّع موظّف آخر.`)) return;
             body = {notes: prompt('ملاحظة الاعتماد (اختياري):') || null};

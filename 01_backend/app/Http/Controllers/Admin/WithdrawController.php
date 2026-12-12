@@ -66,7 +66,11 @@ class WithdrawController extends Controller
         $withdrawRequests = $withdrawRequests->orderBy('created_at', $request->boolean('oldest') ? 'asc' : 'desc')->orderBy('id')->paginate(Helpers::pagination_limit())->appends($queryParam);
         $withdrawalMethods = $this->withdrawalMethod->latest()->get();
 
-        return view('admin-views.withdraw.index', compact('pending', 'withdrawRequests', 'withdrawalMethods', 'method', 'search', 'requestStatus'));
+        $evidenceRequests = \App\Models\AuditDecision::where('subject_type', 'withdraw')
+            ->where('action', 'REQUEST_EVIDENCE')->whereIn('subject_id', $withdrawRequests->getCollection()->pluck('id')->map(fn ($id) => (string) $id))
+            ->orderByDesc('id')->get()->unique('subject_id')->keyBy('subject_id');
+
+        return view('admin-views.withdraw.index', compact('evidenceRequests', 'pending', 'withdrawRequests', 'withdrawalMethods', 'method', 'search', 'requestStatus'));
     }
 
     public function status_update(Request $request): RedirectResponse
@@ -74,6 +78,8 @@ class WithdrawController extends Controller
         $request->validate([
             'request_id' => 'required',
             'request_status' => 'required|in:approve,deny',
+            'payout_reference' => 'sometimes|nullable|string|min:3|max:80',
+            'admin_note' => 'nullable|string|max:140',
         ]);
 
         $withdrawRequest = $this->withdrawRequest->with(['user'])->find($request['request_id']);
@@ -187,7 +193,9 @@ class WithdrawController extends Controller
 
                     $withdrawRequest->request_status = 'approved';
                     $withdrawRequest->is_paid = 1;
-                    $withdrawRequest->admin_note = $request->admin_note ?? null;
+                    $withdrawRequest->admin_note = $request->filled('payout_reference')
+                        ? trim('مرجع الصرف '.$request->payout_reference.' · '.$request->admin_note)
+                        : $request->admin_note;
                     $withdrawRequest->save();
                 });
             } catch (\App\Exceptions\WithdrawAlreadyProcessedException $e) {

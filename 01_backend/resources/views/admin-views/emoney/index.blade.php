@@ -86,6 +86,29 @@
         </div>
     </div>
 </div>
+<section class="card p-3 mt-3">
+    <h5>طلبات اعتماد الإصدار</h5>
+    @forelse($issuances as $item)
+        <div class="border-bottom py-2 text-break">
+            {{ $item->request_number }} · سند {{ $item->payload['reference'] ?? '—' }} · {{ $item->payload['amount'] ?? '—' }} ر.ي
+            · {{ ['pending'=>'بانتظار الاعتماد', 'approved'=>'مقبول', 'rejected'=>'مرفوض', 'expired'=>'منتهي', 'failed'=>'تعذّر التنفيذ'][$item->status] ?? $item->status }}
+            @if($item->executed_at)
+                · القيد {{ $linked['treasury:'.hash('sha256', $item->payload['reference'] ?? '')] ?? 'غير مرتبط' }}
+            @endif
+        </div>
+    @empty
+        <small>لا توجد طلبات</small>
+    @endforelse
+    {{ $issuances->links() }}
+    <h5 class="mt-3">قيود الإصدار المنفذة</h5>
+    @foreach($entries as $entry)
+        <div class="border-bottom py-2 text-break">
+            سند {{ $entry->metadata['reference'] ?? '—' }} · {{ $entry->total_amount }} {{ $entry->currency }}
+            · {{ $entry->posted_at }} · القيد {{ $entry->entry_ulid }}
+        </div>
+    @endforeach
+    {{ $entries->links() }}
+</section>
 @endsection
 
 @push('script')
@@ -112,7 +135,7 @@
         const source = form.elements.funding_source.selectedOptions[0];
         const mode = amount <= units(form.dataset.threshold) ? 'إصدار مباشر' : 'طلب يحتاج اعتماد مشرف ثانٍ';
         output.textContent = mode + ' • مدين ' + source.dataset.account + ' • دائن محفظة الإدارة ' + raw +
-            ' ر.ي • الرصيد التقديري بعد الإصدار ' + format(units(form.dataset.balance) + amount) + ' ر.ي';
+            ' ر.ي • الحالي ' + form.dataset.balance + ' ر.ي • الرصيد التقديري بعد الإصدار ' + format(units(form.dataset.balance) + amount) + ' ر.ي';
         return true;
     }
     form.addEventListener('input', preview);

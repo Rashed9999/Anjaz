@@ -126,7 +126,7 @@
                                     <input type="hidden" name="dispute_id" value="{{ $d->id }}">
                                     <input type="hidden" name="status" value="disputed">
                                     <label class="d-block"><input type="checkbox" required>
-                                        أؤكد نقل {{ $d->amount }} من حساب #{{ $d->disputed_user_id }} إلى #{{ $d->sender_id }}
+                                        المرجع {{ $d->trx_id }} · أؤكد نقل {{ $d->amount }} من حساب #{{ $d->disputed_user_id }} إلى #{{ $d->sender_id }}
                                     </label>
                                     <button class="btn btn-sm btn-success" data-testid="dispute-resolve">نقلُ المبلغ</button>
                                 </form>
@@ -140,6 +140,9 @@
                                 </form>
                             @else
                                 <span class="text-muted small">حُسم</span>
+                                @if($d->status === 'disputed')
+                                    <small class="d-block">القيد {{ $journals[$d->trx_id] ?? 'غير مرتبط' }}</small>
+                                @endif
                             @endif
                         </td>
                     </tr>

@@ -574,14 +574,14 @@ class FamilyFundService
     /**
      * تجميد صندوق إدارياً (تستخدمه لوحة الإدارة مع التحقق من الحالة وتسجيل التدقيق).
      */
-    public function freezeFund(FamilyFund $fund, ?User $admin = null, string $reason = ''): FamilyFund
+    public function freezeFund(FamilyFund $fund, ?User $admin = null, string $reason = '', ?string $reviewDate = null): FamilyFund
     {
         $cleanReason = trim($reason);
         if (mb_strlen($cleanReason) < 5) {
             throw new \InvalidArgumentException('يجب ذكر سبب للتجميد لا يقل عن 5 أحرف');
         }
 
-        return DB::transaction(function () use ($fund, $admin, $cleanReason): FamilyFund {
+        return DB::transaction(function () use ($fund, $admin, $cleanReason, $reviewDate): FamilyFund {
             $lockedFund = FamilyFund::where('id', $fund->id)->lockForUpdate()->firstOrFail();
 
             if ($lockedFund->status === 'frozen') {
@@ -593,7 +593,7 @@ class FamilyFundService
 
             $lockedFund->update(['status' => 'frozen']);
 
-            $this->audit->record([
+            $this->audit->recordCritical([
                 'actor_type' => 'admin',
                 'actor_user_id' => $admin?->id,
                 'subject_type' => 'family_fund',
@@ -602,7 +602,7 @@ class FamilyFundService
                 'decision_code' => 'FUND_FROZEN',
                 'reason' => mb_substr($cleanReason, 0, 255),
                 'severity' => 'warning',
-                'context' => ['fund_ulid' => $lockedFund->fund_ulid],
+                'context' => ['fund_ulid' => $lockedFund->fund_ulid, 'review_date' => $reviewDate],
             ]);
 
             return $lockedFund;
@@ -628,7 +628,7 @@ class FamilyFundService
 
             $lockedFund->update(['status' => 'active']);
 
-            $this->audit->record([
+            $this->audit->recordCritical([
                 'actor_type' => 'admin',
                 'actor_user_id' => $admin?->id,
                 'subject_type' => 'family_fund',

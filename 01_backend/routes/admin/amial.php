@@ -117,6 +117,13 @@ Route::prefix('legal')->name('legal.')->middleware('platform:platform.settings.m
 // ============ Account Recovery ============
 // القراءة متاحة للدعم لمتابعة حالة العميل، أمّا اعتماد/رفض استعادة الحساب
 // فيغيّر وسيلة الدخول ويلغي الجلسات؛ لذلك له صلاحيتان حسّاستان مستقلتان.
+Route::post('evidence-requests/{kind}/{reference}', [\App\Http\Controllers\Admin\EvidenceRequestController::class, 'store'])
+    ->where(['kind' => 'withdraw', 'reference' => '[0-9]+'])
+    ->middleware(['platform:platform.money.move', 'throttle:20,1'])->name('evidence.withdraw');
+Route::post('recovery-evidence/{kind}/{reference}', [\App\Http\Controllers\Admin\EvidenceRequestController::class, 'store'])
+    ->where(['kind' => 'recovery', 'reference' => '[A-Z0-9]{26}'])
+    ->middleware(['platform:platform.recovery.approve', 'throttle:20,1'])->name('evidence.recovery');
+
 Route::prefix('recovery')->name('recovery.')->group(function () {
     Route::get('/', [AccountRecoveryController::class, 'webIndex'])
         ->middleware('platform:platform.recovery.view')->name('index');
@@ -910,6 +917,16 @@ Route::prefix('executive')->name('executive.')->middleware('platform:platform.an
 });
 
 // ============ AMIAL-ADMIN-HUB-001 — اللوحات المركزية الأربع ============
+Route::prefix('settlements/handovers')->name('cash-handovers.')->group(function () {
+    $controller = \App\Http\Controllers\Admin\AdminAgentNetworkController::class;
+    Route::get('pending', [$controller, 'pendingHandovers'])
+        ->middleware('platform:platform.money.view')->name('pending');
+    Route::post('{ulid}/confirm', [$controller, 'confirmHandover'])
+        ->where('ulid', '[A-Z0-9]{26}')->middleware(['platform:platform.settlements.decide', 'amial.idempotency'])->name('confirm');
+    Route::post('{ulid}/dispute', [$controller, 'disputeHandover'])
+        ->where('ulid', '[A-Z0-9]{26}')->middleware(['platform:platform.settlements.decide', 'amial.idempotency'])->name('dispute');
+});
+
 Route::prefix('hub')->name('hub.')->middleware('amial.idempotency')->group(function () {
     $hc = App\Http\Controllers\Admin\AdminHubController::class;
 

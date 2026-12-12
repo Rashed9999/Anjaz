@@ -696,7 +696,7 @@ class SafePaymentService
             ->orderBy('id')
             ->get(['id', 'role', 'stage', 'sha256']);
 
-        $this->audit->record([
+        $this->audit->recordCritical([
             'actor_type' => 'admin',
             'actor_user_id' => $admin->id,
             'subject_type' => 'safe_payment',
@@ -725,17 +725,23 @@ class SafePaymentService
         ]);
     }
 
-    public function adminResolveRelease(SafePayment $payment, User $admin, string $reason): SafePayment
+    public function adminResolveRelease(SafePayment $payment, User $admin, string $reason, ?string $expectedQuote = null): SafePayment
     {
         $this->assertDisputed($payment);
         $this->assertFourEyes($payment, $admin);
 
-        DB::transaction(function () use ($payment, $admin, $reason) {
+        DB::transaction(function () use ($payment, $admin, $reason, $expectedQuote) {
             $locked = SafePayment::lockForUpdate()->find($payment->id);
             if ($locked->status !== 'disputed') {
                 throw new \RuntimeException('Not in disputed status');
             }
 
+            if ($expectedQuote !== null) {
+                $quote = $this->partialQuote($locked, $admin, '0');
+                if (!hash_equals($quote['fingerprint'], $expectedQuote)) {
+                    throw new \RuntimeException('تغيّر المبلغ أو الرسم. أعد المعاينة.');
+                }
+            }
             $this->releaseToSellerInternal($locked, actorType: 'admin', actorUserId: $admin->id, recordEvent: false);
 
             $locked->update([
@@ -750,20 +756,19 @@ class SafePaymentService
                     'amount' => (string) $locked->released_to_seller_amount,
                     'platform_fee' => (string) $locked->platform_fee,
                 ]);
+
+            $this->auditAdminResolution(
+                $payment, $admin, 'SAFE_PAYMENT_ADMIN_RELEASE', 'RESOLVED_RELEASE', $reason,
+                [
+                    'to_seller' => (string) $payment->held_amount,
+                    'to_seller_net' => (string) $locked->released_to_seller_amount,
+                    'platform_fee' => (string) $locked->platform_fee,
+                    'to_buyer' => '0',
+                ],
+            );
         });
 
-        $resolved = $payment->fresh();
-        $this->auditAdminResolution(
-            $payment, $admin, 'SAFE_PAYMENT_ADMIN_RELEASE', 'RESOLVED_RELEASE', $reason,
-            [
-                'to_seller' => (string) $payment->held_amount,
-                'to_seller_net' => (string) $resolved->released_to_seller_amount,
-                'platform_fee' => (string) $resolved->platform_fee,
-                'to_buyer' => '0',
-            ],
-        );
-
-        $payment = $resolved;
+        $payment = $payment->fresh();
         $this->safeIssueReceipt(
             $payment, 'credit', $payment->seller_user_id, $payment->buyer_user_id, 'safe_payment_released',
             customAmount: (string) $payment->released_to_seller_amount,
@@ -771,17 +776,23 @@ class SafePaymentService
         return $payment;
     }
 
-    public function adminResolveRefund(SafePayment $payment, User $admin, string $reason): SafePayment
+    public function adminResolveRefund(SafePayment $payment, User $admin, string $reason, ?string $expectedQuote = null): SafePayment
     {
         $this->assertDisputed($payment);
         $this->assertFourEyes($payment, $admin);
 
-        DB::transaction(function () use ($payment, $admin, $reason) {
+        DB::transaction(function () use ($payment, $admin, $reason, $expectedQuote) {
             $locked = SafePayment::lockForUpdate()->find($payment->id);
             if ($locked->status !== 'disputed') {
                 throw new \RuntimeException('Not in disputed status');
             }
 
+            if ($expectedQuote !== null) {
+                $quote = $this->partialQuote($locked, $admin, (string) $locked->held_amount);
+                if (!hash_equals($quote['fingerprint'], $expectedQuote)) {
+                    throw new \RuntimeException('تغيّر المبلغ أو الرسم. أعد المعاينة.');
+                }
+            }
             $this->refundBuyerInternal($locked, fullAmount: true);
 
             $locked->update([
@@ -794,12 +805,12 @@ class SafePaymentService
 
             $this->recordEvent($locked, 'admin_resolved_refund', 'disputed', 'refunded_to_buyer',
                 actorType: 'admin', actorUserId: $admin->id, note: $reason);
-        });
 
-        $this->auditAdminResolution(
-            $payment, $admin, 'SAFE_PAYMENT_ADMIN_REFUND', 'RESOLVED_REFUND', $reason,
-            ['to_buyer' => (string) $payment->held_amount, 'to_seller' => '0'],
-        );
+            $this->auditAdminResolution(
+                $payment, $admin, 'SAFE_PAYMENT_ADMIN_REFUND', 'RESOLVED_REFUND', $reason,
+                ['to_buyer' => (string) $payment->held_amount, 'to_seller' => '0'],
+            );
+        });
 
         $payment = $payment->fresh();
         $this->safeIssueReceipt($payment, 'credit', $payment->buyer_user_id, $payment->seller_user_id, 'safe_payment_refunded');
@@ -928,24 +939,18 @@ class SafePaymentService
             $this->recordEvent($locked, 'admin_resolved_partial', 'disputed', 'partially_refunded',
                 actorType: 'admin', actorUserId: $admin->id, note: $reason,
                 context: ['buyer_amount' => $buyerAmount, 'seller_amount' => $sellerAmount]);
+            $this->auditAdminResolution(
+                $payment, $admin, 'SAFE_PAYMENT_ADMIN_PARTIAL', 'RESOLVED_PARTIAL', $reason,
+                [
+                    'to_buyer' => $buyerAmount,
+                    'to_seller_gross' => $sellerAmount,
+                    'to_seller_net' => (string) $locked->released_to_seller_amount,
+                    'platform_fee' => (string) $locked->platform_fee,
+                ],
+            );
         });
 
-        // التسوية الجزئية أخطر الثلاثة: المبلغ يُقسَم برأي الموظّف وحده،
-        // فتُسجَّل الحصّتان كما آلت كل واحدة منهما فعلاً (الصافي للبائع).
-        $resolved = $payment->fresh();
-        $this->auditAdminResolution(
-            // نحتفظ بنسخة ما قبل الحسم في التدقيق كي يبقى "المحجوز قبل"
-            // حقيقةً قابلة للمراجعة، لا صفراً بعد أن صُفّر الحجز.
-            $payment, $admin, 'SAFE_PAYMENT_ADMIN_PARTIAL', 'RESOLVED_PARTIAL', $reason,
-            [
-                'to_buyer' => $buyerAmount,
-                'to_seller_gross' => $sellerAmount,
-                'to_seller_net' => (string) $resolved->released_to_seller_amount,
-                'platform_fee' => (string) $resolved->platform_fee,
-            ],
-        );
-
-        $payment = $resolved;
+        $payment = $payment->fresh();
         if (bccomp((string)$payment->refunded_to_buyer_amount, '0', 4) > 0) {
             $this->safeIssueReceipt($payment, 'credit', $payment->buyer_user_id, $payment->seller_user_id, 'safe_payment_refunded',
                 customAmount: (string)$payment->refunded_to_buyer_amount);

@@ -114,11 +114,26 @@
                                 </span>
                                 @if(in_array($st, ['active', 'frozen'], true) && auth('user')->user()?->hasPlatformPermission('platform.money.move'))
                                     <details>
+                                        <summary>سجل القرارات</summary>
+                                        @forelse($decisions[$f->id] ?? [] as $decision)
+                                            @php($review = json_decode($decision->context ?? '{}', true)['review_date'] ?? null)
+                                            <p>{{ $decision->created_at }} · #{{ $decision->actor_user_id }} · {{ $decision->action === 'FAMILY_FUND_FROZEN' ? 'تجميد' : 'رفع التجميد' }} · {{ $decision->reason }}
+                                                @if($review) · المراجعة {{ $review }} @endif
+                                            </p>
+                                        @empty
+                                            <small>لا قرارات سابقة</small>
+                                        @endforelse
+                                    </details>
+                                    <details>
                                         <summary>{{ $st === 'active' ? 'تجميد' : 'رفع التجميد' }}</summary>
+                                        <p class="small">التجميد يوقف الإيداع والسحب واعتماد الطلبات المعلّقة، ويبقي الأرصدة والطلبات القائمة دون تغيير حتى رفعه.</p>
                                         <form method="POST" action="{{ route('admin.amial.surface.funds.status', $f->id) }}">
                                             @csrf
                                             <input type="hidden" name="idempotency_key" value="{{ (string) \Illuminate\Support\Str::ulid() }}">
                                             <input type="hidden" name="action" value="{{ $st === 'active' ? 'freeze' : 'unfreeze' }}">
+                                            @if($st === 'active')
+                                                <label>موعد المراجعة<input name="review_date" class="form-control" type="date" min="{{ today()->toDateString() }}" required></label>
+                                            @endif
                                             <input class="form-control" name="reason" required minlength="5" maxlength="500" placeholder="سبب القرار">
                                             <button class="btn btn-sm btn-outline-danger">{{ $st === 'active' ? 'تأكيد تجميد' : 'تأكيد رفع تجميد' }} {{ $f->name }}</button>
                                         </form>

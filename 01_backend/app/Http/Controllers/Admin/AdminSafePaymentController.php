@@ -168,6 +168,10 @@ class AdminSafePaymentController extends Controller
 
         return $this->ok([
             'payment' => $payment,
+            'journals' => $this->journals($payment),
+            'response_due' => \Illuminate\Support\Facades\DB::table('report_reviews')
+                ->where('topic', 'transaction-exceptions')->where('reference', 'safe-'.$payment->payment_ulid)
+                ->where('state', '!=', 'closed')->value('due_on'),
             // AMIAL-SAFEPAY-EVIDENCE-001: القرار المالي يُبنى على الأدلّة.
             // كانت الأدلّة تُرفع وتُخزَّن ولا تصل من يقرّر — فيحكم بين طرفين
             // بنصّ الشكوى وحده وهو أضعف ما في الملفّ.
@@ -286,9 +290,21 @@ class AdminSafePaymentController extends Controller
     }
 
     /** POST /admin/safe-payments/{ulid}/release */
+    private function journals(SafePayment $payment): array
+    {
+        $sources = array_filter([$payment->payment_ulid, $payment->buyer_refund_tx_id,
+            $payment->seller_credit_tx_id, $payment->buyer_refund_tx_id
+                ? $payment->payment_ulid.'_'.$payment->buyer_refund_tx_id : null]);
+
+        return \App\Models\Ledger\LedgerJournalEntry::whereIn('source_id', $sources)
+            ->whereIn('source_type', ['safe_payment_release', 'safe_payment_refund'])
+            ->pluck('entry_ulid')->all();
+    }
+
     public function resolveRelease(Request $request, string $ulid): JsonResponse
     {
         $v = Validator::make($request->all(), [
+            'expected_quote' => 'sometimes|string|size:64',
             'reason' => 'required|string|min:10|max:5000',
         ]);
         if ($v->fails()) return $this->validationError($v);
@@ -297,7 +313,7 @@ class AdminSafePaymentController extends Controller
         if (!$payment) return $this->error('NOT_FOUND', 'Not found', 404);
 
         try {
-            $payment = $this->service->adminResolveRelease($payment, $request->user(), $request->input('reason'));
+            $payment = $this->service->adminResolveRelease($payment, $request->user(), $request->input('reason'), $request->input('expected_quote'));
         } catch (\DomainException $e) {
             // AMIAL-FOUR-EYES-001: منعٌ مقصود لا عطل — والرسالة تقول ذلك
             // صراحةً كي لا يُعاد المحاولة ولا يُظنّ الخلل في النظام.
@@ -309,12 +325,13 @@ class AdminSafePaymentController extends Controller
             return $this->error('RESOLVE_FAILED', $e->getMessage(), 422);
         }
 
-        return $this->ok(['payment' => $payment], 'RESOLVED_RELEASE', 'تم الإفراج للبائع');
+        return $this->ok(['payment' => $payment, 'journals' => $this->journals($payment)], 'RESOLVED_RELEASE', 'تم الإفراج للبائع');
     }
 
     public function resolveRefund(Request $request, string $ulid): JsonResponse
     {
         $v = Validator::make($request->all(), [
+            'expected_quote' => 'sometimes|string|size:64',
             'reason' => 'required|string|min:10|max:5000',
         ]);
         if ($v->fails()) return $this->validationError($v);
@@ -323,7 +340,7 @@ class AdminSafePaymentController extends Controller
         if (!$payment) return $this->error('NOT_FOUND', 'Not found', 404);
 
         try {
-            $payment = $this->service->adminResolveRefund($payment, $request->user(), $request->input('reason'));
+            $payment = $this->service->adminResolveRefund($payment, $request->user(), $request->input('reason'), $request->input('expected_quote'));
         } catch (\DomainException $e) {
             // AMIAL-FOUR-EYES-001: منعٌ مقصود لا عطل — والرسالة تقول ذلك
             // صراحةً كي لا يُعاد المحاولة ولا يُظنّ الخلل في النظام.
@@ -335,7 +352,7 @@ class AdminSafePaymentController extends Controller
             return $this->error('RESOLVE_FAILED', $e->getMessage(), 422);
         }
 
-        return $this->ok(['payment' => $payment], 'RESOLVED_REFUND', 'تم الاسترداد للمشتري');
+        return $this->ok(['payment' => $payment, 'journals' => $this->journals($payment)], 'RESOLVED_REFUND', 'تم الاسترداد للمشتري');
     }
 
     public function previewPartial(Request $request, string $ulid): JsonResponse
@@ -383,7 +400,7 @@ class AdminSafePaymentController extends Controller
             return $this->error('RESOLVE_FAILED', $e->getMessage(), 422);
         }
 
-        return $this->ok(['payment' => $payment], 'RESOLVED_PARTIAL', 'تم الاسترداد الجزئي');
+        return $this->ok(['payment' => $payment, 'journals' => $this->journals($payment)], 'RESOLVED_PARTIAL', 'تم الاسترداد الجزئي');
     }
 
     private function trustSummary(int $userId, string $role): array
