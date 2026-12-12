@@ -65,6 +65,8 @@ Route::prefix('control-center')->name('control-center.')->group(function () {
     $control = ControlCenterController::class;
     Route::get('/', [$control, 'home'])
         ->middleware('platform:platform.settings.manage')->name('home');
+    Route::get('/quick', [$control, 'quick'])
+        ->middleware('platform:platform.settings.manage')->name('quick');
     Route::get('/services', [$control, 'services'])
         ->middleware('platform:platform.settings.manage')->name('services');
     Route::get('/emergency', [$control, 'emergency'])

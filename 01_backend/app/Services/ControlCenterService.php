@@ -80,6 +80,33 @@ final class ControlCenterService
             || in_array((string) $flag->category, ['financial', 'merchant'], true);
     }
 
+    public function quickControls(): array
+    {
+        $keys = $this->guardedFeatures();
+        $pending = DB::table('control_center_requests')->useWritePdo()
+            ->whereIn('feature_key', $keys)->where('status', 'pending')
+            ->where('expires_at', '>', now())->pluck('id', 'feature_key');
+
+        return FeatureFlag::query()->useWritePdo()
+            ->leftJoin('control_center_policies as policy', 'policy.feature_key', '=', 'feature_flags.key')
+            ->whereIn('feature_flags.key', $keys)
+            ->orderBy('feature_flags.name_ar')
+            ->get(['feature_flags.*', 'policy.mode'])
+            ->map(function (FeatureFlag $flag) use ($pending): array {
+                $valid = in_array($flag->mode, ServiceControlRegistry::VALID_MODES, true);
+
+                return [
+                    'key' => $flag->key,
+                    'name' => $flag->name_ar,
+                    'mode' => $valid
+                        ? ($flag->enabled ? $flag->mode : ServiceControlRegistry::MODE_MAINTENANCE)
+                        : null,
+                    'pending' => $pending[$flag->key] ?? null,
+                    'approval' => $this->needsApproval($flag),
+                ];
+            })->all();
+    }
+
     public function overview(): array
     {
         $guarded = array_fill_keys($this->guardedFeatures(), true);

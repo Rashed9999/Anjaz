@@ -20,6 +20,7 @@ use Tests\TestCase;
 class OperationalControlPlaneV2Test extends TestCase
 {
     use RefreshDatabase;
+    use \Tests\Concerns\StartsWithOpenServices;
 
     protected function setUp(): void
     {
@@ -125,6 +126,40 @@ class OperationalControlPlaneV2Test extends TestCase
             'fingerprint' => $fp,
             'status_flag' => 'resolved',
         ]);
+    }
+
+    public function test_quick_donations_control_tracks_pending_pause_and_reopening(): void
+    {
+        $this->openServicesForTest('donations');
+        $maker = $this->operator();
+        $checker = $this->operator();
+        $read = function () use ($maker): array {
+            $response = $this->actingAs($maker, 'user')
+                ->getJson('/admin/amial/control-center/quick')
+                ->assertOk()->assertJsonPath('canRequest', true);
+
+            return collect($response->json('services'))->firstWhere('key', 'donations');
+        };
+
+        $service = $read();
+        $this->assertSame('RUNNING', $service['mode']);
+        foreach (['PAUSE_NEW', 'RUNNING'] as $mode) {
+            $id = $this->postJson($service['url'], [
+                'mode' => $mode,
+                'reason' => 'اختبار تغيير استقبال التبرعات من صفحة الخدمة',
+            ])->assertStatus(202)->json('request_id');
+            $pending = $read();
+            $this->assertSame($service['mode'], $pending['mode']);
+            $this->assertEquals($id, $pending['pending']);
+            $this->actingAs($checker, 'user')->postJson(
+                "/admin/amial/control-center/approvals/{$id}",
+                ['decision' => 'approve', 'reason' => 'اعتماد قرار تشغيل التبرعات بعد المراجعة']
+            )->assertOk()->assertJsonPath('code', 'APPROVED');
+            $service = $read();
+            $this->assertNull($service['pending']);
+            $this->assertSame($mode, $service['mode']);
+            $this->assertSame($mode === 'RUNNING', app(ServiceControlRegistry::class)->intakeOpen('donations'));
+        }
     }
 
     public function test_all_nine_launch_services_are_connected_and_enforce_modes_at_http_and_transaction_layers(): void

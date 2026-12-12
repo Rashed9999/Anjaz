@@ -25,6 +25,7 @@ use Tests\TestCase;
 class ReceiptSearchAndDirectRequestTest extends TestCase
 {
     use RefreshDatabase;
+    use \Tests\Concerns\StartsWithOpenServices;
 
     private User $me;
     private User $ahmed;
@@ -33,6 +34,7 @@ class ReceiptSearchAndDirectRequestTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->openServicesForTest('payment_requests');
 
         $this->me = $this->customer('777100001', 'أنا', 'المستخدم');
         $this->ahmed = $this->customer('777200002', 'أحمد', 'العولقي');

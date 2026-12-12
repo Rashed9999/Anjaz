@@ -18,6 +18,7 @@ use Tests\TestCase;
 class ReceiptIntegrationInTransactionTraitTest extends TestCase
 {
     use RefreshDatabase;
+    use \Tests\Concerns\StartsWithOpenServices;
     use TransactionTrait; // الـ trait نفسه يُختبر داخل test class
 
     private User $sender;
@@ -26,6 +27,7 @@ class ReceiptIntegrationInTransactionTraitTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->openServicesForTest('send_money', 'cash_out', 'cash_in');
         Queue::fake();
 
         $this->sender = User::factory()->create([

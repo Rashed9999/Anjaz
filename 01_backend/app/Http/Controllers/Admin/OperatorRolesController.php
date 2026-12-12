@@ -235,16 +235,16 @@ class OperatorRolesController extends Controller
             ]);
         }
 
-        if ($after === []) {
-            return back()->withErrors([
-                'role_ids' => 'لا يُترك حساب إدارة نشط بلا دور — عطّل الحساب إن لم يعد يعمل',
-            ]);
-        }
-
         if ($operator->id === $request->user()->id
             && ! $this->keepsAdminRole($after)) {
             return back()->with('error',
                 'لا يمكنك سحب دور مدير المنصّة عن نفسك — اطلب من مدير آخر فعلها');
+        }
+
+        if ($after === []) {
+            return back()->withErrors([
+                'role_ids' => 'لا يُترك حساب إدارة نشط بلا دور — عطّل الحساب إن لم يعد يعمل',
+            ]);
         }
 
         if ($this->wouldLeaveNoAdmin($operator->id, $after)) {

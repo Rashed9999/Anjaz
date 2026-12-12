@@ -22,6 +22,24 @@ final class ControlCenterController extends Controller
         return $this->page($request, 'home');
     }
 
+    public function quick(Request $request): JsonResponse
+    {
+        if (! $this->ready() || ! Schema::hasColumn('control_center_requests', 'desired_mode')) {
+            return $this->error('CONTROL_NOT_READY', 'يلزم إكمال ترحيل جداول التحكم.', 503);
+        }
+
+        $services = $this->controls->quickControls();
+        foreach ($services as &$service) {
+            $service['url'] = route('admin.amial.control-center.features.change', $service['key']);
+        }
+        unset($service);
+
+        return response()->json([
+            'services' => $services,
+            'canRequest' => $request->user()->hasPlatformPermission('platform.settings.update'),
+        ])->header('Cache-Control', 'private, no-store');
+    }
+
     public function services(Request $request): View
     {
         return $this->page($request, 'services');

@@ -84,6 +84,7 @@
             </div>
             @if(Route::has('admin.amial.runtime-settings.index'))
                 <a href="{{ route('admin.amial.runtime-settings.index', ['tab' => 'alerts']) }}" class="btn btn-warning btn-sm fw-bold">🔔 ضبط قناة الإنذار وفحصها الآن</a>
+                <small>لفحص وصول الإنذار من الخادم <code dir="ltr">php artisan amial:alert-test</code></small>
             @endif
         </div>
     @endunless
