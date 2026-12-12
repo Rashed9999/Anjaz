@@ -1202,3 +1202,8 @@ Route::prefix('vault')->name('vault.')->group(function () {
         ->middleware(['platform:platform.vault.integrity.run', 'amial.idempotency'])
         ->name('integrity.run');
 });
+
+Route::prefix('review-queue/{area}')->name('review.')->group(function () {
+    Route::get('/', [\App\Http\Controllers\Admin\ReviewQueueController::class,'index'])->name('index');
+    Route::post('/', [\App\Http\Controllers\Admin\ReviewQueueController::class,'save'])->middleware('throttle:20,1')->name('save');
+});

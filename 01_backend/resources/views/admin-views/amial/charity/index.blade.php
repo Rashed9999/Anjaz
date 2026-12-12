@@ -19,6 +19,8 @@
 @section('title', translate('لوحة التبرعات'))
 
 @section('content')
+@include('admin-views.amial.partials.review-link',['reviewArea'=>'charities'])
+
 <div class="content container-fluid" dir="rtl">
     <h4 class="fw-bold mb-3" style="color:var(--amial-primary)">🎗️ {{ translate('لوحة التبرعات — الجمعيات الخيرية') }}</h4>
 
@@ -264,7 +266,7 @@
                 <select name="method" id="payout-method" class="form-select" required>
                   <option value="wallet">إلى محفظة أميال باي — يُشحن الرصيد فوراً</option>
                   <option value="agent">عبر وكيل — يدفع نقداً ويأخذ رصيداً مقابله</option>
-                  <option value="bank">حوالة بنكيّة — لا يمرّ بمحفظة</option>
+                  <option value="bank">تسجيل حوالة بنكية منفّذة خارج المنصة</option>
                 </select>
               </div>
               <div class="mb-2" id="payout-recipient-wrap">
@@ -354,7 +356,7 @@
             headers,
             ...opts,
         });
-        const j = await r.json().catch(() => ({}));
+        const j = await r.json();
         if (!r.ok || j.success === false) throw new Error(j.message || ('خطأ ' + r.status));
         return j;
     }
@@ -799,10 +801,15 @@
 
         // **مالٌ يخرج — فيُسأل قبل خروجه**، والسؤالُ يذكر المبلغَ والقناة
         // لا «هل أنت متأكّد؟» وحدها.
-        const label = {bank: 'حوالةً بنكيّة', wallet: 'إلى محفظة أميال', agent: 'عبر وكيل'}[d.method];
+        const label = {bank: 'تسجيل حوالة سابقة', wallet: 'إلى محفظة أميال', agent: 'عبر وكيل'}[d.method];
         const amount = document.getElementById('payout-amount').textContent;
-        if (!await amialDialog.ask(`صرفُ ${amount} ر.ي ${label}؟ لا رجعةَ بعد التنفيذ.`,
-                                   {okLabel: 'صرف', danger: true})) return;
+        const external = d.method === 'bank';
+        const question = external
+            ? 'توثيق تحويل مصرفي سابق بمبلغ ' + amount + ' ر.ي؟ لا تُرسل حوالة جديدة للبنك.'
+            : 'صرف ' + amount + ' ر.ي ' + label + ' للرقم المنتهي بـ ' + String(d.recipient_phone || '').slice(-4) + '؟';
+        if (e.target.dataset.busy || !await amialDialog.ask(question,
+            {okLabel: external ? 'تسجيل الحوالة' : 'صرف', danger: true}) || e.target.dataset.busy) return;
+        e.target.dataset.busy = '1';
 
         try {
             const j = await api(`${base}/settlements/${ulid}/payout`,
@@ -810,7 +817,11 @@
             bootstrap.Modal.getInstance(document.getElementById('payout-modal'))?.hide();
             await amialDialog.show(j.message ?? 'تمّ الصرف');
             loadSettlements();
-        } catch (err) { await amialDialog.show(err.message); }
+        } catch (err) {
+            bootstrap.Modal.getInstance(document.getElementById('payout-modal'))?.hide();
+            await amialDialog.show('لم يتأكد الصرف. راجع حالة التسوية والمرجع قبل أي محاولة أخرى.');
+            await loadSettlements();
+        } finally { delete e.target.dataset.busy; }
     });
 
     loadOrgs(); loadCamps(); loadCats(); loadSettlements();

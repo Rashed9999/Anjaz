@@ -71,6 +71,7 @@ class AuditDecisionsController extends Controller
             ->toArray();
 
         return view('admin-views.amial.audit.index', [
+            'exportLimit' => self::EXPORT_LIMIT,
             'decisions' => $decisions,
             'actors' => $actors,
             'stats_24h' => $stats24h,

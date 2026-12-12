@@ -3,6 +3,8 @@
 @section('title', translate('Operations Console'))
 
 @section('content')
+@include('admin-views.amial.partials.review-link',['reviewArea'=>'trace'])
+
 @php($mainSupportTabs = ['customers','playbooks','transactions','tickets','approvals','insider','ops'])
 @php($firstSupportTab = collect($mainSupportTabs)->first(fn($tab) => $capabilities[$tab] ?? false))
 <div class="content container-fluid" id="ops-console" data-testid="ops-console">
@@ -652,11 +654,16 @@
 
     // ---------- فحص عملية ----------
     document.getElementById('btn-tx').onclick = async function () {
-        const ref = document.getElementById('tx-ref').value.trim();
+        const ref = document.getElementById('tx-ref').value.trim()
+            .replace(/[٠-٩۰-۹]/g, digit => String(digit.charCodeAt(0) & 15));
         if (!ref) return;
         const box = document.getElementById('tx-result');
         box.innerHTML = '<div class="text-muted">جارٍ الفحص…</div>';
-        const j = await get('/transactions/' + encodeURIComponent(ref));
+        const j = await get('/transactions/' + encodeURIComponent(ref)).catch(() => null);
+        if (!j) {
+            box.textContent = 'تعذّر الاتصال بمصدر العملية. لا تعد تنفيذها قبل التأكد من حالتها.';
+            return;
+        }
         if (!j.success) { box.innerHTML = `<div class="alert alert-warning">${esc(j.message)}</div>`; return; }
         const t = j.meta.transaction, receipt = j.meta.receipt, parties = j.meta.parties || [];
         const card = (label, value, cls = 'col-md-3 col-6') => `<div class="${cls}"><div class="border rounded p-2 h-100"><div class="small text-muted">${esc(label)}</div><div class="text-break">${value}</div></div></div>`;
