@@ -9,7 +9,7 @@
     };
 @endphp
 <details id="service-switches" class="card p-3 mb-3" dir="rtl"
-         @if($priorityKeys || request()->is('admin', 'admin/amial/executive*', 'admin/amial/ops')) open @endif>
+         @if($priorityKeys || request()->is('admin/amial/reporting-center', 'admin', 'admin/amial/executive*', 'admin/amial/ops')) open @endif>
     <summary class="fw-bold text-primary" style="cursor:pointer">تشغيل الخدمات وإيقاف العمليات الجديدة</summary>
     <div class="d-flex flex-wrap gap-3 my-2 small">
         <a href="{{ route('admin.amial.control-center.emergency') }}">الموافقات وسجل القرارات</a>
@@ -37,7 +37,7 @@
         </article>
     </template>
 </details>
-<script>
+<script nonce="{{ request()->attributes->get('csp_nonce') }}">
 (() => {
     const panel = document.getElementById('service-switches');
     const cards = panel.querySelector('[data-cards]');

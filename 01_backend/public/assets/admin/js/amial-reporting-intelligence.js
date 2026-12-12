@@ -201,7 +201,7 @@
         set('ari-kpi-actions-note', actions.length ? 'إشارات مجمعة من المصادر الرقابية الحية' : 'لا توجد إشارات تدخل ضمن المؤشرات المراقبة');
         const node = $('ari-actions');
         if (!node) return;
-        node.innerHTML = actions.length ? actions.map(action => `<div class="ari-action"><div class="ari-action-icon ${action.severity}">${esc(action.icon)}</div><div><div class="ari-action-title">${esc(action.title)}</div><div class="ari-action-sub">${esc(action.sub)}</div></div><button type="button" class="ari-btn ari-btn-soft ari-btn-sm" data-open-report="${esc(action.report)}">فتح التقرير</button></div>`).join('') : '<div class="ari-action-empty">لا توجد حالياً إشارات تدخل ضمن المؤشرات التي تغطيها هذه اللوحة. هذا لا يعني أن كل أنظمة المنصة خالية من المخاطر.</div>';
+        node.innerHTML = actions.length ? actions.map(action => `<div class="ari-action"><div class="ari-action-icon ${action.severity}">${esc(action.icon)}</div><div><div class="ari-action-title">${esc(action.title)}</div><div class="ari-action-sub">${esc(action.sub)}</div></div><div><button type="button" class="btn btn-primary btn-sm" data-manage-topic="${esc(action.report)}">معالجة</button><button type="button" class="ari-btn ari-btn-soft ari-btn-sm" data-open-report="${esc(action.report)}">فتح التقرير</button></div></div>`).join('') : '<div class="ari-action-empty">لا توجد حالياً إشارات تدخل ضمن المؤشرات التي تغطيها هذه اللوحة. هذا لا يعني أن كل أنظمة المنصة خالية من المخاطر.</div>';
         node.querySelectorAll('[data-open-report]').forEach(button => button.addEventListener('click', () => openReport(button.dataset.openReport)));
     }
 
@@ -278,8 +278,10 @@
         });
         return html || '<div class="ari-result-empty">أعاد المصدر تقريراً بلا حقول مناسبة للعرض المختصر. استخدم العرض التشغيلي التفصيلي.</div>';
     }
+    let reportSequence = 0;
     async function openReport(name) {
         if (!reportNames.has(name)) return;
+        const sequence = ++reportSequence;
         const result = $('ari-explorer-result');
         document.querySelectorAll('.ari-report-btn').forEach(button => button.classList.toggle('active', button.dataset.report === name));
         status('ari-explorer-state', 'تحميل', 'neutral');
@@ -287,9 +289,26 @@
         $('ari-explorer')?.scrollIntoView({behavior:'smooth', block:'start'});
         try {
             const meta = await fetchMeta(name, 'current');
-            if (result) result.innerHTML = genericRender(meta);
+            if (sequence !== reportSequence) return;
+            if (result) {
+                result.innerHTML = genericRender(meta);
+                if (name === 'liquidity') {
+                    const list = document.createElement('div');
+                    for (const row of meta.by_currency || []) {
+                        const button = document.createElement('button');
+                        button.type = 'button';
+                        button.className = 'btn btn-sm btn-outline-primary m-1';
+                        button.dataset.manageTopic = name;
+                        button.dataset.currency = row.currency;
+                        button.textContent = 'متابعة ' + row.currency + ' · فائض / عجز ' + row.liquid_surplus_after_external_wallets;
+                        list.append(button);
+                    }
+                    result.prepend(list);
+                }
+            }
             status('ari-explorer-state', 'تم التحديث', 'good');
         } catch (error) {
+            if (sequence !== reportSequence) return;
             if (result) result.innerHTML = `<div class="ari-result-empty text-danger">تعذر تحميل التقرير: ${esc(error.message)}</div>`;
             status('ari-explorer-state', 'خطأ', 'bad');
         }

@@ -1,0 +1,252 @@
+@php
+    $prefix = 'admin.amial.reporting-center.';
+    $links = [
+        ['liquidity reconciliation transaction-exceptions', 'platform.audit.view', 'admin.amial.ledger.reconciliation-cases', 'حالات المطابقة'],
+        ['liquidity reconciliation transaction-exceptions', 'platform.audit.view', 'admin.amial.ledger.reconciliation-runs', 'سجل المطابقات'],
+        ['subscriptions merchant-portfolio', 'platform.settings.manage', 'admin.amial.hub.subscriptions', 'تغيير الباقة أو تمديد الاشتراك'],
+        ['kyc-pipeline', 'platform.customers.kyc.view', 'admin.amial.kyc.page', 'معالجة طلبات التحقق'],
+        ['support-operations', 'platform.tickets.view', 'admin.support-center.index', 'إدارة التذاكر'],
+        ['auth-security email-otp', 'platform.settings.update', 'admin.amial.otp.page', 'إدارة التحقق والمزودين'],
+        ['system-health-history queue-operations', 'platform.audit.view', 'admin.amial.system.health', 'تشخيص المكونات'],
+        ['system-health-history auth-security email-otp', 'platform.settings.manage', 'admin.amial.runtime-settings.index', 'إعدادات التشغيل والتنبيهات'],
+    ];
+    $states = ['open'=>'مفتوحة', 'investigating'=>'قيد التحقيق', 'escalated'=>'مصعّدة', 'closed'=>'مغلقة'];
+@endphp
+<section class="card p-3 mb-4" id="report-followup" dir="rtl">
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+        <h5 class="m-0">إجراءات التشغيل</h5>
+        <select id="operation-topic" class="form-select w-auto" aria-label="مجال المتابعة">
+            @foreach($topics as $code => $label)
+                <option value="{{ $code }}">{{ $label }}</option>
+            @endforeach
+        </select>
+    </div>
+    <div class="d-flex flex-wrap gap-2 mb-2">
+        @foreach($links as [$scope, $permission, $destination, $label])
+            @if($actor->hasPlatformPermission($permission) && Route::has($destination))
+                <a hidden data-scope="{{ $scope }}" class="btn btn-outline-primary btn-sm" href="{{ route($destination) }}">{{ $label }}</a>
+            @endif
+        @endforeach
+        @if($actor->hasPlatformPermission('platform.settings.manage'))
+            <button hidden data-scope="liquidity transaction-exceptions reconciliation" type="button"
+                    class="btn btn-outline-primary btn-sm" id="show-switches">تعليق الخدمات واستئنافها</button>
+        @endif
+    </div>
+    @if($actor->hasPlatformPermission('platform.settings.manage'))
+        <details hidden data-scope="subscriptions merchant-portfolio" id="expired-subscriptions" class="py-2"
+                 data-list="{{ route('admin.amial.hub.subscriptions.list') }}">
+            <summary>تمديد اشتراك منتهٍ من اليوم دون تحصيل رسوم</summary>
+            <div data-merchants></div>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-prev>السابق</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-next>التالي</button>
+        </details>
+    @endif
+    @if($actor->hasPlatformPermission('platform.settings.update'))
+        <button hidden data-scope="system-health-history auth-security email-otp" type="button" class="btn btn-sm btn-outline-primary"
+                id="test-notifications" data-url="{{ route('admin.amial.runtime-settings.test-alert') }}">إرسال إنذار اختباري</button>
+    @endif
+    <p class="small mb-1" id="ops-feedback" role="status"></p>
+    @if($actor->hasPlatformPermission('platform.ops.retry'))
+        @if($actor->hasPlatformPermission('platform.audit.view'))
+            <details hidden data-scope="liquidity transaction-exceptions reconciliation" class="mb-2">
+                <summary>تشغيل مطابقة شاملة الآن</summary>
+                <form method="post" action="{{ route($prefix.'match-now') }}" class="mt-2">
+                    @csrf
+                    <p class="small">تفحص جميع العملات والمحافظ والدفتر والخزائن والمخزون، وتسجّل حالات الفروقات دون تعديل الأرصدة.</p>
+                    <input required minlength="12" maxlength="500" class="form-control mb-2" name="reason" placeholder="سبب المطابقة، 12 حرفًا على الأقل">
+                    <button class="btn btn-primary btn-sm">تأكيد تشغيل المطابقة</button>
+                </form>
+            </details>
+        @endif
+        <form hidden data-scope="system-health-history queue-operations" method="post" action="{{ route('admin.amial.system.health.run-check') }}">
+            @csrf
+            <button class="btn btn-primary btn-sm">فحص نبض المنصة الآن</button>
+        </form>
+        @if(session('backup_result'))<p role="status">{{ session('backup_result') }}</p>@endif
+    @endif
+    @if($reviews)
+        <details id="new-review" class="py-2">
+            <summary>فتح حالة متابعة باسمي</summary>
+            <form method="post" action="{{ route($prefix.'reviews') }}" class="mt-2">
+                @csrf
+                <input type="hidden" name="topic" value="liquidity">
+                <input type="hidden" name="state" value="open">
+                <input type="hidden" name="revision" value="0">
+                <label>مرجع الحالة أو رمز العملة والفترة</label>
+                <input name="reference" required maxlength="80" pattern="[a-zA-Z0-9_.\-]+" placeholder="YER-2026-12-10" dir="ltr" class="form-control mb-2">
+                <textarea required name="note" minlength="12" maxlength="500" class="form-control mb-2" placeholder="وصف المشكلة دون بيانات شخصية أو رموز سرية"></textarea>
+                <button class="btn btn-primary btn-sm">فتح الحالة</button>
+            </form>
+        </details>
+        <details class="py-2" @if(request()->has('reviews') || session('success') || $errors->any()) open @endif>
+            <summary>سجل المتابعة لجميع المجالات ({{ $reviews->total() }})</summary>
+            @foreach($reviews as $review)
+                <article class="border rounded p-2 my-2">
+                    <strong>{{ $topics[$review->topic] }} · {{ $review->reference }} · {{ $states[$review->state] }}</strong>
+                    <div class="small">المسؤول #{{ $review->owner_id }} · {{ $review->updated_at }}</div>
+                    <p class="text-break">{{ $review->note }}</p>
+                    <form method="post" action="{{ route($prefix.'reviews') }}">
+                        @csrf
+                        @foreach(['topic','reference','revision'] as $field)
+                            <input type="hidden" name="{{ $field }}" value="{{ $review->$field }}">
+                        @endforeach
+                        <input required name="note" minlength="12" maxlength="500" class="form-control mb-2" placeholder="سبب القرار أو دليل المعالجة">
+                        @if($review->state === 'closed')
+                            <button name="state" value="open" class="btn btn-sm btn-outline-primary">إعادة الفتح</button>
+                        @elseif($review->state === 'investigating')
+                            @if((int)$review->owner_id === (int)$actor->id)
+                                <button name="state" value="closed" class="btn btn-sm btn-success">إغلاق المتابعة بعد التحقق</button>
+                            @endif
+                            <button name="state" value="escalated" class="btn btn-sm btn-outline-danger">تصعيد</button>
+                        @else
+                            <button name="state" value="investigating" class="btn btn-sm btn-primary">تولّي التحقيق</button>
+                        @endif
+                    </form>
+                </article>
+            @endforeach
+            {{ $reviews->links() }}
+        </details>
+    @endif
+    @if($canExport)
+    <details class="border-top pt-2 mt-2" @if(session('digest_saved') || $digest?->failed_at) open @endif>
+        <summary>ملخص السيولة والحركة والاستثناءات · الجدولة والتصدير</summary>
+        <p class="small my-2">يُحفظ آخر ملخص في حسابك داخل اللوحة. يغطّي آخر يوم أو أسبوع أو شهر مكتمل. يبدأ الأسبوع يوم الاثنين.</p>
+        <form method="post" action="{{ route($prefix.'digest') }}" class="d-flex flex-wrap gap-2 align-items-end">
+            @csrf
+            <label>التكرار
+                <select class="form-select" name="frequency">
+                    @foreach(['off'=>'متوقف · إعداد يومي يدوي','daily'=>'يومي','weekly'=>'كل اثنين','monthly'=>'أول الشهر'] as $key => $title)
+                        <option value="{{ $key }}" @selected(($digest?->frequency ?? 'off') === $key)>{{ $title }}</option>
+                    @endforeach
+                </select>
+            </label>
+            <label>بتوقيت عدن<input type="time" required class="form-control" name="local_time" value="{{ $digest?->local_time ?? '08:00' }}"></label>
+            <button class="btn btn-sm btn-primary" name="operation" value="save">حفظ الجدولة</button>
+            <button class="btn btn-sm btn-outline-primary" name="operation" value="generate">إعداد الآن دون تغيير الجدولة</button>
+        </form>
+        @if($digest?->failed_at)<div class="alert alert-warning">تعذر آخر تشغيل مجدول. ستُعاد المحاولة تلقائيًا.</div>@endif
+        @if($snapshot)
+            <p class="my-2">{{ $snapshot['from'] }} ← {{ $snapshot['to'] }} · أُعدّ في {{ $digest->generated_at }}</p>
+            <div class="table-responsive"><table class="table table-sm">
+                <thead><tr><th>المؤشر</th><th>العملة</th><th>القيمة</th></tr></thead>
+                <tbody>@foreach($snapshot['rows'] as $row)
+                    <tr><td>{{ $row[0] }}</td><td>{{ $row[1] }}</td><td dir="ltr">{{ $row[2] }}</td></tr>
+                @endforeach</tbody>
+            </table></div>
+            @if($canExport)<a class="btn btn-outline-success btn-sm" href="{{ route($prefix.'digest.csv') }}">تنزيل CSV</a>@endif
+        @endif
+    </details>
+    @endif
+</section>
+@push('script')
+<script nonce="{{ request()->attributes->get('csp_nonce') }}">
+(() => {
+    const panel = document.getElementById('report-followup');
+    const topic = document.getElementById('operation-topic');
+    const review = document.getElementById('new-review');
+    function choose(value, currency) {
+        if (!Array.from(topic.options).some(option => option.value === value)) return;
+        topic.value = value;
+        panel.querySelectorAll('[data-scope]').forEach(item => {
+            item.hidden = !item.dataset.scope.split(' ').includes(value);
+        });
+        if (review) {
+            const form = review.querySelector('form');
+            if (form.elements.topic.value !== value || currency) form.reset();
+            form.elements.topic.value = value;
+            if (currency) {
+                const date = document.getElementById('ari-to')?.value;
+                form.elements.reference.value = currency + (date ? '-' + date : '');
+                review.open = true;
+            }
+        }
+    }
+    topic.onchange = () => choose(topic.value);
+    document.addEventListener('click', event => {
+        const button = event.target.closest('[data-manage-topic], [data-report]');
+        if (!button) return;
+        choose(button.dataset.manageTopic || button.dataset.report, button.dataset.currency);
+        if (button.dataset.manageTopic) panel.scrollIntoView({block:'center'});
+    });
+    document.getElementById('show-switches')?.addEventListener('click', () => {
+        const switches = document.getElementById('service-switches');
+        switches.open = true;
+        switches.scrollIntoView({block:'start'});
+    });
+    const feedback = document.getElementById('ops-feedback');
+    async function execute(button, url, data) {
+        button.disabled = true;
+        feedback.textContent = 'جارٍ التنفيذ…';
+        try {
+            const response = await fetch(url, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json', 'Accept': 'application/json',
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content
+                },
+                body: JSON.stringify(data)
+            });
+            const result = await response.json();
+            feedback.textContent = result.message || 'تعذّر تأكيد النتيجة';
+            return response.ok;
+        } catch {
+            feedback.textContent = 'تعذّر تأكيد النتيجة. راجع الحالة قبل إعادة المحاولة.';
+            return false;
+        } finally {
+            button.disabled = false;
+        }
+    }
+    document.getElementById('test-notifications')?.addEventListener('click', event => {
+        const button = event.currentTarget;
+        if (confirm('إرسال رسالة اختبار إلى قنوات الإنذار المضبوطة؟')) execute(button, button.dataset.url, {});
+    });
+    const expired = document.getElementById('expired-subscriptions');
+    if (expired) {
+        const list = expired.querySelector('[data-merchants]');
+        const prev = expired.querySelector('[data-prev]');
+        const next = expired.querySelector('[data-next]');
+        let page = 1;
+        async function refresh(target) {
+            prev.disabled = next.disabled = true;
+            list.textContent = 'جارٍ التحميل…';
+            try {
+                const response = await fetch(expired.dataset.list + '?expired_only=1&page=' + target,
+                    {headers: {Accept: 'application/json'}, cache: 'no-store'});
+                if (!response.ok) throw new Error();
+                const result = await response.json();
+                page = result.current_page;
+                list.textContent = result.data.length ? '' : 'لا توجد اشتراكات منتهية في هذه الصفحة';
+                prev.disabled = page <= 1;
+                next.disabled = page >= result.last_page;
+                for (const merchant of result.data) {
+                    const row = document.createElement('div');
+                    row.className = 'd-flex flex-wrap gap-2 align-items-center my-2';
+                    const description = merchant.name + ' #' + merchant.merchant_user_id + ' · ' + merchant.plan_label + ' · ' + merchant.expires_at;
+                    row.textContent = description;
+                    const days = document.createElement('input');
+                    days.setAttribute('aria-label', 'عدد أيام التمديد');
+                    Object.assign(days, {type:'number', min:'1', max:'365', required:true, className:'form-control w-auto', placeholder:'الأيام'});
+                    const button = document.createElement('button');
+                    button.type = 'button';
+                    button.className = 'btn btn-sm btn-primary';
+                    button.textContent = 'تمديد';
+                    button.onclick = async () => {
+                        if (!days.reportValidity() || !confirm('تمديد مجاني لمدة ' + days.value + ' يومًا للحساب ' + description + '؟')) return;
+                        if (await execute(button, merchant.extend_url, {days: Number(days.value), expired_only:true})) await refresh(page);
+                    };
+                    row.append(days, button);
+                    list.append(row);
+                }
+            } catch {
+                list.textContent = 'تعذّر تحميل الاشتراكات. أغلق القائمة ثم أعد فتحها.';
+            }
+        }
+        expired.ontoggle = () => { if (expired.open) refresh(1); };
+        prev.onclick = () => refresh(page - 1);
+        next.onclick = () => refresh(page + 1);
+    }
+    choose(topic.value);
+    if (panel.querySelector('details[open]')) panel.scrollIntoView({block: 'start'});
+})();
+</script>
+@endpush

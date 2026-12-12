@@ -41,6 +41,7 @@
         <strong>قاعدة المركز:</strong> كل رقم قابل للتتبع إلى مصدر الحقيقة. التقرير الذي ينقصه مصدر أو سياسة رسمية يبقى «جزئياً/ناقصاً» ولا يتحول إلى صفر مطمئن.
     </div>
 
+    @include('admin-views.amial.reporting-center.operations')
     <div class="report-toolbar shadow-sm p-3 p-lg-4 mb-4">
         <div class="row g-3 align-items-end mb-4">
             <div class="col-md-4">

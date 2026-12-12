@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Admin\ReportingCenterController;
+use App\Http\Controllers\Admin\ReportOperationsController;
 use Illuminate\Support\Facades\Route;
 
 /** AMIAL-REPORTING-CENTER — كل قراءة محمية بصلاحية تقارير مستقلة. */
@@ -10,6 +11,17 @@ Route::middleware(['web', 'admin', 'amial.force-pin-change'])
     ->group(function (): void {
         Route::get('/', [ReportingCenterController::class, 'index'])
             ->middleware('platform:platform.reports.view')->name('index');
+
+        Route::middleware('platform:platform.reports.view')->group(function (): void {
+            Route::post('/reviews', [ReportOperationsController::class, 'review'])
+                ->middleware(['platform:platform.settings.update', 'throttle:30,1'])->name('reviews');
+            Route::post('/match-now', [ReportOperationsController::class, 'matchNow'])
+                ->middleware(['platform:platform.ops.retry', 'platform:platform.audit.view', 'throttle:2,1'])->name('match-now');
+            Route::post('/digest', [ReportOperationsController::class, 'digest'])
+                ->middleware(['platform:platform.reports.export', 'throttle:12,1'])->name('digest');
+            Route::get('/digest.csv', [ReportOperationsController::class, 'download'])
+                ->middleware(['platform:platform.reports.export', 'throttle:10,1'])->name('digest.csv');
+        });
 
         foreach ([
             'trial-balance' => 'trialBalance',

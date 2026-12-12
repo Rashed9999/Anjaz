@@ -63,7 +63,27 @@ class ReportingCenterController extends Controller
                 ? 'admin-views.amial.reporting-center.index-v2'
                 : 'admin-views.amial.reporting-center.index-v3');
 
-        return view($view, [
+        $operations = [];
+        if ($view !== 'admin-views.amial.reporting-center.index-v2') {
+            $digest = \Illuminate\Support\Facades\DB::table('report_digests')
+                ->where('user_id', $actor->id)->first();
+            $reviews = $actor->hasPlatformPermission('platform.settings.update')
+                ? \Illuminate\Support\Facades\DB::table('report_reviews')
+                    ->orderByRaw("CASE WHEN state = 'closed' THEN 1 ELSE 0 END")
+                    ->orderByDesc('updated_at')->orderByDesc('id')
+                    ->paginate(10, ['*'], 'reviews')->withQueryString()->fragment('report-followup')
+                : null;
+            $operations = [
+                'actor' => $actor,
+                'reviews' => $reviews,
+                'topics' => ReportOperationsController::TOPICS,
+                'digest' => $digest,
+                'snapshot' => $digest?->summary && $actor->hasPlatformPermission('platform.reports.export')
+                    ? decrypt($digest->summary) : null,
+            ];
+        }
+
+        return view($view, $operations + [
             'catalog' => $this->catalog->catalog(), 'summary' => $summary,
             'canExport' => (bool) $actor?->hasPlatformPermission('platform.reports.export'),
         ]);
