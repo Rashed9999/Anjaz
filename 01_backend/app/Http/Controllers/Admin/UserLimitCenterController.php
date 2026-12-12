@@ -154,6 +154,7 @@ class UserLimitCenterController extends Controller
                 ]),
                 actor: $request->user(),
                 reason: $reason,
+                expectedLimits: $request->has('expected_limits') ? $request->array('expected_limits') : null,
             );
 
             return response()->json($result);

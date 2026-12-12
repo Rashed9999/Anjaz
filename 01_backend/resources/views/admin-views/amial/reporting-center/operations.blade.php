@@ -1,6 +1,8 @@
 @php
     $prefix = 'admin.amial.reporting-center.';
     $links = [
+        ['fees-commissions transaction-exceptions', 'platform.fees.view', 'admin.amial.fees.index', 'التسعيرات والعمولات'],
+        ['queue-operations system-health-history', 'platform.ops.view', 'admin.amial.ops.index', 'إدارة المهام المتعثرة'],
         ['liquidity reconciliation transaction-exceptions', 'platform.audit.view', 'admin.amial.ledger.reconciliation-cases', 'حالات المطابقة'],
         ['liquidity reconciliation transaction-exceptions', 'platform.audit.view', 'admin.amial.ledger.reconciliation-runs', 'سجل المطابقات'],
         ['subscriptions merchant-portfolio', 'platform.settings.manage', 'admin.amial.hub.subscriptions', 'تغيير الباقة أو تمديد الاشتراك'],
@@ -13,6 +15,7 @@
     $states = ['open'=>'مفتوحة', 'investigating'=>'قيد التحقيق', 'escalated'=>'مصعّدة', 'closed'=>'مغلقة'];
 @endphp
 <section class="card p-3 mb-4" id="report-followup" dir="rtl">
+    @if(session('error'))<div class="alert alert-danger">{{ session('error') }}</div>@endif
     <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
         <h5 class="m-0">إجراءات التشغيل</h5>
         <select id="operation-topic" class="form-select w-auto" aria-label="مجال المتابعة">
@@ -64,6 +67,7 @@
         </form>
         @if(session('backup_result'))<p role="status">{{ session('backup_result') }}</p>@endif
     @endif
+    @include('admin-views.amial.reporting-center.controls')
     @if($reviews)
         <details id="new-review" class="py-2">
             <summary>فتح حالة متابعة باسمي</summary>
@@ -133,7 +137,9 @@
                     <tr><td>{{ $row[0] }}</td><td>{{ $row[1] }}</td><td dir="ltr">{{ $row[2] }}</td></tr>
                 @endforeach</tbody>
             </table></div>
-            @if($canExport)<a class="btn btn-outline-success btn-sm" href="{{ route($prefix.'digest.csv') }}">تنزيل CSV</a>@endif
+            @foreach(['pdf'=>'PDF', 'xlsx'=>'Excel', 'csv'=>'CSV'] as $extension => $format)
+                <a class="btn btn-outline-success btn-sm" href="{{ route($prefix.'digest.'.$extension) }}">تنزيل {{ $format }}</a>
+            @endforeach
         @endif
     </details>
     @endif
@@ -200,6 +206,87 @@
         const button = event.currentTarget;
         if (confirm('إرسال رسالة اختبار إلى قنوات الإنذار المضبوطة؟')) execute(button, button.dataset.url, {});
     });
+    panel.querySelectorAll('[data-claim]').forEach(button => {
+        button.onclick = async () => {
+            if (await execute(button, button.dataset.claim, {claim_open:true})) {
+                button.parentElement.remove();
+            }
+        };
+    });
+    document.getElementById('simulate-transfer')?.addEventListener('submit', async event => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const output = document.getElementById('fee-output');
+        const submit = form.querySelector('button');
+        submit.disabled = true;
+        output.textContent = 'جارٍ الحساب…';
+        try {
+            const response = await fetch(form.action, {method:'POST', body:new FormData(form), headers:{Accept:'application/json'}});
+            const data = await response.json();
+            if (!response.ok || !data.success) {
+                output.textContent = data.message || 'تعذرت المحاكاة';
+                return;
+            }
+            const result = data.result;
+            output.textContent = 'الرسم ' + result.fee + ' · الخصم الكلي ' + result.total_debit + ' · صافي المستلم ' + result.net_credit;
+        } catch {
+            output.textContent = 'تعذر الاتصال بمحرك الرسوم';
+        } finally {
+            submit.disabled = false;
+        }
+    });
+    panel.querySelectorAll('.tier-adjustment').forEach(form => {
+        form.onsubmit = async event => {
+            event.preventDefault();
+            const expected = {};
+            const changes = [];
+            form.querySelectorAll('[data-label]').forEach(field => {
+                expected[field.name] = field.defaultValue;
+                if (field.value !== field.defaultValue) {
+                    changes.push(field.dataset.label + ' من ' + field.defaultValue + ' إلى ' + field.value);
+                }
+            });
+            if (!changes.length) {
+                feedback.textContent = 'لم تتغير حدود المستوى';
+                return;
+            }
+            if (!confirm('اعتماد التغييرات لكل عملاء المستوى ' + form.dataset.tier + '؟\n' + changes.join('\n'))) return;
+            const body = Object.fromEntries(new FormData(form));
+            body.expected_limits = expected;
+            const button = form.querySelector('button');
+            if (await execute(button, form.action, body)) {
+                form.querySelectorAll('[data-label]').forEach(field => {
+                    field.defaultValue = body[field.name];
+                });
+                form.elements.reason.value = '';
+            }
+        };
+    });
+    const verification = document.getElementById('report-kyc');
+    if (verification) {
+        const stages = {documents:'مستندات', residence:'سكن', decision:'قرار', agent:'وكلاء', new:'تسجيل'};
+        verification.ontoggle = async () => {
+            if (!verification.open) return;
+            const list = verification.querySelector('div');
+            list.textContent = 'جارٍ تحميل الملفات…';
+            try {
+                const response = await fetch(verification.dataset.source, {headers:{Accept:'application/json'}, cache:'no-store'});
+                if (!response.ok) throw new Error();
+                const result = await response.json();
+                const files = result.data.filter(item => stages[item.stage]).slice(0, 12);
+                list.textContent = files.length ? '' : 'لا توجد ملفات ظاهرة للمراجعة';
+                for (const file of files) {
+                    const link = document.createElement('a');
+                    link.href = verification.dataset.page + '?review=' + encodeURIComponent(file.id);
+                    link.className = 'btn btn-sm btn-outline-primary';
+                    link.textContent = stages[file.stage] + ' · #' + file.id;
+                    list.append(link);
+                }
+            } catch {
+                list.textContent = 'تعذر تحميل ملفات التحقق';
+            }
+        };
+    }
     const expired = document.getElementById('expired-subscriptions');
     if (expired) {
         const list = expired.querySelector('[data-merchants]');

@@ -75,6 +75,29 @@ class ReportingCenterController extends Controller
                 : null;
             $operations = [
                 'actor' => $actor,
+                'tickets' => $actor->hasPlatformPermission('platform.tickets.manage')
+                    && $actor->hasPlatformPermission('platform.tickets.view')
+                    ? \App\Models\SupportTicket::where('status', 'open')->whereNull('assigned_admin_id')
+                        ->latest('id')->limit(10)->get(['id', 'ticket_number', 'priority'])
+                    : collect(),
+                'watches' => \Illuminate\Support\Facades\DB::table('liquidity_watches')->get()->keyBy('currency'),
+                'activeTiers' => $actor->hasPlatformPermission('platform.customers.view')
+                    && $actor->hasPlatformPermission('platform.settings.update')
+                    ? \Illuminate\Support\Facades\DB::table('kyc_tier_limits')->where('is_active', true)
+                        ->whereIn('tier', [1, 2, 3])->orderBy('tier')->get()
+                    : collect(),
+                'receiptJobs' => $actor->hasPlatformPermission('platform.ops.retry')
+                    && $actor->hasPlatformPermission('platform.ops.view')
+                    && \Illuminate\Support\Facades\Schema::hasTable('failed_jobs')
+                    ? collect(app(\App\Services\OpsHealthService::class)->failedSummary()['groups'])
+                        ->where('job', 'GeneratePdfReceiptJob')->take(5)
+                    : [],
+                'failedBackups' => $actor->hasPlatformPermission('platform.ops.retry')
+                    && $actor->hasPlatformPermission('platform.audit.view')
+                    ? \Illuminate\Support\Facades\DB::table('system_errors')
+                        ->whereIn('exception', ['backup.failed', 'backup.corrupt'])->where('status_flag', '!=', 'resolved')
+                        ->latest('id')->limit(5)->get(['id', 'exception', 'updated_at'])
+                    : [],
                 'reviews' => $reviews,
                 'topics' => ReportOperationsController::TOPICS,
                 'digest' => $digest,

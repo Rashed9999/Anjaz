@@ -15,6 +15,7 @@ final class ReportOperationsController extends Controller
 {
     public const TOPICS = [
         'liquidity' => 'السيولة',
+        'fees-commissions' => 'الرسوم والعمولات',
         'transaction-exceptions' => 'الاستثناءات المالية',
         'merchant-portfolio' => 'التجار',
         'subscriptions' => 'الاشتراكات',
@@ -124,12 +125,70 @@ final class ReportOperationsController extends Controller
         return back()->with('digest_saved', true)->with('success', $generate ? 'أُعدّ الملخص داخل اللوحة.' : 'حُفظت جدولة الملخص الشخصي.');
     }
 
+    public function watch(Request $request)
+    {
+        $data = $request->validate([
+            'currency' => ['required', Rule::in(\App\Support\Money\Currencies::codes())],
+            'warning_pct' => 'required|integer|min:101|max:1000',
+            'critical_pct' => 'required|integer|min:100|lt:warning_pct',
+            'revision' => 'required|integer|min:0',
+            'enabled' => 'required|boolean',
+            'external' => 'required|boolean',
+            'reason' => 'required|string|min:12|max:500',
+        ]);
+
+        return DB::transaction(function () use ($data, $request) {
+            $query = DB::table('liquidity_watches')->where('currency', $data['currency']);
+            $old = $query->lockForUpdate()->first();
+            $fields = [
+                'updated_by' => $request->user()->id, 'updated_at' => now(),
+                'revision' => (int) $data['revision'] + 1,
+                'level' => null, 'coverage' => null, 'checked_at' => null,
+                'attempted_at' => null, 'delivered' => null,
+            ] + array_intersect_key($data, array_flip(['currency', 'warning_pct', 'critical_pct', 'enabled', 'external']));
+            $saved = $old
+                ? $query->where('revision', $data['revision'])->update($fields)
+                : ((int) $data['revision'] === 0 && DB::table('liquidity_watches')
+                    ->insertOrIgnore($fields + ['created_at' => now()]));
+            if (! $saved) {
+                return back()->withErrors(['watch' => 'تغيرت إعدادات العملة. راجع القيم الجديدة.']);
+            }
+            $this->audit($request, 'LIQUIDITY_WATCH', 'SAVED', $data['reason'], [
+                'reference' => $data['currency'], 'previous' => (array) $old, 'current' => $fields,
+            ]);
+
+            return back()->with('success', 'حُفظت مراقبة '.$data['currency'].'، تسري عند الفحص المجدول التالي.')
+                ->with('watch_saved', $data['currency']);
+        }, 3);
+    }
+
     public function download(Request $request)
     {
         $payload = DB::table('report_digests')->where('user_id', $request->user()->id)->value('summary');
         abort_unless($payload, 404);
         $summary = decrypt($payload);
-        $this->audit($request, 'REPORT_DIGEST', 'EXPORT', 'تصدير الملخص الشخصي');
+        $format = pathinfo($request->path(), PATHINFO_EXTENSION);
+        $this->audit($request, 'REPORT_DIGEST', 'EXPORT', 'تصدير الملخص الشخصي', ['format' => $format]);
+        if ($format === 'pdf') {
+            $html = view('admin-views.amial.reporting-center.digest-pdf', compact('summary'))->render();
+
+            return response(\App\Support\ArabicPdf::render($html, ['format' => 'A4', 'margin' => 12]), 200, [
+                'Content-Type' => 'application/pdf',
+                'Content-Disposition' => 'attachment; filename="amial-summary.pdf"',
+                'Cache-Control' => 'private, no-store',
+            ]);
+        }
+        if ($format === 'xlsx') {
+            $rows = collect($summary['rows'])->map(fn ($row) => [
+                'من' => $summary['from'], 'إلى' => $summary['to'],
+                'المؤشر' => $row[0], 'العملة' => $row[1], 'القيمة' => $row[2],
+            ]);
+
+            $response = (new \Rap2hpoutre\FastExcel\FastExcel($rows))->download('amial-summary.xlsx');
+            $response->headers->set('Cache-Control', 'private, no-store');
+
+            return $response;
+        }
 
         return response()->streamDownload(function () use ($summary) {
             $file = fopen('php://output', 'w');

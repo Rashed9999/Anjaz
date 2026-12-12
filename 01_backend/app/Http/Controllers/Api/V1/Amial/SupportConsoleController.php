@@ -1026,7 +1026,13 @@ class SupportConsoleController extends Controller
 
         $admin = $request->user();
 
-        DB::transaction(function () use ($ticket, $data, $admin) {
+        DB::transaction(function () use ($ticket, $data, $admin, $request) {
+            $ticket = SupportTicket::whereKey($ticket->id)->lockForUpdate()->firstOrFail();
+            if ($request->boolean('claim_open')) {
+                abort_if($ticket->status !== 'open' || $ticket->assigned_admin_id !== null, 409,
+                    'تغيرت التذكرة أو تسلمها مسؤول آخر.');
+                $data = ['assigned_admin_id' => $admin->id, 'status' => 'investigating'];
+            }
             if (isset($data['assigned_admin_id']) && (int) $data['assigned_admin_id'] !== (int) $ticket->assigned_admin_id) {
                 SupportTicketEvent::create([
                     'ticket_id' => $ticket->id,

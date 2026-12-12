@@ -221,6 +221,7 @@ class KycTierService
         array $payload,
         User $actor,
         string $reason,
+        ?array $expectedLimits = null,
     ): array {
         if (! isset(self::POLICY_CEILINGS[$tier])) {
             throw new DomainException('لا يمكن تعديل هذا المستوى');
@@ -273,7 +274,7 @@ class KycTierService
             throw new DomainException('يجب أن يكون الحد الشهري ≤ السنوي');
         }
 
-        return DB::transaction(function () use ($tier, $actor, $reason, $next, $fields) {
+        return DB::transaction(function () use ($tier, $actor, $reason, $next, $fields, $expectedLimits) {
             $row = DB::table('kyc_tier_limits')->where('tier', $tier)->lockForUpdate()->first();
             if (!$row) {
                 throw new RuntimeException('سياسة المستوى غير موجودة');
@@ -282,6 +283,14 @@ class KycTierService
             $before = [];
             foreach ($fields as $field) {
                 $before[$field] = (string) ($row->{$field} ?? '0');
+                if ($expectedLimits !== null) {
+                    $expected = $expectedLimits[$field] ?? null;
+                    if (! $row->is_active || ! is_string($expected)
+                        || ! preg_match('/^\d{1,16}(?:\.\d{1,4})?$/', $expected)
+                        || bccomp($expected, $before[$field], 4) !== 0) {
+                        throw new DomainException('تغيّرت سياسة المستوى. حدّث الصفحة قبل إعادة التعديل.');
+                    }
+                }
             }
 
             DB::table('kyc_tier_limits')->where('tier', $tier)->update(

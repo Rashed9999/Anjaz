@@ -19,8 +19,12 @@ Route::middleware(['web', 'admin', 'amial.force-pin-change'])
                 ->middleware(['platform:platform.ops.retry', 'platform:platform.audit.view', 'throttle:2,1'])->name('match-now');
             Route::post('/digest', [ReportOperationsController::class, 'digest'])
                 ->middleware(['platform:platform.reports.export', 'throttle:12,1'])->name('digest');
-            Route::get('/digest.csv', [ReportOperationsController::class, 'download'])
-                ->middleware(['platform:platform.reports.export', 'throttle:10,1'])->name('digest.csv');
+            Route::post('/liquidity-watch', [ReportOperationsController::class, 'watch'])
+                ->middleware(['platform:platform.settings.update', 'throttle:10,1'])->name('watch');
+            foreach (['csv', 'pdf', 'xlsx'] as $format) {
+                Route::get('/digest.'.$format, [ReportOperationsController::class, 'download'])
+                    ->middleware(['platform:platform.reports.export', 'throttle:10,1'])->name('digest.'.$format);
+            }
         });
 
         foreach ([

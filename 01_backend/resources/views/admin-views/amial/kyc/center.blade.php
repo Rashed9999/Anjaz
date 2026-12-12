@@ -188,6 +188,10 @@
             const response = await req(ROUTES.queue + (query ? '?q=' + encodeURIComponent(query) : ''));
             items = response.data || [];
             stats(response.meta || {});
+            if (linkedCase && chosen === linkedCase && !items.some(item => String(item.id) === linkedCase)) {
+                chosen = null;
+                notice('لم يعد الملف ضمن قائمة المراجعة المتاحة.', 'warning');
+            }
             if (!keepCase && !items.some(x => Number(x.id) === Number(chosen))) {
                 chosen = items.length ? items[0].id : null;
             }
@@ -702,7 +706,9 @@
         renderList();
     });
     el('vc-role').value = role;
-    loadQueue(false);
+    const linkedCase = new URLSearchParams(window.location.search).get('review');
+    if (linkedCase && /^[1-9][0-9]*$/.test(linkedCase)) chosen = linkedCase;
+    loadQueue(Boolean(chosen));
 })();
 </script>
 @endpush

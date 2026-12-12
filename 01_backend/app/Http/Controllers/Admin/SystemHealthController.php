@@ -158,7 +158,7 @@ class SystemHealthController extends Controller
 
     public function runCheck(Request $request)
     {
-        \Illuminate\Support\Facades\Artisan::call('amial:health-check');
+        $healthy = \Illuminate\Support\Facades\Artisan::call('amial:health-check') === 0;
         app(\App\Services\AuditService::class)->record([
             'actor_type' => 'admin',
             'actor_user_id' => $request->user()?->id,
@@ -174,7 +174,9 @@ class SystemHealthController extends Controller
             return response()->json(['success' => true, 'message' => 'نُفّذ فحص النبض وسُجّلت الحالة الحالية.']);
         }
 
-        return back()->with('backup_result', 'نُفّذ فحص النبض الشامل وسُجّلت القراءة في السجل.');
+        return back()->with('backup_result', $healthy
+            ? 'اكتمل فحص النبض. راجع تفاصيل المكونات في سجل الصحة.'
+            : 'سجّل فحص النبض مشكلة. راجع تشخيص المكونات.');
     }
 
     public function dispatchMuwathaq(Request $request)
