@@ -52,7 +52,10 @@ class ReportOperationsTest extends TestCase
         $this->assertSame(now('Asia/Aden')->subDay()->toDateString(), decrypt($row->summary)['to']);
         $this->get($url.'.csv')->assertOk();
         $this->get($url.'.xlsx')->assertOk();
-        $this->get($url.'.pdf')->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $pdf = $this->get($url.'.pdf')->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $pdf->assertHeader('Content-Length', (string) strlen($pdf->getContent()));
+        $this->assertStringStartsWith('%PDF', $pdf->getContent());
+        $this->assertSame($pdf->getContent(), $this->get($url.'.pdf')->assertOk()->getContent());
         $this->post($url, ['operation' => 'save', 'frequency' => 'off', 'local_time' => '08:00'])
             ->assertSessionHas('success');
         $this->assertDatabaseHas('report_digests', ['user_id' => $owner->id, 'next_run' => null]);

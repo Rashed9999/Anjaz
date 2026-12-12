@@ -142,11 +142,18 @@ class SystemHealthController extends Controller
             'occurrences' => 'required|integer|min:0',
         ]);
 
-        DB::transaction(function () use ($request, $id, $data) {
+        return DB::transaction(function () use ($request, $id, $data): JsonResponse {
             $row = DB::table('system_errors')->where('id', $id)->lockForUpdate()->first();
-            abort_unless($row, 404);
-            abort_if($row->status_flag !== $data['previous'] || (int) $row->occurrences !== (int) $data['occurrences'],
-                409, 'تغيّر العطل منذ فتح الصفحة. حدّث الصفحة أولاً.');
+            if (!$row) {
+                return response()->json(['success' => false, 'message' => 'العطل غير موجود'], 404);
+            }
+            if ($row->status_flag !== $data['previous'] || (int) $row->occurrences !== (int) $data['occurrences']) {
+                return response()->json([
+                    'success' => false,
+                    'code' => 'STALE_INCIDENT',
+                    'message' => 'تغيّر العطل منذ فتح الصفحة. حدّث الصفحة أولاً.',
+                ], 409);
+            }
             $resolved = $data['status_flag'] === 'resolved';
             DB::table('system_errors')->where('id', $id)->update([
                 'status_flag' => $data['status_flag'],
@@ -165,9 +172,9 @@ class SystemHealthController extends Controller
                 'reason' => $data['note'],
                 'context' => ['previous' => $row->status_flag, 'occurrences' => $row->occurrences],
             ]);
-        });
 
-        return response()->json(['success' => true, 'message' => 'حُدّثت الحالة']);
+            return response()->json(['success' => true, 'message' => 'حُدّثت الحالة']);
+        });
     }
 
     public function runCheck(Request $request)

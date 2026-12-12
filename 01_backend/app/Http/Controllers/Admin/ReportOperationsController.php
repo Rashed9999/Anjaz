@@ -162,10 +162,16 @@ final class ReportOperationsController extends Controller
         $format = pathinfo($request->path(), PATHINFO_EXTENSION);
         $this->audit($request, 'REPORT_DIGEST', 'EXPORT', 'تصدير الملخص الشخصي', ['format' => $format]);
         if ($format === 'pdf') {
-            $html = view('admin-views.amial.reporting-center.digest-pdf', compact('summary'))->render();
+            $key = 'report-digest-v1:'.$request->user()->id.':'.hash('sha256', $payload);
+            $bytes = app(\App\Services\PdfCacheService::class)->remember($key, static function () use ($summary): string {
+                $html = view('admin-views.amial.reporting-center.digest-pdf', compact('summary'))->render();
 
-            return response(\App\Support\ArabicPdf::render($html, ['format' => 'A4', 'margin' => 12]), 200, [
+                return \App\Support\ArabicPdf::render($html, ['format' => 'A4', 'margin' => 12]);
+            });
+
+            return response($bytes, 200, [
                 'Content-Type' => 'application/pdf',
+                'Content-Length' => (string) strlen($bytes),
                 'Content-Disposition' => 'attachment; filename="amial-summary.pdf"',
                 'Cache-Control' => 'private, no-store',
             ]);

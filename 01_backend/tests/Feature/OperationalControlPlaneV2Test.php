@@ -484,7 +484,7 @@ class OperationalControlPlaneV2Test extends TestCase
         $this->actingAs($this->operator(), 'user');
         $url = '/admin/amial/system/errors/'.$id;
         $body = ['previous' => 'open', 'note' => 'Verified repair manually', 'status_flag' => 'resolved'];
-        $this->postJson($url, $body + ['occurrences' => 1])->assertStatus(409);
+        $this->postJson($url, $body + ['occurrences' => 1])->assertStatus(409)->assertJsonPath('code', 'STALE_INCIDENT');
         $this->assertDatabaseHas('system_errors', ['id' => $id, 'status_flag' => 'open']);
         $this->postJson($url, $body + ['occurrences' => 2])->assertOk();
         $this->assertDatabaseHas('audit_decisions', ['action' => 'SYSTEM_ERROR_STATUS_CHANGED']);
