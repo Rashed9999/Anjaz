@@ -83,12 +83,13 @@
                 busy = true;
                 refresh.disabled = true;
                 const body = new FormData(form);
+                body.set('expected_revision', service.revision);
                 form.querySelector('[type=submit]').disabled = true;
                 try {
                     const response = await fetch(form.action, {method: 'POST', headers, body});
                     const result = await response.json();
                     status.textContent = result.message || 'تعذر تأكيد القرار';
-                    if (response.ok && result.success) {
+                    if ((response.ok && result.success) || result.code === 'STALE_CONTROL') {
                         busy = false;
                         await load(true);
                     }

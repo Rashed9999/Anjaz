@@ -39,7 +39,7 @@
             فحص المكونات — {{ $lbl }}
         </span>
         @if($counts['open'] + $counts['ack'] > 0)
-            <a class="badge bg-danger" href="#incident-list">{{ $counts['open'] + $counts['ack'] }} عطلًا لم يُغلق</a>
+            <a class="badge bg-danger" href="{{ route('admin.amial.system.health') }}#incident-list" >{{ $counts['open'] + $counts['ack'] }} عطلًا لم يُغلق</a>
         @endif
         <span class="text-muted small">قِيست الآن — {{ now()->format('H:i:s') }}</span>
         @if(auth('user')->user()?->hasPlatformPermission('platform.ops.retry'))
@@ -150,7 +150,9 @@
         <h2 class="h5 mb-0">الأعطال</h2>
         <span class="badge" style="background:var(--amial-danger)">مفتوح {{ $counts['open'] }}</span>
         <span class="badge" style="background:var(--amial-warning)">مُقَرٌّ به {{ $counts['ack'] }}</span>
-        <span class="badge" style="background:var(--amial-success)">محلول {{ $counts['resolved'] }}</span>
+        <a class="btn btn-sm btn-outline-success" href="{{ route('admin.amial.system.health', ['resolved' => 1]) }}#incident-list">المحلولة {{ $counts['resolved'] }}</a>
+        <a class="btn btn-sm btn-outline-primary" href="{{ route('admin.amial.system.health') }}#incident-list">غير المحلولة</a>
+        @if(request()->boolean('resolved'))<strong>آخر 50 عطلًا محلولًا حسب آخر ظهور</strong>@endif
         <span class="text-muted small">ظهر اليوم: {{ $counts['today'] }}</span>
     </div>
 
@@ -198,13 +200,13 @@
                                 @if($e->note ?? null)<small class="d-block">{{ $e->note }}</small>@endif
                                 <select data-previous="{{ $e->status_flag }}" data-count="{{ $e->occurrences }}"
                                         @disabled(!auth('user')->user()?->hasPlatformPermission('platform.ops.retry'))
-                                        class="form-select form-select-sm err-state"  data-id="{{ $e->id }}"
+                                        class="form-select form-select-sm err-state" data-id="{{ $e->id }}"
                                         style="min-width:120px">
                                     <option value="open" @selected($e->status_flag === 'open')>مفتوح</option>
                                     <option value="acknowledged" @selected($e->status_flag === 'acknowledged')>مُقَرٌّ به</option>
                                     <option value="resolved" @selected($e->status_flag === 'resolved')>حُلّ</option>
                                 </select>
-                                @if (in_array($e->exception, ['backup.failed', 'backup.corrupt'], true) && auth('user')->user()?->hasPlatformPermission('platform.ops.retry'))
+                                @if ($e->status_flag !== 'resolved' && in_array($e->exception, ['backup.failed', 'backup.corrupt'], true) && auth('user')->user()?->hasPlatformPermission('platform.ops.retry'))
                                     <form method="post" action="{{ route('admin.amial.system.errors.retry-backup', $e->id) }}">
                                         @csrf
                                         <button class="btn btn-sm btn-primary mt-1">إعادة النسخ والتحقق</button>
@@ -217,7 +219,7 @@
                     @empty
                         <tr>
                             <td colspan="6" class="text-center text-muted py-4">
-                                لا أعطالَ مفتوحة.
+                                {{ request()->boolean('resolved') ? 'لا توجد أعطال محلولة.' : 'لا أعطالَ مفتوحة.' }}
                                 @if ($counts['resolved'] === 0 && $counts['open'] === 0)
                                     <div class="small mt-1">
                                         {{-- الصفرُ الأوّلُ غامض: أهو نظافةٌ أم أنّ التتبّعَ

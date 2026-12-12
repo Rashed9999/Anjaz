@@ -122,4 +122,22 @@ class ReportOperationsTest extends TestCase
         }
         $this->postJson(self::BASE.'/liquidity-watch')->assertForbidden();
     }
+
+    public function test_manual_report_and_ledger_share_lock_and_leave_nightly_history_untouched(): void
+    {
+        $this->actingAs($this->operator(), 'user');
+        $url = self::BASE.'/match-now';
+        $input = ['reason' => 'Verify a settlement exception'];
+        $count = DB::table('reconciliation_runs')->count();
+        $lock = \Illuminate\Support\Facades\Cache::lock(\App\Services\Reconciliation\ManualReconciliation::LOCK, 60);
+        $this->assertTrue($lock->get());
+        try {
+            $this->post($url, $input)->assertSessionHasErrors('match');
+        } finally {
+            $lock->release();
+        }
+        $this->post($url, $input)->assertSessionHas('success');
+        $this->assertSame($count, DB::table('reconciliation_runs')->count());
+        $this->assertDatabaseHas('audit_decisions', ['action' => 'MANUAL_RECONCILIATION', 'subject_id' => 'full']);
+    }
 }

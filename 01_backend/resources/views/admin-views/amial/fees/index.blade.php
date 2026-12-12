@@ -3,6 +3,12 @@
 @section('title', 'مركز الرسوم والأرباح — أميال باي')
 
 @section('content')
+@php
+    $formatRate = static function ($value): string {
+        $number = (string) $value;
+        return str_contains($number, '.') ? rtrim(rtrim($number, '0'), '.') : $number;
+    };
+@endphp
 {{--
     AMIAL-FEE-TRUTH-016 — **نظرةٌ عامّة: ما ضُبط، وما لم يُضبط.**
 
@@ -213,9 +219,9 @@
                         <td>
                             @if($s)
                                 <span class="money">
-                                    @if($s->fee_type !== 'fixed'){{ rtrim(rtrim((string) $s->percent_rate, '0'), '.') }}%@endif
+                                    @if($s->fee_type !== 'fixed'){{ $formatRate($s->percent_rate) }}%@endif
                                     @if($s->fee_type === 'percent_plus_fixed') + @endif
-                                    @if($s->fee_type !== 'percent'){{ rtrim(rtrim((string) $s->fixed_amount, '0'), '.') }}@endif
+                                    @if($s->fee_type !== 'percent'){{ $formatRate($s->fixed_amount) }}@endif
                                 </span>
                             @else
                                 <span class="text-muted">—</span>
@@ -225,9 +231,9 @@
                         <td>
                             @if($s)
                                 <small class="money">
-                                    {{ $s->min_fee !== null ? rtrim(rtrim((string) $s->min_fee, '0'), '.') : '—' }}
+                                    {{ $s->min_fee !== null ? $formatRate($s->min_fee) : '—' }}
                                     /
-                                    {{ $s->max_fee !== null ? rtrim(rtrim((string) $s->max_fee, '0'), '.') : '∞' }}
+                                    {{ $s->max_fee !== null ? $formatRate($s->max_fee) : '∞' }}
                                 </small>
                             @else
                                 <span class="text-muted">—</span>
@@ -240,9 +246,9 @@
                             @elseif($s && (\App\Services\MoneyService::gt((string) $s->agent_commission_percent, '0')
                                         || \App\Services\MoneyService::gt((string) $s->agent_commission_fixed, '0')))
                                 <span class="badge bg-light text-dark money">
-                                    {{ rtrim(rtrim((string) $s->agent_commission_percent, '0'), '.') }}%
+                                    {{ $formatRate($s->agent_commission_percent) }}%
                                     @if(\App\Services\MoneyService::gt((string) $s->agent_commission_fixed, '0'))
-                                        + {{ rtrim(rtrim((string) $s->agent_commission_fixed, '0'), '.') }}
+                                        + {{ $formatRate($s->agent_commission_fixed) }}
                                     @endif
                                 </span>
                             @else

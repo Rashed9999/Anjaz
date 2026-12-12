@@ -78,7 +78,9 @@ class SystemHealthController extends Controller
         //  تكن تفتح هذه الصفحة.
         // ══════════════════════════════════════════════════════════════
         $defects = DB::table('system_errors')
-            ->where('status_flag', '!=', 'resolved')
+            ->when(request()->boolean('resolved'),
+                fn ($q) => $q->where('status_flag', 'resolved'),
+                fn ($q) => $q->where('status_flag', '!=', 'resolved'))
             ->orderByDesc('last_seen_at')
             ->limit(50)
             ->get();
@@ -111,7 +113,7 @@ class SystemHealthController extends Controller
     public function retryBackup(Request $request, int $id)
     {
         $incident = DB::table('system_errors')->where('id', $id)
-            ->whereIn('exception', ['backup.failed', 'backup.corrupt'])->first();
+            ->where('status_flag', '!=', 'resolved')->whereIn('exception', ['backup.failed', 'backup.corrupt'])->first();
         abort_unless($incident, 404);
         $lock = \Illuminate\Support\Facades\Cache::lock('ops:retry-backup', 3600);
         if (! $lock->get()) {

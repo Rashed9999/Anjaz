@@ -3,8 +3,8 @@
     $links = [
         ['fees-commissions transaction-exceptions', 'platform.fees.view', 'admin.amial.fees.index', 'التسعيرات والعمولات'],
         ['queue-operations system-health-history', 'platform.ops.view', 'admin.amial.ops.index', 'إدارة المهام المتعثرة'],
-        ['liquidity reconciliation transaction-exceptions', 'platform.audit.view', 'admin.amial.ledger.reconciliation-cases', 'حالات المطابقة'],
-        ['liquidity reconciliation transaction-exceptions', 'platform.audit.view', 'admin.amial.ledger.reconciliation-runs', 'سجل المطابقات'],
+        ['liquidity reconciliation transaction-exceptions', 'platform.audit.view', 'admin.amial.ledger.page', 'حالات المطابقة', 'reconciliation'],
+        ['liquidity reconciliation transaction-exceptions', 'platform.audit.view', 'admin.amial.ledger.page', 'سجل المطابقات', 'runs'],
         ['subscriptions merchant-portfolio', 'platform.settings.manage', 'admin.amial.hub.subscriptions', 'تغيير الباقة أو تمديد الاشتراك'],
         ['kyc-pipeline', 'platform.customers.kyc.view', 'admin.amial.kyc.page', 'معالجة طلبات التحقق'],
         ['support-operations', 'platform.tickets.view', 'admin.support-center.index', 'إدارة التذاكر'],
@@ -25,9 +25,10 @@
         </select>
     </div>
     <div class="d-flex flex-wrap gap-2 mb-2">
-        @foreach($links as [$scope, $permission, $destination, $label])
+        @foreach($links as $link)
+            @php([$scope, $permission, $destination, $label] = $link)
             @if($actor->hasPlatformPermission($permission) && Route::has($destination))
-                <a hidden data-scope="{{ $scope }}" class="btn btn-outline-primary btn-sm" href="{{ route($destination) }}">{{ $label }}</a>
+                <a hidden data-scope="{{ $scope }}" class="btn btn-outline-primary btn-sm" href="{{ route($destination, isset($link[4]) ? ['tab' => $link[4]] : []) }}">{{ $label }}</a>
             @endif
         @endforeach
         @if($actor->hasPlatformPermission('platform.settings.manage'))
@@ -53,7 +54,7 @@
         @if($actor->hasPlatformPermission('platform.audit.view'))
             <details hidden data-scope="liquidity transaction-exceptions reconciliation" class="mb-2">
                 <summary>تشغيل مطابقة شاملة الآن</summary>
-                <form method="post" action="{{ route($prefix.'match-now') }}" class="mt-2">
+                <form id="report-manual-match" method="post" action="{{ route($prefix.'match-now') }}" class="mt-2">
                     @csrf
                     <p class="small">تفحص جميع العملات والمحافظ والدفتر والخزائن والمخزون، وتسجّل حالات الفروقات دون تعديل الأرصدة.</p>
                     <input required minlength="12" maxlength="500" class="form-control mb-2" name="reason" placeholder="سبب المطابقة، 12 حرفًا على الأقل">
@@ -128,6 +129,11 @@
             <button class="btn btn-sm btn-primary" name="operation" value="save">حفظ الجدولة</button>
             <button class="btn btn-sm btn-outline-primary" name="operation" value="generate">إعداد الآن دون تغيير الجدولة</button>
         </form>
+        @if($digest?->next_run)
+            <p class="small my-2">موعد التشغيل التالي بتوقيت عدن
+                <bdi>{{ \Carbon\Carbon::parse($digest->next_run)->setTimezone('Asia/Aden')->format('Y-m-d H:i') }}</bdi>
+            </p>
+        @endif
         @if($digest?->failed_at)<div class="alert alert-warning">تعذر آخر تشغيل مجدول. ستُعاد المحاولة تلقائيًا.</div>@endif
         @if($snapshot)
             <p class="my-2">{{ $snapshot['from'] }} ← {{ $snapshot['to'] }} · أُعدّ في {{ $digest->generated_at }}</p>
@@ -150,9 +156,35 @@
     const panel = document.getElementById('report-followup');
     const topic = document.getElementById('operation-topic');
     const review = document.getElementById('new-review');
+    panel.querySelectorAll('.watch-config').forEach(form => {
+        const fields = form.elements;
+        const output = form.querySelector('output');
+        function preview() {
+            const warning = Number(fields.warning_pct.value);
+            const critical = Number(fields.critical_pct.value);
+            const coverage = Number(form.dataset.coverage);
+            const invalid = critical >= warning;
+            fields.warning_pct.setCustomValidity(invalid ? 'يجب أن يزيد حد التحذير على الحد الحرج' : '');
+            output.textContent = invalid ? 'راجع ترتيب الحدود' : fields.enabled.value === '0' ? 'ستتوقف المراقبة'
+                : !form.dataset.coverage ? 'لا توجد نسبة سابقة للمحاكاة'
+                : 'بحسب آخر قراءة مسجلة، ستكون الحالة ' + (coverage < critical ? 'حرجة' : coverage < warning ? 'تحذير' : 'ضمن الحدود');
+        }
+        form.oninput = preview;
+        preview();
+        form.onsubmit = async event => {
+            event.preventDefault();
+            const summary = fields.currency.value + ' — ' + output.textContent
+                + (fields.enabled.value === '1' ? ' • ' + fields.external.selectedOptions[0].textContent : '');
+            if (await amialDialog.ask('حفظ إعدادات المراقبة؟ ' + summary)) {
+                form.querySelector('button').disabled = true;
+                form.submit();
+            }
+        };
+    });
     function choose(value, currency) {
         if (!Array.from(topic.options).some(option => option.value === value)) return;
         topic.value = value;
+        try { sessionStorage.setItem('amial.report.topic', value); } catch {}
         panel.querySelectorAll('[data-scope]').forEach(item => {
             item.hidden = !item.dataset.scope.split(' ').includes(value);
         });
@@ -179,6 +211,13 @@
         switches.open = true;
         switches.scrollIntoView({block:'start'});
     });
+    document.getElementById('report-manual-match')?.addEventListener('submit', async event => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        if (!await amialDialog.ask('تشغيل الفحص الشامل وتحديث قضايا الفروق؟ قد ترتفع أولوية القضايا المتكررة.')) return;
+        form.querySelector('button').disabled = true;
+        form.submit();
+    });
     const feedback = document.getElementById('ops-feedback');
     async function execute(button, url, data) {
         button.disabled = true;
@@ -194,7 +233,7 @@
             });
             const result = await response.json();
             feedback.textContent = result.message || 'تعذّر تأكيد النتيجة';
-            return response.ok;
+            return response.ok && result.success !== false;
         } catch {
             feedback.textContent = 'تعذّر تأكيد النتيجة. راجع الحالة قبل إعادة المحاولة.';
             return false;
@@ -202,9 +241,9 @@
             button.disabled = false;
         }
     }
-    document.getElementById('test-notifications')?.addEventListener('click', event => {
+    document.getElementById('test-notifications')?.addEventListener('click', async event => {
         const button = event.currentTarget;
-        if (confirm('إرسال رسالة اختبار إلى قنوات الإنذار المضبوطة؟')) execute(button, button.dataset.url, {});
+        if (await amialDialog.ask('إرسال رسالة اختبار إلى قنوات الإنذار المضبوطة؟')) execute(button, button.dataset.url, {});
     });
     panel.querySelectorAll('[data-claim]').forEach(button => {
         button.onclick = async () => {
@@ -250,7 +289,7 @@
                 feedback.textContent = 'لم تتغير حدود المستوى';
                 return;
             }
-            if (!confirm('اعتماد التغييرات لكل عملاء المستوى ' + form.dataset.tier + '؟\n' + changes.join('\n'))) return;
+            if (!await amialDialog.ask('اعتماد التغييرات لكل عملاء المستوى ' + form.dataset.tier + '؟\n' + changes.join('\n'))) return;
             const body = Object.fromEntries(new FormData(form));
             body.expected_limits = expected;
             const button = form.querySelector('button');
@@ -318,7 +357,7 @@
                     button.className = 'btn btn-sm btn-primary';
                     button.textContent = 'تمديد';
                     button.onclick = async () => {
-                        if (!days.reportValidity() || !confirm('تمديد مجاني لمدة ' + days.value + ' يومًا للحساب ' + description + '؟')) return;
+                        if (!days.reportValidity() || !await amialDialog.ask('تمديد مجاني لمدة ' + days.value + ' يومًا للحساب ' + description + '؟')) return;
                         if (await execute(button, merchant.extend_url, {days: Number(days.value), expired_only:true})) await refresh(page);
                     };
                     row.append(days, button);
@@ -332,7 +371,11 @@
         prev.onclick = () => refresh(page - 1);
         next.onclick = () => refresh(page + 1);
     }
+    const topicKey = 'amial.report.topic';
+    let savedTopic;
+    try { savedTopic = sessionStorage.getItem(topicKey); } catch {}
     choose(topic.value);
+    if (savedTopic) choose(savedTopic);
     if (panel.querySelector('details[open]')) panel.scrollIntoView({block: 'start'});
 })();
 </script>

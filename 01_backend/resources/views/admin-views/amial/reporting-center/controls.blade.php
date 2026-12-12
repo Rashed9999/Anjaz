@@ -19,7 +19,7 @@
                 </p>
             @endif
             @if($actor->hasPlatformPermission('platform.settings.update'))
-                <form action="{{ route($prefix.'watch') }}" method="post" class="row g-2 my-1">
+                <form action="{{ route($prefix.'watch') }}" method="post" class="row g-2 my-1 watch-config" data-coverage="{{ $watch?->coverage }}">
                     @csrf
                     <input type="hidden" name="currency" value="{{ $currency }}">
                     <input type="hidden" name="revision" value="{{ $watch?->revision ?? 0 }}">
@@ -35,6 +35,7 @@
                     <label class="col-sm-3">التنبيه
                         <select name="external" class="form-select"><option value="0">داخل المنصة</option><option value="1" @selected($watch?->external)>داخلي والقنوات المضبوطة</option></select>
                     </label>
+                    <output class="col-12 small" role="status"></output>
                     <div class="col-sm-9"><input required minlength="12" maxlength="500" name="reason" class="form-control" placeholder="سبب تغيير المراقبة، 12 حرفًا على الأقل"></div>
                     <div class="col-sm-3"><button class="btn btn-primary btn-sm">حفظ {{ $currency }}</button></div>
                 </form>

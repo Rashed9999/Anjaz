@@ -336,7 +336,7 @@ class AdminSurfaceController extends Controller
         try {
             $cancelled = DB::transaction(function () use ($id, $data, $admin): bool {
             $pr = PaymentRequest::where('id', $id)->lockForUpdate()->firstOrFail();
-            if ($pr->status !== 'pending') {
+            if ($pr->status !== 'pending' || $pr->expires_at?->lte(now())) {
                 return false;
             }
 
@@ -370,7 +370,7 @@ class AdminSurfaceController extends Controller
         }
 
         if (! $cancelled) {
-            return back()->with('error', 'لا يمكن إلغاء طلب ليس في حالة انتظار.');
+            return back()->with('error', 'انتهت صلاحية الطلب أو تغيّرت حالته. حدّث القائمة.');
         }
 
         return back()->with('success', 'تم إلغاء طلب الدفع وتسجيل الإجراء في سجل التدقيق.');

@@ -88,6 +88,7 @@ final class ControlCenterController extends Controller
         }
 
         $data = $request->validate([
+            'expected_revision' => ['sometimes', 'integer', 'min:1'],
             'enabled' => ['required_without:mode', 'nullable', 'boolean'],
             'mode' => ['nullable', 'string', 'in:RUNNING,ENABLED,PAUSE_NEW,DRAIN_ONLY,MAINTENANCE,EMERGENCY_LOCK'],
             'reason' => ['required', 'string', 'min:20', 'max:1000'],
@@ -106,7 +107,8 @@ final class ControlCenterController extends Controller
                 $key,
                 $enabledBool,
                 trim($data['reason']),
-                $explicitMode
+                $explicitMode,
+                isset($data['expected_revision']) ? (int) $data['expected_revision'] : null
             );
 
             return response()->json([
@@ -126,6 +128,9 @@ final class ControlCenterController extends Controller
         } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $e) {
             return $this->error('FEATURE_NOT_FOUND', 'لم يتم العثور على مفتاح الخدمة.', 404);
         } catch (\DomainException $e) {
+            if ($e->getMessage() === 'STALE_CONTROL') {
+                return $this->error('STALE_CONTROL', 'تغير وضع الخدمة. حدّث الحالة وراجعها قبل اتخاذ القرار.', 409);
+            }
             return $this->error($e->getMessage(), 'لا يمكن تنفيذ القرار: ' . $e->getMessage(), 409);
         }
     }

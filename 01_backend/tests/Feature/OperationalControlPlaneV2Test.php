@@ -489,4 +489,18 @@ class OperationalControlPlaneV2Test extends TestCase
         $this->postJson($url, $body + ['occurrences' => 2])->assertOk();
         $this->assertDatabaseHas('audit_decisions', ['action' => 'SYSTEM_ERROR_STATUS_CHANGED']);
     }
+
+    public function test_stale_dashboard_cannot_request_a_service_change(): void
+    {
+        $this->openServicesForTest('donations');
+        $this->actingAs($this->operator(), 'user');
+        $services = $this->getJson('/admin/amial/control-center/quick')->assertOk()->json('services');
+        $service = collect($services)->firstWhere('key', 'donations');
+        DB::table('control_center_policies')->where('feature_key', 'donations')->increment('revision');
+        $this->postJson($service['url'], [
+            'mode' => 'PAUSE_NEW', 'expected_revision' => $service['revision'],
+            'reason' => 'Investigate an outdated campaign report',
+        ])->assertStatus(409)->assertJsonPath('code', 'STALE_CONTROL');
+        $this->assertDatabaseMissing('control_center_requests', ['feature_key' => 'donations', 'status' => 'pending']);
+    }
 }

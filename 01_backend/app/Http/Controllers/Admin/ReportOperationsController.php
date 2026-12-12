@@ -6,8 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Services\AuditService;
 use App\Services\Reporting\ReportDigestService;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Artisan;
-use Illuminate\Support\Facades\Cache;
+use App\Services\Reconciliation\ManualReconciliation;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
@@ -74,24 +73,17 @@ final class ReportOperationsController extends Controller
         }, 3);
     }
 
-    public function matchNow(Request $request)
+    public function matchNow(Request $request, ManualReconciliation $manual)
     {
         $reason = $request->validate(['reason' => 'required|string|min:12|max:500'])['reason'];
-        $lock = Cache::lock('amial:reports:manual-reconciliation', 900);
-        if (! $lock->get()) {
+        $summary = $manual->run($request->user()->id, 'full', $reason);
+        if ($summary === null) {
             return back()->withErrors(['match' => 'توجد مطابقة يدوية قيد التنفيذ.']);
         }
-        try {
-            $this->audit($request, 'REPORT_RECONCILE', 'STARTED', $reason);
-            $exit = Artisan::call('amial:reconcile-nightly', ['--quiet-alerts' => true]);
-            if ($exit !== 0) {
-                return back()->withErrors(['match' => 'تعذرت المطابقة. راجع سجل التشغيل.']);
-            }
 
-            return back()->with('success', 'اكتمل فحص المطابقة. راجع الفروقات في سجل المطابقات.');
-        } finally {
-            $lock->release();
-        }
+        $outcome = $summary['status'] === 'clean' ? 'لم تُرصد فروق' : 'توجد فروق تتطلب المراجعة';
+
+        return back()->with('success', $outcome.' — عدد المحافظ المفحوصة '.$summary['checked'].'، المختلفة '.$summary['diverged']);
     }
 
     public function digest(Request $request, ReportDigestService $service)

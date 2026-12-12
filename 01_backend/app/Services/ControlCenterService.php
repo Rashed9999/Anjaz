@@ -91,13 +91,14 @@ final class ControlCenterService
             ->leftJoin('control_center_policies as policy', 'policy.feature_key', '=', 'feature_flags.key')
             ->whereIn('feature_flags.key', $keys)
             ->orderBy('feature_flags.name_ar')
-            ->get(['feature_flags.*', 'policy.mode'])
+            ->get(['feature_flags.*', 'policy.mode', 'policy.revision as intake_revision'])
             ->map(function (FeatureFlag $flag) use ($pending): array {
                 $valid = in_array($flag->mode, ServiceControlRegistry::VALID_MODES, true);
 
                 return [
                     'key' => $flag->key,
                     'name' => $flag->name_ar,
+                    'revision' => (int) $flag->intake_revision,
                     'mode' => $valid
                         ? ($flag->enabled ? $flag->mode : ServiceControlRegistry::MODE_MAINTENANCE)
                         : null,
@@ -144,7 +145,7 @@ final class ControlCenterService
     /**
      * @return array{state:string,request_id:?int}
      */
-    public function request(User $actor, string $key, bool $enable, string $reason, ?string $explicitMode = null): array
+    public function request(User $actor, string $key, bool $enable, string $reason, ?string $explicitMode = null, ?int $expectedRevision = null): array
     {
         if (mb_strlen(trim($reason)) < 20 || mb_strlen($reason) > 1000) {
             throw new \DomainException('REASON_REQUIRED');
@@ -155,7 +156,7 @@ final class ControlCenterService
             : ($enable ? ServiceControlRegistry::MODE_RUNNING : ServiceControlRegistry::MODE_PAUSE_NEW);
         $desiredIntakeEnabled = $desiredMode === ServiceControlRegistry::MODE_RUNNING;
 
-        return DB::transaction(function () use ($actor, $key, $desiredMode, $desiredIntakeEnabled, $explicitMode, $reason): array {
+        return DB::transaction(function () use ($actor, $key, $desiredMode, $desiredIntakeEnabled, $explicitMode, $reason, $expectedRevision): array {
             $flag = FeatureFlag::where('key', $key)->lockForUpdate()->firstOrFail();
             $this->assertPermission($actor, 'platform.settings.update');
             $this->assertConnected($key);
@@ -163,6 +164,9 @@ final class ControlCenterService
             $isRegistryManaged = $this->registry->isConnectedKey($key);
             $policy = $isRegistryManaged ? $this->registry->requireIntakePolicy($key) : null;
 
+            if ($expectedRevision !== null && $expectedRevision !== (int) $policy?->revision) {
+                throw new \DomainException('STALE_CONTROL');
+            }
             $currentFlagEnabled = (bool) $flag->enabled;
             $currentMode = $policy !== null
                 ? ($currentFlagEnabled ? (string) $policy->mode : ServiceControlRegistry::MODE_MAINTENANCE)

@@ -231,6 +231,7 @@
         reviewScope();
     }
 
+    const canReassign = @json((bool) auth('user')->user()?->hasPlatformPermission('platform.zones.override'));
     const MODES = {
         soft:   ['موقع الوكلاء: متساهل',  '#CFA300'],
         strict: ['موقع الوكلاء: صارم',   '#0F9D58'],
@@ -260,9 +261,9 @@
                     <td>${u.id}</td><td>${esc(u.name)}</td>
                     <td dir="ltr">${esc(u.phone)}</td><td>${esc(u.role)}</td>
                     <td>${u.governorate ? esc(u.governorate) : '<span class="text-danger">غير مسجّلة</span>'}</td>
-                    <td>${u.fixable
+                    <td>${u.fixable && canReassign
                         ? `<button class="btn btn-sm btn-success" data-fix="${u.id}">إسناد المنطقة</button>`
-                        : '<span class="text-muted small">راجِع إثبات السكن أولاً</span>'}</td>
+                        : u.fixable ? 'تحتاج صلاحية الإسناد' : '<span class="text-muted small">راجِع إثبات السكن أولاً</span>'}</td>
                 </tr>`).join('');
         }
     }

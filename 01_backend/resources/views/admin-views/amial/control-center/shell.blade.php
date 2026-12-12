@@ -414,7 +414,7 @@
         const chosenMode = modeSelect.value;
         const payload = action.type === 'approve'
             ? {decision: action.decision, reason: reason.value.trim()}
-            : {mode: chosenMode, enabled: chosenMode === 'RUNNING' ? 1 : 0, reason: reason.value.trim()};
+            : {mode: chosenMode, expected_revision: featureByKey.get(action.key)?.policy_revision, enabled: chosenMode === 'RUNNING' ? 1 : 0, reason: reason.value.trim()};
         submit.disabled = true;
         try {
             const response = await fetch(url, {

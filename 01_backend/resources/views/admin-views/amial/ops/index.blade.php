@@ -116,7 +116,7 @@
                     {{ number_format($snapshot['failed']['total']) }}
                 </span>
             </h5>
-            <small class="text-muted">مجمَّعة بسببها — عشرون فشلاً بسبب واحد سطرٌ واحد</small>
+            <small class="text-muted">تُعرض آخر 50 مهمة فاشلة حسب الطابور ونوع المهمة وسبب الفشل. إعادة مهمة واحدة تختار الأحدث في المجموعة.</small>
         </div>
 
         @if (empty($snapshot['failed']['groups']))

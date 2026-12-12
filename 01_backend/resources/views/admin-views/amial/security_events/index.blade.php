@@ -177,7 +177,14 @@ document.querySelectorAll('.incident-action').forEach(form => {
             const response = await fetch(form.getAttribute('action'), {method:'POST', body, headers:{Accept:'application/json'}});
             const result = await response.json();
             output.textContent = result.message || 'تعذر تأكيد الإجراء';
-            if (response.ok && result.success) form.reset();
+            if (response.ok && result.success) {
+                form.reset();
+                button.textContent = 'تحديث سجل الأحداث';
+                form.onsubmit = e => e.preventDefault();
+                button.type = 'button';
+                button.onclick = () => location.reload();
+                button.disabled = false;
+            }
             else button.disabled = false;
         } catch {
             output.textContent = 'تعذر تأكيد النتيجة. راجع سجل العميل قبل تكرار الطلب.';

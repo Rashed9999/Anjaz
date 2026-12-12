@@ -43,7 +43,7 @@ class ZoneControlController extends Controller
             'operational' => $this->operationalTable(),
             'agentLocationMode' => (string) config('amial.agent_location_mode', 'soft'),
             'operationalPolicy' => $policy,
-            'canManageOperationalPolicy' => (bool) auth('user')->user()?->hasPlatformPermission('platform.settings.update'),
+            'canManageOperationalPolicy' => (bool) auth('user')->user()?->hasPlatformPermission('platform.zones.policy.update'),
         ]);
     }
 

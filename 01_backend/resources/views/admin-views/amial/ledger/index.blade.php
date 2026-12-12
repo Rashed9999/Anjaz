@@ -728,12 +728,11 @@
 
     // وإن جاء الزائرُ من تقرير الأرباح إلى قيدٍ بعينه، يُفتح تبويبُ القيود
     // — لا يُترك على الميزان فيظنّ أنّ الرابطَ لم يفعل شيئاً.
-    if (new URLSearchParams(location.search).get('tab') === 'reconciliation') {
-        document.querySelector('[data-bs-target="#lg-recon"]').click();
-    } else if (lgPinnedKey) {
-        const tab = document.querySelector('[data-bs-target="#lg-entries"]');
-        if (tab && window.bootstrap) new bootstrap.Tab(tab).show();
-    }
+    document.addEventListener('DOMContentLoaded', () => {
+        const target = new URLSearchParams(location.search).get('tab');
+        const id = target === 'reconciliation' ? 'lg-recon' : target === 'runs' ? 'lg-runs' : lgPinnedKey ? 'lg-entries' : null;
+        if (id) document.querySelector('[data-bs-target="#' + id + '"]')?.click();
+    }, {once: true});
 })();
 </script>
 @endsection
