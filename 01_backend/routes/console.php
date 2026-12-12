@@ -232,3 +232,6 @@ Schedule::command('amial:business reminders')->dailyAt('10:17')->timezone('Asia/
 Schedule::command('amial:smsgate:monitor')->everyTwoMinutes()
     ->when(fn () => config('messaging.private_sms.monitor_enabled', false))
     ->withoutOverlapping(5)->onOneServer();
+
+Schedule::call(fn () => app(\App\Services\OperationReminderService::class)->run())
+    ->name('amial:operation-reminders')->everyFiveMinutes()->withoutOverlapping(10);

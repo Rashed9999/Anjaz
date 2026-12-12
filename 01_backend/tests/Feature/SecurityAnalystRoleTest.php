@@ -263,16 +263,11 @@ class SecurityAnalystRoleTest extends TestCase
                 continue; // مفحوصٌ في متن الخدمة — انظر `ReadOnlyAuditorTest`
             }
 
-            $perms = [];
-
-            foreach ($route->gatherMiddleware() as $mw) {
-                if (is_string($mw) && str_starts_with($mw, 'platform:')) {
-                    $perms[] = substr($mw, strlen('platform:'));
+            foreach (\App\Http\Middleware\PlatformPermissionMiddleware::routePermissionSets($route->gatherMiddleware()) as $perms) {
+                if (! array_diff($perms, $held)) {
+                    $offences[] = (string) $route->getName();
+                    break;
                 }
-            }
-
-            if ($perms !== [] && ! array_diff($perms, $held)) {
-                $offences[] = (string) $route->getName();
             }
         }
 

@@ -1271,6 +1271,16 @@ class AdminHubController extends Controller
         }
         $items = $q->orderByDesc('id')->paginate(15);
 
+        $proofs = \Illuminate\Support\Facades\DB::table('cash_handovers')
+            ->whereIn('settlement_ulid', $items->pluck('settlement_ulid'))
+            ->get(['settlement_ulid', 'handover_ulid', 'from_user_id', 'to_user_id', 'delivered_by_user_id',
+                'received_by_user_id', 'delivered_at', 'status', 'reference', 'dispute_reason', 'evidence_path'])
+            ->map(function ($proof) {
+                $proof->has_evidence = !empty($proof->evidence_path);
+                unset($proof->evidence_path);
+                return $proof;
+            })->groupBy('settlement_ulid');
+
         $sums = \App\Models\AgentSettlement::selectRaw('status, COUNT(*) c, SUM(amount) s')
             ->groupBy('status')->get()->keyBy('status');
 
@@ -1283,6 +1293,9 @@ class AdminHubController extends Controller
             ],
             'data' => collect($items->items())->map(fn ($s) => [
                 'ulid' => $s->settlement_ulid,
+                'agent_id' => $s->agent_user_id,
+                'counterparty_id' => $s->settled_with_id,
+                'proofs' => $proofs[$s->settlement_ulid] ?? [],
                 'agent' => trim(($s->agent->f_name ?? '') . ' ' . ($s->agent->l_name ?? '')) ?: '—',
                 'phone' => $s->agent->phone ?? '',
                 'type' => $s->settlement_type,
@@ -1316,6 +1329,7 @@ class AdminHubController extends Controller
     /** POST hub/settlements/{ulid}/reject */
     public function settlementReject(Request $request, string $ulid): JsonResponse
     {
+        $request->validate(['reason' => 'required|string|min:10|max:255']);
         $s = \App\Models\AgentSettlement::where('settlement_ulid', $ulid)->first();
         if (!$s) return response()->json(['message' => 'التسوية غير موجودة'], 404);
         try {

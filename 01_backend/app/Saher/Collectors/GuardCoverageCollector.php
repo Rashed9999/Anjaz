@@ -144,16 +144,19 @@ class GuardCoverageCollector
                 continue;
             }
 
-            $perms = $this->platformPermissions($route);
+            $sets = PlatformPermissionMiddleware::routePermissionSets(app('router')->gatherRouteMiddleware($route));
 
-            if ($perms === []) {
+            if ($sets === []) {
                 $findings[] = $this->unguarded($route, $name);
 
                 continue;
             }
 
-            if ($this->allAreReads($perms)) {
-                $findings[] = $this->writeBehindReadOnly($route, $name, $perms);
+            foreach ($sets as $perms) {
+                if ($this->allAreReads($perms)) {
+                    $findings[] = $this->writeBehindReadOnly($route, $name, $perms);
+                    break;
+                }
             }
         }
 
@@ -173,25 +176,6 @@ class GuardCoverageCollector
         // «غيرَ محروس» على ما يحرسه محرّكٌ لا يعرفه هذا الجامع — وهو
         // إيجابيٌّ كاذبٌ يُفقد الثقة.
         return str_starts_with($route->uri(), 'admin/');
-    }
-
-    /**
-     * **كلُّ** صلاحيّات المنصّة على المسار — المجموعةُ والمسارُ معاً.
-     *
-     * @return list<string>
-     */
-    private function platformPermissions(Route $route): array
-    {
-        $out = [];
-
-        $prefix = PlatformPermissionMiddleware::class . ':';
-        foreach (app('router')->gatherRouteMiddleware($route) as $mw) {
-            if (is_string($mw) && str_starts_with($mw, $prefix)) {
-                $out[] = substr($mw, strlen($prefix));
-            }
-        }
-
-        return array_values(array_unique($out));
     }
 
     /**
@@ -294,7 +278,7 @@ class GuardCoverageCollector
                         fn ($m) => '  · ' . (is_string($m) ? $m : gettype($m)),
                         app('router')->gatherRouteMiddleware($route),
                     )),
-                'GuardCoverageCollector::platformPermissions',
+                'PlatformPermissionMiddleware::routePermissionSets',
             ),
             Evidence::absence(
                 'ما بُحث عنه ولم يوجد',

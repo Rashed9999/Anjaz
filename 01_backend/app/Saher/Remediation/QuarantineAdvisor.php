@@ -60,24 +60,18 @@ final class QuarantineAdvisor
             return $denied('لا يُسمح باحتواء مسارات ساهر أو المصادقة والاستعادة ذاتياً.');
         }
 
-        $permissions = [];
-        foreach ($route->gatherMiddleware() as $middleware) {
-            if (is_string($middleware) && str_starts_with($middleware, 'platform:')) {
-                foreach (explode(',', substr($middleware, 9)) as $permission) {
-                    $permissions[] = trim($permission);
-                }
-            }
-        }
-        $permissions = array_values(array_filter(array_unique($permissions)));
+        $sets = \App\Http\Middleware\PlatformPermissionMiddleware::routePermissionSets(
+            app('router')->gatherRouteMiddleware($route)
+        );
 
-        if ($finding->rule_id === self::SUPPORTED[1] && $permissions !== []) {
+        if ($finding->rule_id === self::SUPPORTED[1] && $sets !== []) {
             return $denied('ظهرت صلاحية على المسار بعد الاكتشاف؛ يجب إعادة الفحص.');
         }
 
         if ($finding->rule_id === self::SUPPORTED[0]) {
-            if ($permissions === [] || ! collect($permissions)->every(
+            if (! collect($sets)->contains(fn (array $permissions) => $permissions !== [] && collect($permissions)->every(
                 fn (string $permission) => preg_match('~\.(view|read|list|export)$~', $permission) === 1
-            )) {
+            ))) {
                 return $denied('تغيّرت صلاحيات المسار بعد الاكتشاف؛ يجب إعادة الفحص.');
             }
         }

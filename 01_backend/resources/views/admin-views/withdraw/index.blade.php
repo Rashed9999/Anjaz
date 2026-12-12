@@ -26,22 +26,26 @@
 
     {{-- ══ المؤشّرات: المعلّقُ أوّلاً، فهو ما ينتظر قراراً ══ --}}
     @php
-        $pendingCount = $withdrawRequests->where('request_status', 'pending')->count();
-        $pendingSum = $withdrawRequests->where('request_status', 'pending')
-            ->sum(fn ($r) => (float) $r->amount + (float) ($r->admin_charge ?? 0));
+        $pagePending = $withdrawRequests->getCollection()->where('request_status', 'pending');
+        $pageAmount = $pagePending->reduce(fn ($sum, $row) => bcadd($sum, bcadd((string) $row->amount, (string) ($row->admin_charge ?? 0), 4), 4), '0');
+        $pendingCount = $pending->pending_count;
+        $pendingSum = $pending->pending_sum;
     @endphp
 
+    @error('evidence')<div class="alert alert-warning">{{ $message }}</div>@enderror
+    @if(session('success'))<div class="alert alert-success">{{ session('success') }}</div>@endif
+    <p>المعلّق في هذه الصفحة {{ $pagePending->count() }} · المحجوز {{ $pageAmount }} ر.ي</p>
     <div class="row mb-3">
         <div class="col-sm-6 col-lg-3 mb-2">
             <div class="card"><div class="card-body">
-                <div class="text-muted small">معلّقة في هذه الصفحة</div>
+                <div class="text-muted small">معلّقة في جميع النتائج المطابقة</div>
                 <div class="fs-3 fw-bold {{ $pendingCount ? 'text-warning' : 'text-success' }}"
                      data-testid="wd-pending-count">{{ $pendingCount }}</div>
             </div></div>
         </div>
         <div class="col-sm-6 col-lg-3 mb-2">
             <div class="card"><div class="card-body">
-                <div class="text-muted small">قيمتها (ريال)</div>
+                <div class="text-muted small">الإجمالي مع الرسوم (ريال)</div>
                 <div class="fs-3 fw-bold text-primary">{{ number_format($pendingSum, 2) }}</div>
             </div></div>
         </div>
@@ -80,9 +84,10 @@
                     @endforeach
                 </select>
             </div>
-            <div class="col-md-1">
+            <div class="col-12 col-md-auto">
                 <button class="btn btn-primary w-100" data-testid="wd-filter">تصفية</button>
             </div>
+            <label><input type="checkbox" name="oldest" value="1" @checked(request()->boolean('oldest'))> الأقدم أولاً</label>
         </form>
     </div></div>
 
@@ -129,23 +134,25 @@
                             @endphp
                             <span class="badge bg-{{ $badge }}">{{ $label }}</span>
                         </td>
-                        <td class="small text-muted">{{ $r->created_at?->format('Y-m-d H:i') }}</td>
+                        <td class="small text-muted">{{ $r->created_at?->format('Y-m-d H:i') }}<br>{{ $r->created_at?->diffForHumans() }}</td>
                         <td class="text-end text-nowrap">
                             @if ($r->request_status === 'pending' && $r->user)
                                 <button class="btn btn-sm btn-success wd-decide"
                                         data-id="{{ $r->id }}" data-decision="approve"
-                                        data-name="{{ $r->user->f_name }}"
+                                        data-name="{{ $r->user->f_name }}" data-net="{{ $r->amount }}" data-fee="{{ $r->admin_charge ?? 0 }}"
                                         data-total="{{ number_format((float) $r->amount + (float) ($r->admin_charge ?? 0), 2) }}"
                                         data-testid="wd-approve-{{ $r->id }}">اعتماد</button>
                                 <button class="btn btn-sm btn-outline-danger wd-decide"
                                         data-id="{{ $r->id }}" data-decision="deny"
-                                        data-name="{{ $r->user->f_name }}"
+                                        data-name="{{ $r->user->f_name }}" data-net="{{ $r->amount }}" data-fee="{{ $r->admin_charge ?? 0 }}"
                                         data-total="{{ number_format((float) $r->amount + (float) ($r->admin_charge ?? 0), 2) }}"
                                         data-testid="wd-deny-{{ $r->id }}">رفض</button>
+                                @include('admin-views.amial.evidence-request', ['kind'=>'withdraw', 'reference'=>$r->id])
                             @else
                                 {{-- **ولا زرَّ لطلبٍ بُتّ فيه**: قرارٌ ثانٍ يُحرّك المال
                                      مرّتين، والخادمُ يمنعه — والشاشةُ لا تعرضه أصلاً. --}}
                                 <span class="small text-muted">بُتَّ فيه</span>
+                                @if($r->request_status === 'approved')<div class="text-wrap">{{ $r->admin_note }}</div>@endif
                             @endif
                         </td>
                     </tr>
@@ -175,7 +182,10 @@
       <div class="modal-body">
         <p id="wd-body" class="mb-3"></p>
         <label class="form-label">ملاحظة إدارية</label>
-        <textarea name="admin_note" id="wd-note" class="form-control" rows="2"
+        <label id="wd-reference-label">مرجع الصرف
+            <input class="form-control" name="payout_reference" maxlength="80" minlength="3" id="wd-reference">
+        </label>
+        <textarea name="admin_note" maxlength="140" id="wd-note" class="form-control" rows="2"
                   data-testid="wd-note" placeholder="سبب القرار — يُحفظ مع الطلب"></textarea>
         <div class="form-text">تُحفظ مع الطلب ويراها من يراجعه بعدك.</div>
       </div>
@@ -204,9 +214,14 @@
         document.getElementById('wd-note').value = '';
         document.getElementById('wd-title').textContent = approve ? 'اعتماد السحب' : 'رفض السحب';
         document.getElementById('wd-body').textContent = approve
-            ? ('سيُصرف ' + total + ' ريال إلى ' + name + ' من خزنة المنصّة، ويُرحَّل القيد.')
+            ? ('المحجوز ' + total + ' · الرسوم ' + btn.dataset.fee + ' · صافي الصرف إلى ' + name + ' ' + btn.dataset.net + ' ر.ي')
             : ('سيعود ' + total + ' ريال المحجوز إلى رصيد ' + name + ' المتاح، ويُرحَّل القيد.');
 
+        const reference = document.getElementById('wd-reference');
+        document.getElementById('wd-reference-label').hidden = !approve;
+        reference.required = approve;
+        reference.disabled = !approve;
+        reference.value = '';
         var confirmBtn = document.getElementById('wd-confirm');
         confirmBtn.className = 'btn ' + (approve ? 'btn-success' : 'btn-danger');
         confirmBtn.textContent = approve ? 'اعتماد' : 'رفض';

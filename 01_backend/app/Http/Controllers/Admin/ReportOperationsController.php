@@ -33,6 +33,9 @@ final class ReportOperationsController extends Controller
             'topic' => ['required', Rule::in(array_keys(self::TOPICS))],
             'reference' => ['required', 'string', 'max:80', 'regex:/^[a-zA-Z0-9_.-]+$/'],
             'state' => 'required|in:open,investigating,escalated,closed',
+            'due_on' => 'nullable|date_format:Y-m-d|after_or_equal:today',
+            'owner_id' => 'nullable|integer|min:1',
+            'inventory_branch' => 'nullable|integer|min:1',
             'revision' => 'required|integer|min:0',
             'note' => 'required|string|min:12|max:500',
         ]);
@@ -55,8 +58,26 @@ final class ReportOperationsController extends Controller
             if ($data['state'] === 'closed' && (int) $before->owner_id !== (int) $actor) {
                 abort(403);
             }
+            $owner = $actor;
+            if (!empty($data['owner_id']) && $data['state'] !== 'closed') {
+                $person = \App\Models\User::find($data['owner_id']);
+                if (!$person || (int) $person->type !== ADMIN_TYPE || !$person->is_active
+                    || !$person->hasPlatformPermission('platform.settings.update')
+                    || !$person->hasPlatformPermission('platform.reports.view')) {
+                    return back()->withErrors(['review' => 'اختر مسؤولًا يملك صلاحيات متابعة التقارير.']);
+                }
+                $owner = $person->id;
+            }
+            $notifyBranch = !empty($data['inventory_branch']);
+            if ($notifyBranch) {
+                $branch = \App\Models\Agent\AgentBranch::findOrFail($data['inventory_branch']);
+                $expected = 'custody-'.$branch->agent_user_id.'-'.now()->format('Ymd').'-'.$branch->id;
+                abort_unless($data['reference'] === $expected && $data['topic'] === 'reconciliation'
+                    && $data['state'] === 'open' && !empty($data['due_on']), 422);
+            }
             $changes = [
-                'state' => $data['state'], 'note' => $data['note'], 'owner_id' => $actor,
+                'state' => $data['state'], 'note' => $data['note'], 'owner_id' => $owner,
+                'due_on' => $data['due_on'] ?? $before?->due_on,
                 'revision' => (int) $data['revision'] + 1, 'updated_at' => now(),
             ];
             if ($before) {
@@ -66,8 +87,16 @@ final class ReportOperationsController extends Controller
                     return back()->withErrors(['review' => 'سبق فتح الحالة. راجع سجل المتابعة.']);
                 }
             }
+            if ($notifyBranch) {
+                \App\Models\AmialNotification::create([
+                    'user_id' => $branch->agent_user_id, 'type' => 'inventory_request',
+                    'title' => 'طلب إثبات جرد',
+                    'body' => 'يرجى تقديم إثبات الجرد للفرع #'.$branch->id.' عبر الدعم حتى '.$data['due_on'],
+                    'data' => ['reference' => $expected],
+                ]);
+            }
             $this->audit($request, 'REPORT_REVIEW', $data['state'], $data['note'],
-                $key + ['previous' => $before?->state, 'revision' => $changes['revision']]);
+                $key + ['previous' => $before?->state, 'due_on' => $changes['due_on'], 'owner' => $owner, 'revision' => $changes['revision']]);
 
             return back()->with('success', 'حُفظت المتابعة. حالة التحقيق مستقلة عن حالة المعاملة الأصلية.');
         }, 3);

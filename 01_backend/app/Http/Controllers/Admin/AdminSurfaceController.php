@@ -153,7 +153,11 @@ class AdminSurfaceController extends Controller
         }
 
         $funds = $q->orderByDesc('id')->paginate(25)->withQueryString();
-        return view('admin-views.amial.surface.funds', compact('funds'));
+        $decisions = \App\Models\AuditDecision::where('subject_type', 'family_fund')
+            ->whereIn('subject_id', $funds->getCollection()->pluck('id')->map(fn ($id) => (string) $id))
+            ->whereIn('action', ['FAMILY_FUND_FROZEN', 'FAMILY_FUND_UNFROZEN'])
+            ->orderByDesc('id')->get()->groupBy('subject_id');
+        return view('admin-views.amial.surface.funds', compact('funds', 'decisions'));
     }
 
     public function fundDetail(Request $request, int $id): View|StreamedResponse
@@ -250,6 +254,7 @@ class AdminSurfaceController extends Controller
     {
         $data = $request->validate([
             'action' => ['required', 'string', 'in:freeze,unfreeze'],
+            'review_date' => 'nullable|date_format:Y-m-d|after_or_equal:today',
             'reason' => ['required', 'string', 'min:5', 'max:500'],
         ]);
 
@@ -257,7 +262,7 @@ class AdminSurfaceController extends Controller
             $fund = FamilyFund::findOrFail($id);
             $admin = auth('user')->user();
             if ($data['action'] === 'freeze') {
-                $fundService->freezeFund($fund, $admin, $data['reason']);
+                $fundService->freezeFund($fund, $admin, $data['reason'], $data['review_date'] ?? null);
                 return back()->with('success', 'تم تجميد الصندوق وتسجيل القرار في سجل التدقيق.');
             }
             $fundService->unfreezeFund($fund, $admin, $data['reason']);

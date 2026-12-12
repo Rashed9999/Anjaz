@@ -1,5 +1,6 @@
 @php
     $priorityKeys = match (true) {
+        request()->routeIs('admin.amial.surface.funds*') => ['family_fund'],
         request()->routeIs('admin.amial.surface.payment-requests') => ['payment_requests'],
         request()->routeIs('admin.amial.charity.*') || request()->is('admin/amial/charity*') => ['donations'],
         request()->is('admin/amial/safe-payments*') => ['safe_payment'],

@@ -112,6 +112,7 @@ class CustomerWithdrawService
         $totalDebit = MoneyService::add($amount, $fee); // صاحب الطلب يدفع المبلغ + الرسم
 
         return DB::transaction(function () use ($customer, $amount, $fee, $breakdown, $totalDebit, $expiryMinutes, $requesterType) {
+            OperationControl::withdraw($requesterType, $amount);
             app(ServiceControlRegistry::class)->assertAdmissionOpen(
                 ServiceControlRegistry::CASH_OUT,
                 ServiceControlRegistry::SHARED,
@@ -222,6 +223,8 @@ class CustomerWithdrawService
                 throw new RuntimeException('العملية ملغاة أو منتهية');
             }
 
+            OperationControl::check('payout:agent-'.$req->id);
+            OperationControl::check('cashout:'.$agent->id, (string) $req->amount);
             if ($req->expires_at->isPast()) {
                 $this->releaseRequest($req, 'expired');
                 return null;

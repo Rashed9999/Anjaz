@@ -107,31 +107,42 @@
                         </td>
                         <td class="small">{{ $d->created_at }}</td>
                         <td class="text-nowrap">
-                            @if ($d->status === 'pending')
+                            @if (in_array($d->status, ['pending', 'approved'], true))
+                                @if ($d->status === 'pending')
                                 {{-- **ثلاثةُ أزرارٍ لا زرٌّ واحد.** «مقبولة» تعني قُرئ البلاغُ
                                      ويُتابَع، و«حُسمت بنقل المبلغ» وحدَها تحرّك المال —
                                      وخلطُهما يجعل الموظّفَ ينقل مالاً وهو يظنّ أنّه يؤشّر. --}}
                                 <form method="POST" action="{{ route('admin.disputes.change-status') }}" class="d-inline">
                                     @csrf
+                                    <input type="hidden" name="expected_status" value="{{ $d->status }}">
                                     <input type="hidden" name="dispute_id" value="{{ $d->id }}">
                                     <input type="hidden" name="status" value="approved">
                                     <button class="btn btn-sm btn-outline-info" data-testid="dispute-approve">قبول البلاغ</button>
                                 </form>
+                                @endif
                                 <form method="POST" action="{{ route('admin.disputes.change-status') }}" class="d-inline">
                                     @csrf
+                                    <input type="hidden" name="expected_status" value="{{ $d->status }}">
                                     <input type="hidden" name="dispute_id" value="{{ $d->id }}">
                                     <input type="hidden" name="status" value="disputed">
+                                    <label class="d-block"><input type="checkbox" required>
+                                        المرجع {{ $d->trx_id }} · أؤكد نقل {{ $d->amount }} من حساب #{{ $d->disputed_user_id }} إلى #{{ $d->sender_id }}
+                                    </label>
                                     <button class="btn btn-sm btn-success" data-testid="dispute-resolve">نقلُ المبلغ</button>
                                 </form>
                                 <form method="POST" action="{{ route('admin.disputes.change-status') }}" class="d-inline">
                                     @csrf
+                                    <input type="hidden" name="expected_status" value="{{ $d->status }}">
                                     <input type="hidden" name="dispute_id" value="{{ $d->id }}">
                                     <input type="hidden" name="status" value="denied">
-                                    <input type="hidden" name="denied_note" value="رُفض بعد المراجعة">
+                                    <input type="text" name="denied_note" placeholder="سبب الرفض" required minlength="5" maxlength="150">
                                     <button class="btn btn-sm btn-outline-danger" data-testid="dispute-deny">رفض</button>
                                 </form>
                             @else
                                 <span class="text-muted small">حُسم</span>
+                                @if($d->status === 'disputed')
+                                    <small class="d-block">القيد {{ $journals[$d->trx_id] ?? 'غير مرتبط' }}</small>
+                                @endif
                             @endif
                         </td>
                     </tr>
