@@ -74,6 +74,9 @@ Route::prefix('control-center')->name('control-center.')->group(function () {
     Route::post('/features/{key}', [$control, 'change'])
         ->where('key', '[a-z0-9_]+')
         ->middleware(['platform:platform.settings.update', 'throttle:12,1'])->name('features.change');
+    Route::post('/approvals/{id}/cancel', [$control, 'cancel'])
+        ->where('id', '[0-9]+')
+        ->middleware(['platform:platform.settings.update', 'throttle:12,1'])->name('approvals.cancel');
     Route::post('/approvals/{id}', [$control, 'decide'])
         ->where('id', '[0-9]+')
         ->middleware(['platform:platform.control.approve', 'throttle:12,1'])->name('approvals.decide');

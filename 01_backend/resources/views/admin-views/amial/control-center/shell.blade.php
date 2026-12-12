@@ -12,10 +12,11 @@
     $pendingByKey = $requests->filter(fn($item) => $item->status === 'pending' && now()->lessThan($item->expires_at))->keyBy('feature_key');
     $activeTab = $section ?? 'home';
     $modeLabels = [
+        'UNAVAILABLE' => 'السياسة غير متاحة',
         'RUNNING' => 'تشغيل طبيعي (استقبال مفتوح)',
         'PAUSE_NEW' => 'تصريف فقط — وقف استقبال الجديد',
-        'MAINTENANCE' => 'وضع الصيانة المجدولة',
-        'EMERGENCY_LOCK' => 'قفل طوارئ فوري',
+        'MAINTENANCE' => 'وضع الصيانة',
+        'EMERGENCY_LOCK' => 'قفل طوارئ',
     ];
 @endphp
 
@@ -91,6 +92,14 @@
         </div>
     @endif
 
+    @if($canRequest && !config('amial.control_owner_id'))
+        <div class="acc-notice mb-3">لم يُربط حساب المالك بعد. رقم حسابك الإداري #{{ auth('user')->id() }}. تبقى الموافقات المعتادة سارية حتى الربط.</div>
+    @endif
+    @if($owner && $hasAuthenticator)
+        <div class="acc-notice mb-3">تحكم المالك المباشر · يسري قرار التشغيل والإيقاف والصيانة والقفل فور التحقق برمز جديد.</div>
+    @elseif($owner)
+        <a class="acc-notice" href="{{ route('admin.amial.2fa.page') }}">فعّل المصادقة الثنائية لقرارات المالك المباشرة</a>
+    @endif
     <div class="acc-grid">
         <div class="acc-card green"><div class="acc-k">الخدمات الفعالة المرتبطة</div><div class="acc-v">{{ $activeCount }}</div><span class="acc-tag ok">من أصل {{ $connectedCount }} خدمة محروسة فعلياً</span></div>
         <div class="acc-card blue"><div class="acc-k">الخصائص المسجّلة</div><div class="acc-v">{{ $total }}</div><span class="acc-tag muted">كتالوج أميال</span></div>
@@ -149,7 +158,7 @@
             <section class="acc-panel">
                 <div class="acc-panel-title">🛡️ مؤشرات سلامة وحوكمة التغيير</div>
                 <div class="acc-detail-line"><strong>التحقق من الأموال المحتجزة</strong><span class="acc-tag {{ $unknownBalances ? 'warn' : 'ok' }}">{{ $unknownBalances ? $unknownBalances.' حالة غير مؤكدة' : 'متاح ومقاس' }}</span></div>
-                <div class="acc-detail-line"><strong>الموافقة المزدوجة (Maker-Checker)</strong><span class="acc-tag ok">إلزامية للخدمات المالية</span></div>
+                <div class="acc-detail-line"><strong>الموافقة المزدوجة (Maker-Checker)</strong><span class="acc-tag ok">لطلبات الموظفين الحساسة</span></div>
                 <div class="acc-detail-line"><strong>حماية الأموال القائمة (PAUSE_NEW)</strong><span class="acc-tag ok">الإلغاء والتسوية والاسترداد لا تُحجب</span></div>
                 <div class="acc-detail-line"><strong>قفل المعاملات المالية</strong><span class="acc-tag ok">فحص على HTTP وداخل DB Transaction</span></div>
                 <div class="acc-notice mt-3">إيقاف استقبال العمليات الجديدة (PAUSE_NEW) يمنع إنشاء عمليات جديدة فوراً مع إبقاء مسارات التسوية والإلغاء وصرف المبالغ المحتجزة مفتوحة حتى لا تُحبس أموال العملاء.</div>
@@ -181,7 +190,7 @@
                                 <td><strong>{{ $f['name_ar'] }}</strong><div class="acc-mute">{{ $f['description_ar'] }}</div></td>
                                 <td>{{ ['financial'=>'مالية','merchant'=>'تجارية','general'=>'عامة','channel'=>'قنوات'][$f['category']] ?? $f['category'] }}</td>
                                 <td><span class="acc-tag {{ $tagClass }}">{{ $f['connected'] ? ($modeLabels[$mode] ?? $mode) : 'غير مربوط' }}</span></td>
-                                <td><span class="acc-tag {{ $f['approval_required'] ? 'warn' : 'ok' }}">{{ $f['approval_required'] ? 'موافقة مزدوجة' : 'تنفيذ مباشر مدقّق' }}</span></td>
+                                <td><span class="acc-tag {{ $f['approval_required'] ? 'warn' : 'ok' }}">{{ $owner && $f['connected'] ? 'قرار المالك برمز المصادقة' : ($f['approval_required'] ? 'موافقة مزدوجة' : 'تنفيذ مباشر مدقّق') }}</span></td>
                                 <td>
                                     @if($pendingByKey->has($f['key']))
                                         <a class="acc-btn outline sm" href="{{ route('admin.amial.control-center.emergency') }}#decision-{{ $pendingByKey[$f['key']]->id }}">مراجعة الطلب</a>
@@ -211,16 +220,16 @@
                     <div class="acc-detail-line"><strong>آخر ملاحظة</strong><span id="acc-selected-note">—</span></div>
                     <div class="acc-notice mt-3">
                         <strong>أوضاع التشغيل الأربعة:</strong>
-                        <div>RUNNING (تشغيل) · PAUSE_NEW (تصريف القائم فقط) · MAINTENANCE (صيانة مجدولة) · EMERGENCY_LOCK (قفل طوارئ).</div>
+                        <div>RUNNING (تشغيل) · PAUSE_NEW (تصريف القائم فقط) · MAINTENANCE (صيانة) · EMERGENCY_LOCK (قفل طوارئ).</div>
                     </div>
                 </aside>
             </div>
         </section>
     @else
-        <div class="acc-notice mb-3">الأزرار تغيّر السلوك <strong>بعد التحقق والموافقة</strong>، وليس بمجرد النقر. إيقاف استقبال عمليات جديدة لا يلغي التسويات أو الاستردادات المستحقة للعملاء.</div>
+        <div class="acc-notice mb-3">{{ $owner ? 'قرارك نافذ فور التحقق برمز المصادقة، دون انتظار موظف آخر.' : 'تخضع طلبات الموظفين الحساسة للموافقة المزدوجة.' }} إيقاف استقبال عمليات جديدة لا يلغي التسويات أو الاستردادات المستحقة للعملاء.</div>
         <section class="acc-panel">
             <div class="acc-panel-title">⚠️ إجراءات الطوارئ السريعة <small>لقفل استقبال العمليات الجديدة عند رصد خلل تشغيلي</small></div>
-            <div class="acc-platforms" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+            <div class="acc-platforms" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))">
                 @foreach($emergencyKeys as $key)
                     @php
                         $f = $byKey->get($key);
@@ -233,13 +242,16 @@
                         <div class="mb-2"><span class="acc-tag {{ $f['connected'] ? ($f['enabled'] ? 'ok' : 'bad') : 'muted' }}">{{ $f['connected'] ? ($modeLabels[$mode] ?? $mode) : 'غير مرتبط' }}</span></div>
                         @if($pendingByKey->has($key))
                             <a href="#decision-{{ $pendingByKey[$key]->id }}">مراجعة القرار المعلّق</a>
+                            @if($owner && $hasAuthenticator && $f['connected'])
+                                <button type="button" class="acc-btn danger sm js-change" data-key="{{ $key }}" data-name="{{ $f['name_ar'] }}" data-preferred-mode="{{ $pendingByKey[$key]->desired_mode ?? ($pendingByKey[$key]->desired_enabled ? 'RUNNING' : 'PAUSE_NEW') }}" data-override="1">قرار المالك بدل الطلب المعلّق</button>
+                            @endif
                         @elseif($f['connected'] && $ready && $canRequest)
                             <button class="acc-btn {{ $f['enabled'] ? 'danger' : 'green' }} sm js-change"
                                 data-key="{{ $key }}" data-name="{{ $f['name_ar'] }}"
                                 data-enabled="{{ $f['enabled'] ? '0' : '1' }}"
                                 data-current-mode="{{ $mode }}"
                                 data-preferred-mode="{{ $f['enabled'] ? 'EMERGENCY_LOCK' : 'RUNNING' }}">
-                                {{ $f['enabled'] ? 'طلب قفل طوارئ / تعليق' : 'طلب استئناف التشغيل' }}
+                                {{ $owner ? 'تغيير الحالة برمز المصادقة' : ($f['enabled'] ? 'طلب قفل طوارئ / تعليق' : 'طلب استئناف التشغيل') }}
                             </button>
                         @else
                             <span class="acc-mute">غير متصل</span>
@@ -265,15 +277,23 @@
                                 <strong>{{ $byKey->get($req->feature_key)['name_ar'] ?? $req->feature_key }}</strong>
                                 <div class="acc-mute">الانتقال إلى: {{ $modeLabels[$reqTargetMode] ?? $reqTargetMode }}</div>
                             </td>
-                            <td>الموظف #{{ $req->requested_by }}<div class="acc-mute">{{ \Illuminate\Support\Str::limit($req->reason, 65) }}</div></td>
-                            <td><span class="acc-tag {{ $req->status === 'pending' ? 'warn' : ($req->status === 'approved' ? 'ok' : 'bad') }}">{{ $req->status }}</span></td>
+                            <td>{{ $requesterNames[$req->requested_by] ?? 'الموظف' }} #{{ $req->requested_by }}
+                                <details><summary>تفاصيل الطلب</summary>
+                                    <p style="white-space:normal;overflow-wrap:anywhere">{{ $req->reason }}</p>
+                                    <div>انتهاء المهلة {{ $req->expires_at }} UTC</div>
+                                    @if($req->review_note)<p>{{ $req->review_note }}</p>@endif
+                                </details>
+                            </td>
+                            <td><span class="acc-tag {{ $req->status === 'pending' ? 'warn' : ($req->status === 'approved' ? 'ok' : 'bad') }}">{{ $req->status === 'pending' && now()->gte($req->expires_at) ? 'انتهت المهلة' : (['pending'=>'بانتظار الموافقة دون تنفيذ','cancelled'=>'ألغاه مقدّم الطلب','superseded'=>'استُبدل بقرار فوري','approved'=>'اعتُمد','rejected'=>'رُفض'][$req->status] ?? $req->status) }}</span></td>
                             <td>{{ $req->reviewed_by ? 'الموظف #'.$req->reviewed_by : '—' }}</td>
                             <td>
-                                @if($req->status === 'pending' && now()->lessThan($req->expires_at) && $canApprove && (int)$req->requested_by !== (int)auth('user')->id())
+                                @if($req->status === 'pending' && now()->lessThan($req->expires_at) && $canRequest && (int)$req->requested_by === (int)auth('user')->id())
+                                    <button class="acc-btn danger sm js-decide" data-request="{{ $req->id }}" data-decision="cancel">إلغاء طلبي</button>
+                                @elseif($req->status === 'pending' && now()->lessThan($req->expires_at) && $canApprove && (int)$req->requested_by !== (int)auth('user')->id())
                                     <button class="acc-btn green sm js-decide" data-request="{{ $req->id }}" data-decision="approve">اعتماد</button>
                                     <button class="acc-btn danger sm js-decide" data-request="{{ $req->id }}" data-decision="reject">رفض</button>
                                 @else
-                                    <span class="acc-tag muted">{{ $req->status === 'pending' ? 'بانتظار موظف ثانٍ' : 'محفوظ' }}</span>
+                                    <span class="acc-tag muted">{{ $req->status === 'pending' && now()->lessThan($req->expires_at) ? 'بانتظار موظف ثانٍ' : 'محفوظ' }}</span>
                                 @endif
                             </td>
                         </tr>
@@ -328,14 +348,15 @@
             <select id="acc-mode-select">
                 <option value="RUNNING">تشغيل طبيعي — استقبال العمليات الجديدة مفتوح (RUNNING)</option>
                 <option value="PAUSE_NEW">تصريف فقط — وقف استقبال الجديد وإبقاء التسويات والإلغاءات (PAUSE_NEW)</option>
-                <option value="MAINTENANCE">صيانة مجدولة — إشعار صيانة للعمليات الجديدة (MAINTENANCE)</option>
-                <option value="EMERGENCY_LOCK">قفل طوارئ فوري — حجب الاستقبال بقرار طارئ (EMERGENCY_LOCK)</option>
+                <option value="MAINTENANCE">صيانة — إشعار صيانة للعمليات الجديدة (MAINTENANCE)</option>
+                <option value="EMERGENCY_LOCK">قفل طوارئ — حجب الاستقبال بقرار طارئ (EMERGENCY_LOCK)</option>
             </select>
         </div>
 
         <label for="acc-reason">سبب القرار التشغيلي (20 حرفًا على الأقل)</label>
         <textarea id="acc-reason" required minlength="20" maxlength="1000" placeholder="اكتب السبب التشغيلي والأثر المتوقع بوضوح لتوثيقه في سجل التدقيق"></textarea>
-        <div class="acc-notice acc-warning mt-3">الخدمات المالية تتطلب موافقة موظف ثانٍ مختلف قبل نفاذ التغيير على الخادم.</div>
+        <input hidden disabled id="owner-code" type="password" autocomplete="one-time-code" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" aria-label="رمز تطبيق المصادقة" placeholder="رمز تطبيق المصادقة من 6 أرقام">
+        <div id="impact" class="acc-notice acc-warning mt-3"></div>
         <div id="acc-result" class="acc-status" role="status"></div>
         <div class="acc-actions">
             <button type="button" class="acc-btn outline" id="acc-cancel">إلغاء</button>
@@ -360,7 +381,24 @@
     const token = @json(csrf_token());
     const features = @json($features);
     const modeLabels = @json($modeLabels);
+    const owner = @json($owner);
+    const direct = owner && @json($hasAuthenticator);
+    const code = document.getElementById('owner-code');
     let action = null;
+    function updateImpact() {
+        const f = featureByKey.get(action.key);
+        const immediate = f && direct;
+        code.value = '';
+        code.hidden = code.disabled = !immediate;
+        code.required = !code.hidden;
+        const review = f && f.approval_required && !owner;
+        submit.disabled = Boolean(f && owner && !direct);
+        submit.textContent = !f ? 'تأكيد القرار' : review ? 'إرسال للموافقة' : 'تطبيق فوري';
+        document.getElementById('impact').textContent = !f ? '' : submit.disabled ? 'فعّل المصادقة الثنائية أولًا'
+            : review ? 'الحالة الحالية تبقى نافذة حتى اعتماد موظف آخر.'
+            : action.override ? 'سيحل قرارك محل الطلب المعلّق عند تغيير الوضع.' : 'يسري التغيير فور التأكيد.';
+    }
+    modeSelect.onchange = updateImpact;
 
     function openDialog(next) {
         action = next;
@@ -370,8 +408,8 @@
 
         if (next.type === 'approve') {
             modeWrap.style.display = 'none';
-            label.textContent = (next.decision === 'approve' ? 'اعتماد طلب رقم #' : 'رفض طلب رقم #') + next.id;
-            desc.textContent = 'الموافق الثاني يجب أن يكون مختلفًا عن طالب التغيير.';
+            label.textContent = (next.decision === 'cancel' ? 'إلغاء طلب التغيير #' : next.decision === 'approve' ? 'اعتماد طلب رقم #' : 'رفض طلب رقم #') + next.id;
+            desc.textContent = next.decision === 'cancel' ? 'ستبقى حالة الخدمة كما هي. اكتب سبب إلغاء الطلب.' : 'الموافق الثاني يجب أن يكون مختلفًا عن طالب التغيير.';
         } else {
             modeWrap.style.display = 'block';
             const defaultTarget = next.preferredMode || (next.enabled ? 'RUNNING' : 'PAUSE_NEW');
@@ -380,7 +418,8 @@
             desc.textContent = 'وقف استقبال العمليات الجديدة لا يجمّد التسويات أو الإلغاءات أو استرداد الأموال المحتجزة القائمة.';
         }
 
-        submit.disabled = false;
+        modeSelect.disabled = false;
+        updateImpact();
         modal.showModal();
         reason.focus();
     }
@@ -391,6 +430,7 @@
             key: button.dataset.key,
             name: button.dataset.name,
             enabled: button.dataset.enabled === '1',
+            override: button.dataset.override === '1',
             preferredMode: button.dataset.preferredMode || ''
         }));
     });
@@ -409,12 +449,14 @@
             return;
         }
         const url = action.type === 'approve'
-            ? base + '/approvals/' + encodeURIComponent(action.id)
+            ? base + '/approvals/' + encodeURIComponent(action.id) + (action.decision === 'cancel' ? '/cancel' : '')
             : base + '/features/' + encodeURIComponent(action.key);
         const chosenMode = modeSelect.value;
         const payload = action.type === 'approve'
             ? {decision: action.decision, reason: reason.value.trim()}
             : {mode: chosenMode, expected_revision: featureByKey.get(action.key)?.policy_revision, enabled: chosenMode === 'RUNNING' ? 1 : 0, reason: reason.value.trim()};
+        if (!code.disabled) payload.owner_code = code.value;
+        code.value = '';
         submit.disabled = true;
         try {
             const response = await fetch(url, {
@@ -446,7 +488,7 @@
         state.textContent = f.connected ? (modeLabels[m] || m) : 'غير مرتبط';
         state.className = 'acc-tag ' + (f.connected ? (m === 'RUNNING' ? 'ok' : (m === 'PAUSE_NEW' ? 'warn' : 'bad')) : 'muted');
         document.getElementById('acc-selected-link').textContent = f.connected ? 'حارس API + قفل معاملة DB' : 'مؤجل / غير مربوط';
-        document.getElementById('acc-selected-policy').textContent = f.approval_required ? 'موافقة مزدوجة (Maker-Checker)' : 'تنفيذ مباشر بصلاحية الإدارة';
+        document.getElementById('acc-selected-policy').textContent = owner && f.connected ? 'قرار المالك بعد التحقق' : f.approval_required ? 'موافقة مزدوجة (Maker-Checker)' : 'تنفيذ مباشر بصلاحية الإدارة';
         document.getElementById('acc-selected-balance').textContent = f.balance_verified
             ? 'القيمة المحتجزة: ' + f.outstanding_amount : 'غير مؤكد';
         document.getElementById('acc-selected-note').textContent = f.last_note || 'لا توجد';

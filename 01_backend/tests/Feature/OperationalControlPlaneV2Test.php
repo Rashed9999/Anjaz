@@ -503,4 +503,59 @@ class OperationalControlPlaneV2Test extends TestCase
         ])->assertStatus(409)->assertJsonPath('code', 'STALE_CONTROL');
         $this->assertDatabaseMissing('control_center_requests', ['feature_key' => 'donations', 'status' => 'pending']);
     }
+
+    public function test_only_requester_can_cancel_and_no_later_approval_can_change_intake(): void
+    {
+        $this->openServicesForTest('donations');
+        $maker = $this->operator();
+        $checker = $this->operator();
+        $base = '/admin/amial/control-center';
+        $reason = ['reason'=>'إلغاء طلب التجربة دون تغيير استقبال التبرعات'];
+        $id = $this->actingAs($maker, 'user')->postJson("$base/features/donations",
+            $reason + ['mode'=>'PAUSE_NEW'])->assertStatus(202)->json('request_id');
+        $row = collect($this->getJson("$base/quick")->assertOk()->json('services'))->firstWhere('key','donations');
+        $this->assertTrue($row['request']['can_cancel']);
+        $this->assertSame('PAUSE_NEW', $row['request']['desired_mode']);
+        $this->get("$base/emergency")->assertOk()->assertSee('إلغاء طلبي');
+        $url = "$base/approvals/$id";
+        $this->actingAs($checker, 'user')->postJson("$url/cancel", $reason)->assertForbidden();
+        $this->actingAs($maker, 'user')->postJson("$url/cancel", $reason)->assertOk()->assertJsonPath('code','CANCELLED');
+        $this->postJson("$url/cancel", $reason)->assertStatus(409);
+        $this->actingAs($checker, 'user')->postJson($url, $reason + ['decision'=>'approve'])->assertStatus(409);
+        $this->assertTrue(app(ServiceControlRegistry::class)->intakeOpen('donations'));
+        $this->assertDatabaseHas('control_center_events', ['request_id'=>$id, 'action'=>'CANCELLED']);
+    }
+
+    public function test_verified_owner_stops_and_reopens_intake_without_waiting_for_a_checker(): void
+    {
+        $this->openServicesForTest('donations');
+        $owner = $this->operator();
+        $other = $this->operator();
+        config(['amial.control_owner_id'=>$owner->id]);
+        $auth = app(\App\Services\TwoFactorAuthService::class);
+        $secret = $auth->generateSecret();
+        $owner->forceFill([
+            'two_factor_enabled'=>true, 'two_factor_confirmed_at'=>now(),
+            'two_factor_secret'=>app(\App\Services\EncryptionService::class)->encrypt($secret),
+        ])->save();
+        $url = '/admin/amial/control-center/features/donations';
+        $reason = ['reason'=>'إيقاف استقبال التبرعات لحين مراجعة مطابقة الحساب'];
+        $pause = $reason + ['expected_revision'=>1, 'mode'=>'PAUSE_NEW'];
+        $id = $this->actingAs($other,'user')->postJson($url,$pause)->assertStatus(202)->json('request_id');
+        $code = $auth->generateTotp($secret);
+        $this->postJson($url,$pause + ['owner_code'=>$code])->assertForbidden();
+        $this->actingAs($owner,'user')->postJson($url,$pause + ['owner_code'=>$code])
+            ->assertOk()->assertJsonPath('code','APPLIED');
+        $this->assertDatabaseHas('control_center_requests',['id'=>$id,'status'=>'superseded']);
+        $registry = app(ServiceControlRegistry::class);
+        $this->assertSame('FEATURE_INTAKE_PAUSED',$registry->admissionDenial('donations'));
+        $resume = $reason + ['mode'=>'RUNNING','expected_revision'=>2];
+        $this->postJson($url,$resume)->assertStatus(422);
+        $this->postJson($url,$resume + ['owner_code'=>$code])->assertStatus(422);
+        $next = $auth->generateTotp($secret, time()+30);
+        $this->postJson($url,$resume + ['owner_code'=>$next])->assertOk()->assertJsonPath('code','APPLIED');
+        $this->assertTrue($registry->intakeOpen('donations'));
+        $this->assertDatabaseMissing('control_center_requests', ['feature_key'=>'donations','status'=>'pending']);
+        $this->assertDatabaseHas('control_center_policies', ['feature_key'=>'donations','mode'=>'RUNNING','revision'=>3]);
+    }
 }
