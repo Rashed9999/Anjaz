@@ -1,4 +1,8 @@
 {
+  "pin_recovery_in_person_hint": "راجع مركز الخدمة بهويتك الأصلية. بعد التحقق أدخل الرمز الذي استلمته حضورياً ثم رمز بريدك.",
+  "pin_recovery_registered_id": "رقم الهوية المسجّل",
+  "pin_recovery_in_person_code": "رمز الاستعادة الحضوري",
+
   "ops_activate_device_title": "تفعيل جهاز نقطة بيع",
   "ops_activation_button": "رمز تفعيل",
   "ops_activation_code": "رمز تفعيل الجهاز",
@@ -917,6 +921,8 @@
   "email_otp_pin_success": "تم تغيير رمز PIN بنجاح",
   "email_otp_password_success": "تم تغيير كلمة المرور بنجاح",
   "email_otp_sessions_ended": "لحماية الحساب تم إنهاء الجلسات المسجلة. يمكنك تسجيل الدخول من جديد.",
+  "email_otp_pin_password_hint": "درع حماية الهاتف المسروق: أدخل كلمة مرور دخول حسابك الحالية لتأكيد هويتك قبل تعيين رمز PIN الجديد.",
+  "email_otp_pin_hold_notice": "لحماية أموالك نظراً لاستعادة كلمة المرور مؤخراً، جرى تفعيل حماية مالية مؤقتة للتحويلات الصادرة لمدة @hours ساعة بينما يظل رصيدك واستقبال الحوالات متاحاً.",
   "email_otp_back_login": "العودة لتسجيل الدخول",
   "email_otp_conditional_notice": "إذا كان البريد مسجلاً وموثقاً فسيصلك رمز التحقق",
   "email_otp_inbox_hint": "أدخل الرمز المرسل إلى @email. مدة صلاحيته @seconds ثانية ويعمل مرة واحدة.",

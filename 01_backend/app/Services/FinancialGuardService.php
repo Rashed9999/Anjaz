@@ -30,6 +30,40 @@ class FinancialGuardService
     ) {}
 
     /**
+     * AMIAL-STOLEN-PHONE-SHIELD-001 — يمنع أي سحب أو تحويل أو سداد صادر
+     * طوال فترة الحجز الأمني الاحترازي (`security_hold_until`) عبر جميع الخدمات المالية.
+     */
+    public function assertNotUnderSecurityHold(\App\Models\User|int $userOrId): void
+    {
+        $userId = $userOrId instanceof \App\Models\User ? (int) $userOrId->id : (int) $userOrId;
+        $query = \App\Models\User::whereKey($userId)->useWritePdo();
+        if (DB::transactionLevel() > 0) {
+            $query->lockForUpdate();
+        }
+        $user = $query->first();
+        if (! $user) {
+            throw new \RuntimeException("User {$userId} not found");
+        }
+
+        if ($user->security_hold_until && $user->security_hold_until->isFuture()) {
+            $this->audit->record([
+                'actor_type' => 'system',
+                'actor_user_id' => $userId,
+                'subject_type' => 'user',
+                'subject_id' => (string) $userId,
+                'action' => 'TRANSACTION_BLOCKED_BY_HOLD',
+                'decision_code' => 'TX_SECURITY_HOLD',
+                'reason' => 'User is in security hold until ' . $user->security_hold_until,
+                'severity' => 'warning',
+                'context' => [
+                    'security_hold_reason' => $user->security_hold_reason,
+                ],
+            ]);
+            throw new \RuntimeException('Account is in security hold until ' . $user->security_hold_until->toIso8601String());
+        }
+    }
+
+    /**
      * يقفل صف المحفظة ويعيده. يستخدم SELECT ... FOR UPDATE.
      *
      * @throws \RuntimeException إن لم تكن داخل DB::transaction.

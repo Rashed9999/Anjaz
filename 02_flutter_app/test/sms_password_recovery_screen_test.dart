@@ -39,6 +39,48 @@ class _SmsRecoveryFakeApiClient extends GetxService implements ApiClient {
         body: {'success': true, 'message': 'OTP found, you can proceed'},
       );
     }
+    if (uri == '/api/v1/auth/email-otp/request') {
+      return const Response(
+        statusCode: 200,
+        body: {
+          'success': true,
+          'code': 'OTP_SENT',
+          'meta': {
+            'challenge_id': '01J9STOLENPHONESHIELD00001',
+            'resend_after_seconds': 60,
+            'expires_in_seconds': 300,
+          },
+        },
+      );
+    }
+    if (uri == '/api/v1/auth/email-otp/verify') {
+      return const Response(
+        statusCode: 200,
+        body: {
+          'success': true,
+          'code': 'OTP_VERIFIED',
+          'meta': {
+            'challenge_id': '01J9STOLENPHONESHIELD00001',
+            'verification_token': 'vtoken_012345678901234567890123456789012345',
+            'verification_expires_in_seconds': 600,
+            'password_required': true,
+          },
+        },
+      );
+    }
+    if (uri == '/api/v1/auth/pin-recovery/email') {
+      return const Response(
+        statusCode: 200,
+        body: {
+          'success': true,
+          'code': 'PIN_RESET',
+          'meta': {
+            'security_hold_applied': true,
+            'security_hold_hours': 24,
+          },
+        },
+      );
+    }
     return const Response(statusCode: 404, body: {'success': false});
   }
 
@@ -172,5 +214,57 @@ void main() {
 
     expect(find.byKey(const Key('recovery-email-field')), findsOneWidget);
     expect(find.byKey(const Key('recovery-phone-field')), findsNothing);
+  });
+
+  testWidgets('استعادة رمز PIN الذاتية تطلب كلمة المرور الحالية وتعرض إشعار الحجز المالي الاحترازي',
+      (tester) async {
+    final api = _SmsRecoveryFakeApiClient();
+    Get.put<ApiClient>(api);
+
+    await tester.pumpWidget(
+      const GetMaterialApp(home: ForgetPinScreen()),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('email_otp_pin'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('recovery-email-field')),
+      'customer@amialpay.com',
+    );
+    await tester.enterText(find.byKey(const Key('recovery-id-field')), '870123458');
+    await tester.ensureVisible(find.byKey(const Key('recovery-send-btn')));
+    await tester.tap(find.byKey(const Key('recovery-send-btn')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.enterText(find.byKey(const Key('recovery-otp-field')), '123456');
+    await tester.tap(find.byKey(const Key('recovery-verify-btn')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.byKey(const Key('recovery-current-password-field')), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const Key('recovery-current-password-field')),
+      'Secret#2026',
+    );
+    await tester.enterText(
+      find.byKey(const Key('recovery-secret-field')),
+      '739582',
+    );
+    await tester.enterText(
+      find.byKey(const Key('recovery-confirm-field')),
+      '739582',
+    );
+    await tester.tap(find.byKey(const Key('recovery-finish-btn')));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    expect(api.calls.last['uri'], '/api/v1/auth/pin-recovery/email');
+    expect(api.calls.last['body']['current_password'], 'Secret#2026');
+    expect(api.calls.last['body']['new_pin'], '739582');
+    expect(find.byKey(const Key('recovery-security-hold-banner')), findsOneWidget);
   });
 }

@@ -24,13 +24,13 @@ Route::prefix('customer')
     ])
     ->group(function () {
         Route::post('send-money', [ProgressiveCustomerMoneyController::class, 'sendMoney'])
-            ->middleware(['amial.zone:send_money', 'amial.idempotency']);
+            ->middleware(['feature:send_money', 'amial.zone:send_money', 'amial.idempotency']);
 
         Route::post('cash-out', [ProgressiveCustomerMoneyController::class, 'cashOut'])
-            ->middleware(['amial.zone:cash_out', 'amial.idempotency']);
+            ->middleware(['feature:cash_out', 'amial.zone:cash_out', 'amial.idempotency']);
 
         Route::post('request-money', [ProgressiveCustomerMoneyController::class, 'requestMoney'])
-            ->middleware(['amial.zone:request_money', 'amial.idempotency']);
+            ->middleware(['feature:payment_requests', 'amial.zone:request_money', 'amial.idempotency']);
 
         Route::post('request-money/{slug}', [ProgressiveCustomerMoneyController::class, 'requestMoneyStatus'])
             ->whereIn('slug', ['approve', 'deny'])

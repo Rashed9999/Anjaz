@@ -20,6 +20,8 @@ import 'package:amial_pay/features/me/screens/my_services_screen.dart';
 import 'package:amial_pay/features/transaction_money/controllers/contact_controller.dart';
 import 'package:amial_pay/features/transaction_money/screens/amial_send_money_screen.dart';
 import 'package:amial_pay/features/reports/screens/amial_reports_screen.dart';
+import 'package:amial_pay/features/splash/controllers/splash_controller.dart';
+import 'package:amial_pay/common/models/config_model.dart';
 import 'package:amial_pay/common/widgets/amial_pattern_background.dart';
 
 /// AMIAL-CUSTOMER-HOME-002 — الرئيسية بتصميم «المحفظة».
@@ -74,6 +76,11 @@ class _AmialCustomerHomeScreenState extends State<AmialCustomerHomeScreen> {
 
   Future<void> _load() async {
     if (mounted) setState(() => _loading = true);
+    try {
+      await Get.find<SplashController>()
+          .getConfigData()
+          .timeout(const Duration(seconds: 4));
+    } catch (_) {/* دفاعي: نحتفظ بآخر إعداد معروف */}
     try {
       final api = Get.find<ApiClient>();
       final r = await api.getData('/api/v1/customer/get-customer');
@@ -255,6 +262,67 @@ class _AmialCustomerHomeScreenState extends State<AmialCustomerHomeScreen> {
     return intPart;
   }
 
+  AmialAppControl? _appControl() {
+    try {
+      return Get.find<SplashController>().configModel?.amialAppControl;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Widget _operationalBanner() {
+    final msg = (_appControl()?.maintenanceBannerAr ?? '').trim();
+    if (msg.isEmpty) return const SizedBox.shrink();
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Container(
+        key: const Key('amial-operational-banner'),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFFF8E6),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0xFFE9C46A)),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Icon(Icons.campaign_rounded,
+                color: Color(0xFFB45309), size: 22),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                msg,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  height: 1.5,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF78350F),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _openGuardedIntake(String featureKey, String title, Widget Function() page) {
+    final ctrl = _appControl();
+    if (ctrl != null && !ctrl.isServiceIntakeOpen(featureKey)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'تم تعليق استقبال العمليات الجديدة في «$title» مؤقتاً بقرار تشغيلي؛ العمليات القائمة مستمرة.',
+          ),
+          backgroundColor: AmialColors.primaryDark,
+        ),
+      );
+      return;
+    }
+    _openAndRefresh(page);
+  }
+
   @override
   Widget build(BuildContext context) {
     // AMIAL-PATTERN-001: نقشة هوية خفيفة خلف الترويسة وبطاقة الرصيد —
@@ -277,6 +345,7 @@ class _AmialCustomerHomeScreenState extends State<AmialCustomerHomeScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  _operationalBanner(),
                   _walletHero(),
                   // **لافتةُ الطلبات الواردة** — لا تُعرض إلّا حين يوجد
                   // ما يُفعل، ولا تُغلَق: خلفها مالٌ ينتظر قراراً.
@@ -876,16 +945,28 @@ class _AmialCustomerHomeScreenState extends State<AmialCustomerHomeScreen> {
   // كحدّ أقصى، وما زاد يذهب خلف «المزيد». الوظائف كلّها محفوظة — لم يُحذف
   // مدخل واحد، بل انتقل ما لا يُستعمل يومياً إلى شاشة «خدماتي».
   Widget _buildServicesGrid() {
+    final ctrl = _appControl();
+    final showHub = ctrl?.hasAnyHubCardVisible ?? true;
     final services = <_Svc>[
-      _Svc('إرسال أموال', Icons.north_east_rounded,
-          () => _openAndRefresh(() => const AmialSendMoneyScreen())),
+      _Svc(
+          'إرسال أموال',
+          Icons.north_east_rounded,
+          () => _openGuardedIntake(
+              'send_money', 'إرسال أموال', () => const AmialSendMoneyScreen())),
       _Svc('استلام', Icons.qr_code_2_rounded, _openReceiveQr),
-      _Svc('طلب المال', Icons.request_page_outlined,
-          () => _openAndRefresh(() => const PaymentRequestCreateScreen())),
-      _Svc('الخدمات', Icons.apps_rounded,
-          () => _openAndRefresh(() => const CustomerServicesHubScreen())),
-      _Svc('سحب نقدي', Icons.account_balance_outlined,
-          () => _openAndRefresh(() => const WithdrawRequestScreen())),
+      _Svc(
+          'طلب المال',
+          Icons.request_page_outlined,
+          () => _openGuardedIntake('payment_requests', 'طلب المال',
+              () => const PaymentRequestCreateScreen())),
+      if (showHub)
+        _Svc('الخدمات', Icons.apps_rounded,
+            () => _openAndRefresh(() => const CustomerServicesHubScreen())),
+      _Svc(
+          'سحب نقدي',
+          Icons.account_balance_outlined,
+          () => _openGuardedIntake(
+              'cash_out', 'السحب النقدي', () => const WithdrawRequestScreen())),
       _Svc('الإيصالات', Icons.description_outlined,
           () => _openAndRefresh(() => const ReceiptsListScreen())),
       _Svc('التقارير'.tr, Icons.bar_chart_rounded,

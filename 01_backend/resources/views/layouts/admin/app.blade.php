@@ -150,6 +150,10 @@
 
             @include('partials._clock_guard')
 
+            @if(!request()->routeIs('admin.amial.control-center.*') && auth('user')->user()?->hasPlatformPermission('platform.settings.manage'))
+                @include('admin-views.amial.control-center.partials.quick')
+            @endif
+
             @yield('content')
         </main>
     </div>

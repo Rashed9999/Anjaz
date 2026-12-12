@@ -86,6 +86,26 @@
                             @if($ev->user)
                                 <div class="fw-bold">{{ $ev->user->f_name }} {{ $ev->user->l_name }}</div>
                                 <small class="text-monospace">#{{ $ev->user_id }} • {{ $ev->user->phone }}</small>
+                                @if((int)$ev->user->type === CUSTOMER_TYPE && auth('user')->user()?->hasPlatformPermission('platform.customers.view'))
+                                    <details>
+                                        <summary class="text-primary">إجراءات حماية العميل</summary>
+                                        <form class="incident-action" method="post" action="{{ route('admin.amial.customer.action', $ev->user_id) }}" data-event="{{ $ev->id }}" data-user="{{ $ev->user_id }}">
+                                            @csrf
+                                            <select name="action" required class="form-select">
+                                                <option value="">اختر الإجراء</option>
+                                                @foreach(['revoke_sessions', 'freeze', 'require_kyc', 'escalate_risk'] as $actionKey)
+                                                    @php($definition = \App\Services\CustomerActionService::ACTIONS[$actionKey])
+                                                    @if(auth('user')->user()->hasPlatformPermission($definition[1]))
+                                                        <option value="{{ $actionKey }}">{{ $definition[0] }}</option>
+                                                    @endif
+                                                @endforeach
+                                            </select>
+                                            <input required minlength="10" maxlength="420" class="form-control my-2" name="reason" placeholder="سبب الإجراء">
+                                            <button class="btn btn-danger btn-sm">مراجعة وتنفيذ</button>
+                                            <output class="d-block" role="status"></output>
+                                        </form>
+                                    </details>
+                                @endif
                             @else
                                 <small class="text-muted">#{{ $ev->user_id }}</small>
                             @endif
@@ -138,3 +158,38 @@
     </div>
 </div>
 @endsection
+
+@push('script')
+<script nonce="{{ request()->attributes->get('csp_nonce') }}">
+document.querySelectorAll('.incident-action').forEach(form => {
+    form.onsubmit = async event => {
+        event.preventDefault();
+        const action = form.elements.namedItem('action');
+        const output = form.querySelector('output');
+        const reason = form.elements.reason.value.trim();
+        if (reason.length < 10) { output.textContent = 'اكتب سبباً من عشرة أحرف على الأقل'; return; }
+        if (!await amialDialog.ask(action.selectedOptions[0].textContent + ' للعميل #' + form.dataset.user + '؟')) return;
+        const body = new FormData(form);
+        body.set('reason', 'حدث أمان #' + form.dataset.event + ' — ' + reason);
+        const button = form.querySelector('button');
+        button.disabled = true;
+        try {
+            const response = await fetch(form.getAttribute('action'), {method:'POST', body, headers:{Accept:'application/json'}});
+            const result = await response.json();
+            output.textContent = result.message || 'تعذر تأكيد الإجراء';
+            if (response.ok && result.success) {
+                form.reset();
+                button.textContent = 'تحديث سجل الأحداث';
+                form.onsubmit = e => e.preventDefault();
+                button.type = 'button';
+                button.onclick = () => location.reload();
+                button.disabled = false;
+            }
+            else button.disabled = false;
+        } catch {
+            output.textContent = 'تعذر تأكيد النتيجة. راجع سجل العميل قبل تكرار الطلب.';
+        }
+    };
+});
+</script>
+@endpush

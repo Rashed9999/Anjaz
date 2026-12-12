@@ -96,10 +96,13 @@
             </div>
 
             @if($canManageOperationalPolicy)
-                <form method="POST"
+                <form method="POST" id="scope-form"
                       action="{{ route('admin.amial.hub.zones.operational-policy.update') }}"
                       class="border rounded p-3 mb-3">
                     @csrf
+                    <input type="hidden" name="expected_version" value="{{ $operationalPolicy?->version ?? 0 }}">
+                    <output id="scope-preview" class="d-block alert alert-info" aria-live="polite"></output>
+                    <button type="reset" class="btn btn-outline-secondary btn-sm mb-2">التراجع عن التعديلات قبل الحفظ</button>
                     <h6 class="mb-2">تعديل المحافظات التي تعمل فيها أميال حالياً</h6>
                     <div class="row g-2">
                         @foreach($operational as $g)
@@ -107,7 +110,8 @@
                                 <label class="form-check border rounded p-2 h-100">
                                     <input class="form-check-input ms-1"
                                            type="checkbox"
-                                           name="governorates[]"
+                                           name="governorates[]" data-name="{{ $g['name'] }}"
+                                           data-agents="{{ $g['agents'] }}" data-merchants="{{ $g['merchants'] }}"
                                            value="{{ $g['code'] }}"
                                            @checked($g['operational'])>
                                     <span class="form-check-label">
@@ -131,7 +135,7 @@
                             @error('governorates')<div class="text-danger small mt-1">{{ $message }}</div>@enderror
                         </div>
                         <div class="col-md-3">
-                            <button class="btn btn-danger w-100">حفظ نسخة سياسة جديدة</button>
+                            <button type="submit" class="btn btn-danger w-100">حفظ نسخة سياسة جديدة</button>
                         </div>
                     </div>
                 </form>
@@ -205,6 +209,29 @@
         ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const num = (n) => Number(n || 0).toLocaleString('en-US');
 
+    const scope = document.getElementById('scope-form');
+    if (scope) {
+        const fields = [...scope.querySelectorAll('input[type=checkbox]')];
+        const preview = document.getElementById('scope-preview');
+        function reviewScope() {
+            const changes = fields.filter(input => input.checked !== input.defaultChecked);
+            preview.textContent = changes.map(el => (el.checked ? 'إضافة ' : 'استبعاد ') + el.dataset.name
+                + ' (وكلاء ' + el.dataset.agents + '، تجار ' + el.dataset.merchants + ')').join(' • ') || 'لم يتغير النطاق';
+            scope.querySelector('[type=submit]').disabled = !changes.length || !fields.some(input => input.checked);
+        }
+        scope.onchange = reviewScope;
+        scope.onreset = () => setTimeout(reviewScope, 0);
+        scope.onsubmit = async event => {
+            event.preventDefault();
+            if (await amialDialog.ask('اعتماد تغيير نطاق التشغيل؟ ' + preview.textContent)) {
+                scope.querySelector('[type=submit]').disabled = true;
+                scope.submit();
+            }
+        };
+        reviewScope();
+    }
+
+    const canReassign = @json((bool) auth('user')->user()?->hasPlatformPermission('platform.zones.override'));
     const MODES = {
         soft:   ['موقع الوكلاء: متساهل',  '#CFA300'],
         strict: ['موقع الوكلاء: صارم',   '#0F9D58'],
@@ -226,6 +253,7 @@
         badge.textContent = label;
         badge.style.background = color;
 
+        document.getElementById('strandedCard').hidden = !Number(j.stranded.count);
         if (j.stranded.count > 0) {
             document.getElementById('strandedCard').hidden = false;
             document.getElementById('strandedBody').innerHTML = j.stranded.sample.map(u => `
@@ -233,9 +261,9 @@
                     <td>${u.id}</td><td>${esc(u.name)}</td>
                     <td dir="ltr">${esc(u.phone)}</td><td>${esc(u.role)}</td>
                     <td>${u.governorate ? esc(u.governorate) : '<span class="text-danger">غير مسجّلة</span>'}</td>
-                    <td>${u.fixable
+                    <td>${u.fixable && canReassign
                         ? `<button class="btn btn-sm btn-success" data-fix="${u.id}">إسناد المنطقة</button>`
-                        : '<span class="text-muted small">راجِع إثبات السكن أولاً</span>'}</td>
+                        : u.fixable ? 'تحتاج صلاحية الإسناد' : '<span class="text-muted small">راجِع إثبات السكن أولاً</span>'}</td>
                 </tr>`).join('');
         }
     }
@@ -301,7 +329,7 @@
 
     document.addEventListener('click', async (e) => {
         const btn = e.target.closest('[data-fix]');
-        if (!btn) return;
+        if (!btn || !await amialDialog.ask('إسناد المنطقة من إثبات السكن الموثق للحساب #' + btn.dataset.fix + '؟')) return;
         btn.disabled = true;
         try {
             const r = await fetch(`${base}/users/${btn.dataset.fix}/reassign`, {

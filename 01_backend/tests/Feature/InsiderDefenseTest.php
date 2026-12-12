@@ -144,7 +144,7 @@ class InsiderDefenseTest extends TestCase
             $mail = $request->data();
             return Http::response(['id' => 'support-recovery-test'], 200);
         }]);
-        $this->customer->forceFill(['transaction_pin' => bcrypt('9999'), 'pin_failed_attempts' => 5])->save();
+        $this->customer->forceFill(['identification_number' => '870123458', 'is_kyc_verified' => 1, 'transaction_pin' => bcrypt('9999'), 'pin_failed_attempts' => 5])->save();
 
         Passport::actingAs($this->maker, [], 'api');
         $reqId = $this->postJson("/api/v1/amial/admin/support/customers/{$this->customer->id}/reset-pin",
@@ -154,11 +154,19 @@ class InsiderDefenseTest extends TestCase
         Http::assertNothingSent();
 
         Passport::actingAs($this->checker, [], 'api');
-        $this->postJson("/api/v1/amial/admin/support/approvals/{$reqId}/approve", [])
+        // The shared fixture starts frozen. Even the correct ID cannot authorize recovery.
+        $this->postJson("/api/v1/amial/admin/support/approvals/{$reqId}/approve", ['identification_number' => '870123458'])
+            ->assertStatus(422);
+        Http::assertNothingSent();
+        $this->customer->forceFill(['is_temp_blocked' => 0, 'temp_block_time' => null])->save();
+        $this->postJson("/api/v1/amial/admin/support/approvals/{$reqId}/approve", ['identification_number' => '870123450'])
+            ->assertStatus(422);
+        Http::assertNothingSent();
+        $approval = $this->postJson("/api/v1/amial/admin/support/approvals/{$reqId}/approve", ['identification_number' => '870123458'])
             ->assertOk()->assertJsonMissingPath('meta.approval.payload.pin_recovery.otp');
+        $handoff = $approval->json('meta.in_person_code');
+        $this->assertSame(24, strlen($handoff));
 
-        // Approval sends proof to the customer's mailbox; support cannot clear
-        // the current PIN or choose its replacement on the customer's behalf.
         $fresh = $this->customer->fresh();
         $this->assertTrue(Hash::check('9999', $fresh->transaction_pin));
         $this->assertSame(5, (int) $fresh->pin_failed_attempts);
@@ -167,19 +175,26 @@ class InsiderDefenseTest extends TestCase
         $this->assertSame(1, preg_match('/(?<!\d)\d{6}(?!\d)/u', $mail['text'], $match));
         $this->assertSame('sent', DB::table('otp_challenges')->where('user_id', $fresh->id)->value('delivery_status'));
 
-        // The customer needs only the emailed code; support never relays a
-        // challenge identifier or the one-time verification token.
+        // Mailbox access and the correct registered ID cannot replace the in-person code.
         $proof = $this->postJson('/api/v1/auth/email-otp/verify', [
             'email' => $fresh->email, 'purpose' => 'pin_recovery', 'otp' => $match[0],
         ])->assertOk()->json('meta');
-        $this->postJson('/api/v1/auth/pin-recovery/email', [
+        $reset = [
+            'identification_number' => '870123458',
             'email' => $fresh->email,
             'challenge_id' => $proof['challenge_id'],
             'verification_token' => $proof['verification_token'],
             'new_pin' => '739582', 'new_pin_confirmation' => '739582',
-        ])->assertOk()->assertJsonPath('code', 'PIN_RESET');
+        ];
+        $this->postJson('/api/v1/auth/pin-recovery/email', $reset)->assertForbidden();
+        $this->assertTrue(Hash::check('9999', $fresh->fresh()->transaction_pin));
+        $this->postJson('/api/v1/auth/pin-recovery/email', $reset + ['in_person_code' => $handoff])
+            ->assertOk()->assertJsonPath('code', 'PIN_RESET');
         $fresh = $this->customer->fresh();
         $this->assertTrue(Hash::check('739582', $fresh->transaction_pin));
+        $this->assertDatabaseHas('amial_notifications', ['user_id' => $fresh->id, 'type' => 'security_alert']);
+        $this->postJson('/api/v1/auth/pin-recovery/email', $reset + ['in_person_code' => $handoff])
+            ->assertStatus(409);
         $this->assertSame(0, (int) $fresh->pin_failed_attempts);
     }
 

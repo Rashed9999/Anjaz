@@ -43,7 +43,7 @@ class ZoneControlController extends Controller
             'operational' => $this->operationalTable(),
             'agentLocationMode' => (string) config('amial.agent_location_mode', 'soft'),
             'operationalPolicy' => $policy,
-            'canManageOperationalPolicy' => (bool) auth('user')->user()?->hasPlatformPermission('platform.settings.update'),
+            'canManageOperationalPolicy' => (bool) auth('user')->user()?->hasPlatformPermission('platform.zones.policy.update'),
         ]);
     }
 
@@ -79,6 +79,7 @@ class ZoneControlController extends Controller
     public function updateOperationalPolicy(Request $request)
     {
         $validated = $request->validate([
+            'expected_version' => ['sometimes', 'integer', 'min:0'],
             'governorates' => ['required', 'array', 'min:1'],
             'governorates.*' => [
                 'required',
@@ -99,6 +100,12 @@ class ZoneControlController extends Controller
                 ->lockForUpdate()
                 ->orderByDesc('version')
                 ->first();
+
+            if (isset($validated['expected_version']) && (int) $validated['expected_version'] !== (int) ($current->version ?? 0)) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'governorates' => 'تغيّر نطاق التشغيل منذ فتح الصفحة. حدّثها وراجع التغييرات.',
+                ]);
+            }
 
             $before = $current
                 ? (json_decode((string) $current->governorate_codes, true) ?: [])

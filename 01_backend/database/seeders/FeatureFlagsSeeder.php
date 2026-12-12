@@ -26,6 +26,7 @@ class FeatureFlagsSeeder extends Seeder
             // ===== مالية بلا احتجاز (فورية — تراكمها صفر دائماً) =====
             ['cash_out', 'السحب النقدي', 'سحب عبر الوكلاء', 'financial', null, true],
             ['cash_in', 'الإيداع النقدي', 'شحن الرصيد عبر الوكلاء', 'financial', null, true],
+            ['payment_requests', 'طلبات الأموال', 'إنشاء واستقبال طلبات الدفع المباشرة ورموز الطلب', 'financial', null, false],
             ['merchant_payment', 'الدفع للتاجر', 'دفع QR/POS للتجار', 'merchant', null, false],
             ['split_bill', 'تقسيم الفاتورة', 'تقسيم فاتورة بين عدّة أشخاص', 'merchant', null, false],
 

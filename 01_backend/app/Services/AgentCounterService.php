@@ -99,8 +99,13 @@ class AgentCounterService
      */
     private function quote(string $code, string $amount, string $zone): array
     {
+        $normalizedZone = strtoupper(trim($zone));
+        if ($normalizedZone === '' || $normalizedZone === 'UNKNOWN') {
+            $normalizedZone = 'SOUTH';
+        }
+
         $q = $this->fees->calculate($code, $amount, [
-            'zone_code' => $zone ?: 'SOUTH',
+            'zone_code' => $normalizedZone,
             'applies_to' => 'agent',
         ]);
 
@@ -181,6 +186,10 @@ class AgentCounterService
             : null;
 
         return DB::transaction(function () use ($branch, $customer, $amount, $actor, $note, $reference, $q, $net, $shift, $ledgerIdemKey) {
+            app(ServiceControlRegistry::class)->assertAdmissionOpen(
+                ServiceControlRegistry::CASH_IN,
+                ServiceControlRegistry::SHARED,
+            );
             // القفل على الصفّين معاً وبترتيبٍ ثابت (الأصغر أوّلاً): ترتيبان
             // مختلفان في مسارين متزامنين يُنتجان جمود قفل.
             $ids = [$branch->branch_user_id, $customer->id];
@@ -469,6 +478,11 @@ class AgentCounterService
             : null;
 
         return DB::transaction(function () use ($branch, $customer, $amount, $actor, $note, $reference, $q, $total, $shift, $ledgerIdemKey) {
+            app(FinancialGuardService::class)->assertNotUnderSecurityHold($customer);
+            app(ServiceControlRegistry::class)->assertAdmissionOpen(
+                ServiceControlRegistry::CASH_OUT,
+                ServiceControlRegistry::SHARED,
+            );
             $ids = [$branch->branch_user_id, $customer->id];
             sort($ids);
             EMoney::whereIn('user_id', $ids)->lockForUpdate()->get();

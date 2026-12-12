@@ -59,6 +59,67 @@ class OtpCenterController extends Controller
         return view('admin-views.amial.otp.index');
     }
 
+    /**
+     * AMIAL-OPERATIONAL-CONFIG-001 — إعدادات البوابات وسياسات OTP.
+     * لا يُعاد أي سرّ خام: الأسرار تظهر مقنّعة (configured + hint) فقط.
+     */
+    public function gatewayConfig(
+        \App\Services\Messaging\MessagingProviderAdminService $providers,
+        \App\Services\RuntimeConfigService $runtime,
+    ): JsonResponse {
+        $groups = $runtime->catalogForAdmin();
+
+        return $this->ok([
+            'providers' => $providers->catalog(),
+            'otp_policy' => $groups['otp'] ?? [],
+            'messaging_runtime' => $groups['messaging'] ?? [],
+        ]);
+    }
+
+    public function updateProvider(
+        Request $request,
+        string $channel,
+        string $key,
+        \App\Services\Messaging\MessagingProviderAdminService $providers,
+    ): JsonResponse {
+        $data = $request->validate([
+            'status' => ['required', 'boolean'],
+            'fields' => ['nullable', 'array'],
+            'reason' => ['required', 'string', 'min:5', 'max:500'],
+        ]);
+
+        $row = $providers->update(
+            $channel,
+            $key,
+            (bool) $data['status'],
+            (array) ($data['fields'] ?? []),
+            (string) $data['reason'],
+            Auth::guard('user')->id(),
+            $request->ip(),
+        );
+
+        return $this->ok(['provider' => $row]);
+    }
+
+    public function updatePolicy(Request $request, \App\Services\RuntimeConfigService $runtime): JsonResponse
+    {
+        $data = $request->validate([
+            'settings' => ['required', 'array'],
+            'reason' => ['required', 'string', 'min:5', 'max:500'],
+        ]);
+
+        // هذا الباب لا يمسّ إلا مفاتيح OTP والرسائل.
+        $allowed = array_filter(
+            (array) $data['settings'],
+            fn ($k) => is_string($k) && (str_starts_with($k, 'otp.') || str_starts_with($k, 'messaging.')),
+            ARRAY_FILTER_USE_KEY
+        );
+
+        $result = $runtime->updateMany($allowed, (string) $data['reason'], Auth::guard('user')->id(), $request->ip());
+
+        return $this->ok($result);
+    }
+
     public function stats(): JsonResponse
     {
         $numbers = $this->policy->demoNumbers();

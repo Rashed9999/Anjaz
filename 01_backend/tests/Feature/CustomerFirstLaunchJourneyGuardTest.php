@@ -33,6 +33,7 @@ use Tests\TestCase;
 class CustomerFirstLaunchJourneyGuardTest extends TestCase
 {
     use RefreshDatabase;
+    use \Tests\Concerns\UsesReviewedPinRecovery;
 
     protected function setUp(): void
     {
@@ -180,14 +181,15 @@ class CustomerFirstLaunchJourneyGuardTest extends TestCase
         app(TransactionPinService::class)->setPin($user, '739582');
 
         // ١) محاولة استعادة رمز PIN ليكون مطابقاً لكلمة المرور الحالية تُرفض دون استهلاك التحدي
-        $issuedPin = app(EmailOtpService::class)->issue($user->email, 'pin_recovery', $user->id);
+        $issuedPin = $this->reviewedPinRecovery($user);
         preg_match('/(?<!\d)\d{6}(?!\d)/u', (string) end($sentTexts), $m1);
         $tokenPin = app(EmailOtpService::class)->verify($issuedPin['challenge_id'], $user->email, 'pin_recovery', $m1[0]);
 
-        $sameAsPass = $this->postJson('/api/v1/auth/pin-recovery/email', [
+        $sameAsPass = $this->postJson('/api/v1/auth/pin-recovery/email', $issuedPin + [
             'challenge_id' => $issuedPin['challenge_id'],
             'email' => $user->email,
             'verification_token' => $tokenPin,
+            'current_password' => '482913',
             'new_pin' => '482913',
             'new_pin_confirmation' => '482913',
         ]);
@@ -195,10 +197,11 @@ class CustomerFirstLaunchJourneyGuardTest extends TestCase
         $this->assertNull(DB::table('otp_challenges')->where('challenge_id', $issuedPin['challenge_id'])->value('consumed_at'));
 
         // إعادة المحاولة برمز مستقل بنفس جلسة التحقق تنجح فوراً
-        $this->postJson('/api/v1/auth/pin-recovery/email', [
+        $this->postJson('/api/v1/auth/pin-recovery/email', $issuedPin + [
             'challenge_id' => $issuedPin['challenge_id'],
             'email' => $user->email,
             'verification_token' => $tokenPin,
+            'current_password' => '482913',
             'new_pin' => '618429',
             'new_pin_confirmation' => '618429',
         ])->assertOk()->assertJsonPath('code', 'PIN_RESET');

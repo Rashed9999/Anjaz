@@ -63,7 +63,50 @@ class ReportingCenterController extends Controller
                 ? 'admin-views.amial.reporting-center.index-v2'
                 : 'admin-views.amial.reporting-center.index-v3');
 
-        return view($view, [
+        $operations = [];
+        if ($view !== 'admin-views.amial.reporting-center.index-v2') {
+            $digest = \Illuminate\Support\Facades\DB::table('report_digests')
+                ->where('user_id', $actor->id)->first();
+            $reviews = $actor->hasPlatformPermission('platform.settings.update')
+                ? \Illuminate\Support\Facades\DB::table('report_reviews')
+                    ->orderByRaw("CASE WHEN state = 'closed' THEN 1 ELSE 0 END")
+                    ->orderByDesc('updated_at')->orderByDesc('id')
+                    ->paginate(10, ['*'], 'reviews')->withQueryString()->fragment('report-followup')
+                : null;
+            $operations = [
+                'actor' => $actor,
+                'tickets' => $actor->hasPlatformPermission('platform.tickets.manage')
+                    && $actor->hasPlatformPermission('platform.tickets.view')
+                    ? \App\Models\SupportTicket::where('status', 'open')->whereNull('assigned_admin_id')
+                        ->latest('id')->limit(10)->get(['id', 'ticket_number', 'priority'])
+                    : collect(),
+                'watches' => \Illuminate\Support\Facades\DB::table('liquidity_watches')->get()->keyBy('currency'),
+                'activeTiers' => $actor->hasPlatformPermission('platform.customers.view')
+                    && $actor->hasPlatformPermission('platform.settings.update')
+                    ? \Illuminate\Support\Facades\DB::table('kyc_tier_limits')->where('is_active', true)
+                        ->whereIn('tier', [1, 2, 3])->orderBy('tier')->get()
+                    : collect(),
+                'receiptJobs' => $actor->hasPlatformPermission('platform.ops.retry')
+                    && $actor->hasPlatformPermission('platform.ops.view')
+                    && \Illuminate\Support\Facades\Schema::hasTable('failed_jobs')
+                    ? collect(app(\App\Services\OpsHealthService::class)->failedSummary()['groups'])
+                        ->where('job', 'GeneratePdfReceiptJob')->take(5)
+                    : [],
+                'failedBackups' => $actor->hasPlatformPermission('platform.ops.retry')
+                    && $actor->hasPlatformPermission('platform.audit.view')
+                    ? \Illuminate\Support\Facades\DB::table('system_errors')
+                        ->whereIn('exception', ['backup.failed', 'backup.corrupt'])->where('status_flag', '!=', 'resolved')
+                        ->latest('id')->limit(5)->get(['id', 'exception', 'updated_at'])
+                    : [],
+                'reviews' => $reviews,
+                'topics' => ReportOperationsController::TOPICS,
+                'digest' => $digest,
+                'snapshot' => $digest?->summary && $actor->hasPlatformPermission('platform.reports.export')
+                    ? decrypt($digest->summary) : null,
+            ];
+        }
+
+        return view($view, $operations + [
             'catalog' => $this->catalog->catalog(), 'summary' => $summary,
             'canExport' => (bool) $actor?->hasPlatformPermission('platform.reports.export'),
         ]);

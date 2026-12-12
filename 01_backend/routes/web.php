@@ -154,4 +154,4 @@ Route::get('/wa/pin/{token}',
 
 Route::post('/wa/pin/{token}',
     [\App\Http\Controllers\WhatsappPinController::class, 'submit']
-)->name('wa.pin.submit')->where('token', '[a-zA-Z0-9]+')->middleware('throttle:10,1');
+)->name('wa.pin.submit')->where('token', '[a-zA-Z0-9]+')->middleware(['feature:whatsapp_bot', 'throttle:10,1']);

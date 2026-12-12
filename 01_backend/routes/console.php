@@ -138,6 +138,12 @@ Schedule::command('amial:reconcile-nightly')
     ->withoutOverlapping()
     ->description('AMIAL-RECON: المصالحة الليليّة — المحافظ والدفتر والخزائن');
 
+Schedule::call(fn () => app(\App\Services\Reporting\LiquidityWatchService::class)->check())
+    ->name('amial-liquidity-watches')->everyFifteenMinutes()->withoutOverlapping(30)->onOneServer();
+
+Schedule::call(fn () => app(\App\Services\Reporting\ReportDigestService::class)->runDue())
+    ->name('amial-report-digests')->everyFiveMinutes()->withoutOverlapping(30)->onOneServer();
+
 // ============================================================
 // SAHER-FOUNDATION-006 — ساهر
 // ============================================================

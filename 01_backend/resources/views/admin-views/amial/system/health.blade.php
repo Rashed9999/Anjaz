@@ -36,9 +36,24 @@
             $cls = ['up' => 'h-up', 'degraded' => 'h-deg', 'down' => 'h-down'][$overall];
         @endphp
         <span class="badge" style="background:var(--amial-{{ $overall === 'up' ? 'success' : ($overall === 'degraded' ? 'warning' : 'danger') }});font-size:.85rem">
-            {{ $lbl }}
+            فحص المكونات — {{ $lbl }}
         </span>
+        @if($counts['open'] + $counts['ack'] > 0)
+            <a class="badge bg-danger" href="{{ route('admin.amial.system.health') }}#incident-list" >{{ $counts['open'] + $counts['ack'] }} عطلًا لم يُغلق</a>
+        @endif
         <span class="text-muted small">قِيست الآن — {{ now()->format('H:i:s') }}</span>
+        @if(auth('user')->user()?->hasPlatformPermission('platform.ops.retry'))
+            <div class="ms-auto d-flex gap-2 flex-wrap">
+                <form method="POST" action="{{ route('admin.amial.system.health.run-check') }}" class="d-inline">
+                    @csrf
+                    <button type="submit" class="btn btn-outline-primary btn-sm">🩺 تسجيل نبضة وفحص الآن</button>
+                </form>
+                <form method="POST" action="{{ route('admin.amial.system.muwathaq.dispatch') }}" class="d-inline">
+                    @csrf
+                    <button type="submit" class="btn btn-outline-secondary btn-sm">🪪 دفع طلبات موثّق المعلّقة</button>
+                </form>
+            </div>
+        @endif
     </div>
 
     {{-- **هل الراصدُ نفسُه يعمل؟** صفحةٌ خضراءُ فوق راصدٍ ميّتٍ أسوأ من
@@ -65,14 +80,15 @@
          خارجيّةٍ يكون المشرفُ هو جهازَ الرصد — وهو ما بُنيت هذه الصفحةُ
          لإنهائه. فتُقال الفجوةُ حيث تُقرأ. --}}
     @unless ($hasAlertChannel)
-        <div class="alert alert-warning py-2 small">
-            ⚠ <strong>لا قناةَ إنذارٍ خارجيّةٌ مضبوطة.</strong>
-            الأعطالُ وسقوطُ القطع وفروقُ المصالحة الليليّة تُسجَّل أدناه
-            <em>ولا يصل بها إشعارٌ إلى أحد</em> — فلا تُعرَف إلّا بفتح هذه
-            الصفحة. اضبط إحدى القناتين ثمّ أثبِت وصولَها بـ
-            <code>php artisan amial:alert-test</code>:
-            <br>• <code>AMIAL_ALERT_EMAIL</code> — بريدٌ إلكترونيّ (يحتاج SMTP فقط)
-            <br>• <code>AMIAL_RECON_ALERT_TO</code> — واتساب (يحتاج مزوّداً مُفعَّلاً في اللوحة)
+        <div class="alert alert-warning py-2 small d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <div>
+                ⚠ <strong>لا قناةَ إنذارٍ خارجيّةٌ مضبوطة.</strong>
+                الأعطالُ وسقوطُ القطع وفروقُ المصالحة الليليّة تُسجَّل أدناه ولا يصل بها إشعار خارجي حتى تضبط البريد أو واتساب من لوحة الإعدادات التشغيلية.
+            </div>
+            @if(Route::has('admin.amial.runtime-settings.index'))
+                <a href="{{ route('admin.amial.runtime-settings.index', ['tab' => 'alerts']) }}" class="btn btn-warning btn-sm fw-bold">🔔 ضبط قناة الإنذار وفحصها الآن</a>
+                <small>لفحص وصول الإنذار من الخادم <code dir="ltr">php artisan amial:alert-test</code></small>
+            @endif
         </div>
     @endunless
 
@@ -134,7 +150,9 @@
         <h2 class="h5 mb-0">الأعطال</h2>
         <span class="badge" style="background:var(--amial-danger)">مفتوح {{ $counts['open'] }}</span>
         <span class="badge" style="background:var(--amial-warning)">مُقَرٌّ به {{ $counts['ack'] }}</span>
-        <span class="badge" style="background:var(--amial-success)">محلول {{ $counts['resolved'] }}</span>
+        <a class="btn btn-sm btn-outline-success" href="{{ route('admin.amial.system.health', ['resolved' => 1]) }}#incident-list">المحلولة {{ $counts['resolved'] }}</a>
+        <a class="btn btn-sm btn-outline-primary" href="{{ route('admin.amial.system.health') }}#incident-list">غير المحلولة</a>
+        @if(request()->boolean('resolved'))<strong>آخر 50 عطلًا محلولًا حسب آخر ظهور</strong>@endif
         <span class="text-muted small">ظهر اليوم: {{ $counts['today'] }}</span>
     </div>
 
@@ -146,7 +164,7 @@
 
     <div class="card">
         <div class="table-responsive">
-            <table class="table table-sm align-middle mb-0">
+            <table id="incident-list" class="table table-sm align-middle mb-0">
                 <thead>
                     <tr>
                         <th>العطل</th>
@@ -179,13 +197,16 @@
                             <td class="text-center fw-bold" style="font-variant-numeric:tabular-nums">{{ $e->occurrences }}</td>
                             <td class="small">{{ \Carbon\Carbon::parse($e->last_seen_at)->diffForHumans() }}</td>
                             <td class="text-center">
-                                <select class="form-select form-select-sm err-state" data-id="{{ $e->id }}"
+                                @if($e->note ?? null)<small class="d-block">{{ $e->note }}</small>@endif
+                                <select data-previous="{{ $e->status_flag }}" data-count="{{ $e->occurrences }}"
+                                        @disabled(!auth('user')->user()?->hasPlatformPermission('platform.ops.retry'))
+                                        class="form-select form-select-sm err-state" data-id="{{ $e->id }}"
                                         style="min-width:120px">
                                     <option value="open" @selected($e->status_flag === 'open')>مفتوح</option>
                                     <option value="acknowledged" @selected($e->status_flag === 'acknowledged')>مُقَرٌّ به</option>
                                     <option value="resolved" @selected($e->status_flag === 'resolved')>حُلّ</option>
                                 </select>
-                                @if (in_array($e->exception, ['backup.failed', 'backup.corrupt'], true) && auth('user')->user()?->hasPlatformPermission('platform.ops.retry'))
+                                @if ($e->status_flag !== 'resolved' && in_array($e->exception, ['backup.failed', 'backup.corrupt'], true) && auth('user')->user()?->hasPlatformPermission('platform.ops.retry'))
                                     <form method="post" action="{{ route('admin.amial.system.errors.retry-backup', $e->id) }}">
                                         @csrf
                                         <button class="btn btn-sm btn-primary mt-1">إعادة النسخ والتحقق</button>
@@ -198,7 +219,7 @@
                     @empty
                         <tr>
                             <td colspan="6" class="text-center text-muted py-4">
-                                لا أعطالَ مفتوحة.
+                                {{ request()->boolean('resolved') ? 'لا توجد أعطال محلولة.' : 'لا أعطالَ مفتوحة.' }}
                                 @if ($counts['resolved'] === 0 && $counts['open'] === 0)
                                     <div class="small mt-1">
                                         {{-- الصفرُ الأوّلُ غامض: أهو نظافةٌ أم أنّ التتبّعَ
@@ -239,25 +260,37 @@
 @push('script')
 <script nonce="{{ request()->attributes->get('csp_nonce') }}">
 document.querySelectorAll('.err-state').forEach(function (sel) {
-    sel.addEventListener('change', function () {
+    sel.addEventListener('change', async function () {
         var id = this.dataset.id, val = this.value, el = this;
+        const answer = await amialDialog.request('وثّق الإجراء أو نتيجة التحقق من الإصلاح (10 أحرف على الأقل)', {
+            title: 'العطل #' + id + ' — ' + el.selectedOptions[0].textContent
+        });
+        if (answer === null) { el.value = el.dataset.previous; return; }
+        const note = answer.trim();
+        if (note.length < 10 || note.length > 500) {
+            el.value = el.dataset.previous;
+            amialDialog.show('لم يتغير العطل. اكتب من 10 إلى 500 حرف.');
+            return;
+        }
         el.disabled = true;
 
         fetch('{{ url("admin/amial/system/errors") }}/' + id, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
+                'Accept': 'application/json',
                 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
             },
-            body: JSON.stringify({ status_flag: val }),
+            body: JSON.stringify({ status_flag: val, note, previous: el.dataset.previous, occurrences: el.dataset.count }),
         })
         .then(function (r) { return r.json(); })
         .then(function (j) {
             // **النتيجةُ تُقال** — لا تغييرٌ صامتٌ يُظنّ أنّه نجح.
-            toastr[j.success ? 'success' : 'error'](j.message || 'تعذّر الحفظ');
+            if (j.success) location.reload();
+            else amialDialog.show(j.message || 'تعذّر الحفظ');
         })
-        .catch(function () { toastr.error('تعذّر الاتّصال بالخادم'); })
-        .finally(function () { el.disabled = false; });
+        .catch(function () { amialDialog.show('تعذّر الاتّصال بالخادم'); })
+        .finally(function () { el.value = el.dataset.previous; el.disabled = false; });
     });
 });
 </script>

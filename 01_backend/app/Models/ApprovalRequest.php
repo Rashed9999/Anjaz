@@ -19,6 +19,7 @@ class ApprovalRequest extends Model
     /** الإجراءات الخاضعة للموافقة الثنائية */
     public const ACTIONS = [
         'unfreeze_wallet',
+        'clear_security_hold',
         'reset_pin',
         'close_customer',
         'mark_customer_deceased',

@@ -49,7 +49,8 @@
         @endforeach
     </div>
 
-    <form method="GET" class="card border-0 shadow-sm mb-3" style="border-radius:16px" aria-label="{{ translate('فلاتر طلبات الأموال') }}">
+    <a class="btn btn-outline-primary mb-2" href="{{ route('admin.amial.surface.payment-requests', ['status' => 'pending']) }}">مراجعة الطلبات المعلّقة</a>
+    <form method="GET"  class="card border-0 shadow-sm mb-3" style="border-radius:16px" aria-label="{{ translate('فلاتر طلبات الأموال') }}">
         <div class="card-body"><div class="row g-2 align-items-end">
             <div class="col-12 col-lg-4">
                 <label class="form-label small">{{ translate('بحث') }}</label>
@@ -118,7 +119,7 @@
                     </td>
                     <td>
                         <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#paymentRequestModal-{{ $r->id }}">
-                            {{ translate('عرض') }}
+                            {{ $effectiveStatus === 'pending' && $hasAdminCancelRoute && auth('user')->user()?->hasPlatformPermission('platform.money.move') ? 'مراجعة وإلغاء' : translate('عرض') }}
                         </button>
                     </td>
                 </tr>
@@ -213,7 +214,7 @@
                             @endif
                         </div>
 
-                        @if($r->status === 'pending' && $hasAdminCancelRoute)
+                        @if($effectiveStatus === 'pending' && $hasAdminCancelRoute && auth('user')->user()?->hasPlatformPermission('platform.money.move'))
                             <hr class="my-3">
                             <form method="POST" action="{{ route('admin.amial.surface.payment-requests.cancel', $r->id) }}">
                                 @csrf

@@ -65,6 +65,8 @@ Route::prefix('control-center')->name('control-center.')->group(function () {
     $control = ControlCenterController::class;
     Route::get('/', [$control, 'home'])
         ->middleware('platform:platform.settings.manage')->name('home');
+    Route::get('/quick', [$control, 'quick'])
+        ->middleware('platform:platform.settings.manage')->name('quick');
     Route::get('/services', [$control, 'services'])
         ->middleware('platform:platform.settings.manage')->name('services');
     Route::get('/emergency', [$control, 'emergency'])
@@ -75,6 +77,17 @@ Route::prefix('control-center')->name('control-center.')->group(function () {
     Route::post('/approvals/{id}', [$control, 'decide'])
         ->where('id', '[0-9]+')
         ->middleware(['platform:platform.control.approve', 'throttle:12,1'])->name('approvals.decide');
+});
+
+// ============ AMIAL RUNTIME SETTINGS — unified operational & mobile app control ============
+Route::prefix('runtime-settings')->name('runtime-settings.')->group(function () {
+    $rt = \App\Http\Controllers\Admin\RuntimeSettingsController::class;
+    Route::get('/', [$rt, 'index'])
+        ->middleware('platform:platform.settings.manage')->name('index');
+    Route::post('/', [$rt, 'update'])
+        ->middleware(['platform:platform.settings.update', 'throttle:20,1'])->name('update');
+    Route::post('/test-alert', [$rt, 'testAlert'])
+        ->middleware(['platform:platform.settings.update', 'throttle:10,1'])->name('test-alert');
 });
 
 // ============ Operator Workspace ============
@@ -511,6 +524,8 @@ Route::prefix('ledger')->name('ledger.')->middleware('platform:platform.audit.vi
         Route::get('/accounts', [$lc, 'accounts'])->name('accounts');
         Route::get('/accounts/{id}/statement', [$lc, 'statement'])
             ->where('id', '[0-9]+')->name('statement');
+        Route::post('/reconciliation/run', [$lc, 'runReconciliation'])
+            ->middleware(['platform:platform.ops.retry', 'throttle:2,10'])->name('reconciliation.run');
         Route::get('/reconciliation', [$lc, 'reconciliation'])->name('reconciliation');
         // تبويبا حالات المطابقة وتغطية التدفقات يستدعيهما قالب مركز الدفتر بالفعل.
         Route::get('/reconciliation-cases', [$lc, 'reconciliationCases'])->name('reconciliation-cases');
@@ -601,6 +616,12 @@ Route::prefix('otp')->name('otp.')->middleware('platform:platform.settings.updat
         Route::post('/numbers/{id}/toggle', [$oc, 'toggle'])->where('id', '[0-9]+')->name('numbers.toggle');
         Route::post('/close-door', [$oc, 'closeDoor'])->name('close-door');
         Route::post('/test-send', [$oc, 'testSend'])->name('test-send');
+
+        Route::get('/gateways', [$oc, 'gatewayConfig'])->name('gateways');
+        Route::post('/providers/{channel}/{key}', [$oc, 'updateProvider'])
+            ->where(['channel' => 'sms|whatsapp', 'key' => '[a-z0-9_]+'])
+            ->name('providers.update');
+        Route::post('/policy', [$oc, 'updatePolicy'])->name('policy.update');
     });
 
 // ============ AMIAL-SETTLEMENT-PANEL-001 — تسويات الشركاء ============
@@ -860,10 +881,20 @@ Route::post('/system/errors/{id}', [\App\Http\Controllers\Admin\SystemHealthCont
     ->where('id', '[0-9]+')
     ->middleware('platform:platform.ops.retry')->name('system.errors.update');
 
+Route::post('/system/health/run-check', [\App\Http\Controllers\Admin\SystemHealthController::class, 'runCheck'])
+    ->middleware(['platform:platform.ops.retry', 'throttle:10,1'])->name('system.health.run-check');
+
+Route::post('/system/muwathaq/dispatch-pending', [\App\Http\Controllers\Admin\SystemHealthController::class, 'dispatchMuwathaq'])
+    ->middleware(['platform:platform.ops.retry', 'throttle:6,1'])->name('system.muwathaq.dispatch');
+
 // ============ AMIAL-SENTINEL-001 — Security Sentinel Dashboard ============
 Route::prefix('sentinel')->name('sentinel.')->group(function () {
     Route::get('/', [App\Http\Controllers\Admin\SentinelDashboardController::class, 'index'])
         ->middleware('platform:platform.security.act')->name('index');
+    Route::post('/policy', [App\Http\Controllers\Admin\SentinelDashboardController::class, 'updatePolicy'])
+        ->middleware('platform:platform.security.act')->name('policy.update');
+    Route::post('/whitelist', [App\Http\Controllers\Admin\SentinelDashboardController::class, 'whitelistIp'])
+        ->middleware('platform:platform.security.act')->name('whitelist');
     Route::post('/block', [App\Http\Controllers\Admin\SentinelDashboardController::class, 'block'])
         ->middleware('platform:platform.security.act')->name('block');
     Route::post('/unblock', [App\Http\Controllers\Admin\SentinelDashboardController::class, 'unblock'])

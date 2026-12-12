@@ -78,7 +78,9 @@ class SystemHealthController extends Controller
         //  تكن تفتح هذه الصفحة.
         // ══════════════════════════════════════════════════════════════
         $defects = DB::table('system_errors')
-            ->where('status_flag', '!=', 'resolved')
+            ->when(request()->boolean('resolved'),
+                fn ($q) => $q->where('status_flag', 'resolved'),
+                fn ($q) => $q->where('status_flag', '!=', 'resolved'))
             ->orderByDesc('last_seen_at')
             ->limit(50)
             ->get();
@@ -111,7 +113,7 @@ class SystemHealthController extends Controller
     public function retryBackup(Request $request, int $id)
     {
         $incident = DB::table('system_errors')->where('id', $id)
-            ->whereIn('exception', ['backup.failed', 'backup.corrupt'])->first();
+            ->where('status_flag', '!=', 'resolved')->whereIn('exception', ['backup.failed', 'backup.corrupt'])->first();
         abort_unless($incident, 404);
         $lock = \Illuminate\Support\Facades\Cache::lock('ops:retry-backup', 3600);
         if (! $lock->get()) {
@@ -135,24 +137,91 @@ class SystemHealthController extends Controller
     {
         $data = $request->validate([
             'status_flag' => 'required|in:open,acknowledged,resolved',
-            'note' => 'nullable|string|max:1000',
+            'note' => 'required|string|min:10|max:500',
+            'previous' => 'required|in:open,acknowledged,resolved',
+            'occurrences' => 'required|integer|min:0',
         ]);
 
-        $row = DB::table('system_errors')->where('id', $id)->first();
+        return DB::transaction(function () use ($request, $id, $data): JsonResponse {
+            $row = DB::table('system_errors')->where('id', $id)->lockForUpdate()->first();
+            if (!$row) {
+                return response()->json(['success' => false, 'message' => 'العطل غير موجود'], 404);
+            }
+            if ($row->status_flag !== $data['previous'] || (int) $row->occurrences !== (int) $data['occurrences']) {
+                return response()->json([
+                    'success' => false,
+                    'code' => 'STALE_INCIDENT',
+                    'message' => 'تغيّر العطل منذ فتح الصفحة. حدّث الصفحة أولاً.',
+                ], 409);
+            }
+            $resolved = $data['status_flag'] === 'resolved';
+            DB::table('system_errors')->where('id', $id)->update([
+                'status_flag' => $data['status_flag'],
+                'note' => $data['note'],
+                'resolved_by_user_id' => $resolved ? $request->user()->id : null,
+                'resolved_at' => $resolved ? now() : null,
+                'updated_at' => now(),
+            ]);
+            app(\App\Services\AuditService::class)->recordCritical([
+                'actor_type' => 'admin',
+                'actor_user_id' => $request->user()->id,
+                'subject_type' => 'system_error',
+                'subject_id' => (string) $id,
+                'action' => 'SYSTEM_ERROR_STATUS_CHANGED',
+                'decision_code' => strtoupper($data['status_flag']),
+                'reason' => $data['note'],
+                'context' => ['previous' => $row->status_flag, 'occurrences' => $row->occurrences],
+            ]);
 
-        if (! $row) {
-            return response()->json(['success' => false, 'message' => 'العطل غير موجود'], 404);
+            return response()->json(['success' => true, 'message' => 'حُدّثت الحالة']);
+        });
+    }
+
+    public function runCheck(Request $request)
+    {
+        $healthy = \Illuminate\Support\Facades\Artisan::call('amial:health-check') === 0;
+        app(\App\Services\AuditService::class)->record([
+            'actor_type' => 'admin',
+            'actor_user_id' => $request->user()?->id,
+            'subject_type' => 'system_health',
+            'subject_id' => 'manual_check',
+            'action' => 'SYSTEM_HEALTH_CHECK_TRIGGERED',
+            'decision_code' => 'CHECKED',
+            'reason' => 'Manual health heartbeat check from admin panel',
+            'severity' => 'info',
+        ]);
+
+        if ($request->expectsJson()) {
+            return response()->json(['success' => true, 'message' => 'نُفّذ فحص النبض وسُجّلت الحالة الحالية.']);
         }
 
-        DB::table('system_errors')->where('id', $id)->update([
-            'status_flag' => $data['status_flag'],
-            'note' => $data['note'] ?? $row->note,
-            'resolved_by_user_id' => $data['status_flag'] === 'resolved'
-                ? $request->user()->id : null,
-            'resolved_at' => $data['status_flag'] === 'resolved' ? now() : null,
-            'updated_at' => now(),
+        return back()->with('backup_result', $healthy
+            ? 'اكتمل فحص النبض. راجع تفاصيل المكونات في سجل الصحة.'
+            : 'سجّل فحص النبض مشكلة. راجع تشخيص المكونات.');
+    }
+
+    public function dispatchMuwathaq(Request $request)
+    {
+        $exit = \Illuminate\Support\Facades\Artisan::call('muwathaq:dispatch-pending', ['--limit' => 100]);
+        app(\App\Services\AuditService::class)->record([
+            'actor_type' => 'admin',
+            'actor_user_id' => $request->user()?->id,
+            'subject_type' => 'muwathaq_outbox',
+            'subject_id' => 'dispatch_pending',
+            'action' => 'MUWATHAQ_OUTBOX_DISPATCH_TRIGGERED',
+            'decision_code' => $exit === 0 ? 'DISPATCHED' : 'DISPATCH_WARNING',
+            'reason' => 'Manual dispatch of pending Muwathaq applications from System Health',
+            'severity' => 'info',
         ]);
 
-        return response()->json(['success' => true, 'message' => 'حُدّثت الحالة']);
+        $msg = $exit === 0
+            ? 'شُغّلت دورة إرسال الطلبات المعلّقة إلى جسر موثّق بنجاح.'
+            : 'انتهت محاولة الإرسال بتحذير — راجع إعداد رابط جسر موثّق.';
+
+        if ($request->expectsJson()) {
+            return response()->json(['success' => $exit === 0, 'message' => $msg], $exit === 0 ? 200 : 422);
+        }
+
+        return back()->with('backup_result', $msg);
     }
 }

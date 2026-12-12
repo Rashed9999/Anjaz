@@ -4,7 +4,15 @@
 @section('content')
 <div class="content container-fluid">
     <div class="card">
-        <div class="card-header"><h4 class="mb-0">حالة الرسائل</h4></div>
+        <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <h4 class="mb-0">حالة الرسائل وبوابات الإرسال</h4>
+            <div class="d-flex gap-2 flex-wrap">
+                <a href="{{ route('admin.amial.otp.page') }}" class="btn btn-primary btn-sm">ضبط بوابات SMS / واتساب / Resend وسياسات OTP</a>
+                @if(Route::has('admin.amial.runtime-settings.index'))
+                    <a href="{{ route('admin.amial.runtime-settings.index', ['tab' => 'alerts']) }}" class="btn btn-outline-secondary btn-sm">قنوات الإنذار التشغيلي</a>
+                @endif
+            </div>
+        </div>
         <div class="card-body">
             <table class="table table-sm" id="messaging-health-table">
                 <thead><tr><th>القناة</th><th>حالة الإعداد</th><th>المزوّدون</th></tr></thead>

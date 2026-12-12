@@ -16,9 +16,60 @@ use LogicException;
 final class ServiceControlRegistry
 {
     public const SAFE_PAYMENT = 'safe_payment';
+    public const SEND_MONEY = 'send_money';
+    public const CASH_OUT = 'cash_out';
+    public const CASH_IN = 'cash_in';
+    public const PAYMENT_REQUESTS = 'payment_requests';
+    public const FAMILY_FUND = 'family_fund';
+    public const DONATIONS = 'donations';
+    public const BILL_PAY = 'bill_pay';
+    public const WHATSAPP_BOT = 'whatsapp_bot';
+
+    public const CONNECTED_KEYS = [
+        self::SAFE_PAYMENT,
+        self::SEND_MONEY,
+        self::CASH_OUT,
+        self::CASH_IN,
+        self::PAYMENT_REQUESTS,
+        self::FAMILY_FUND,
+        self::DONATIONS,
+        self::BILL_PAY,
+        self::WHATSAPP_BOT,
+    ];
+
+    public const MODE_RUNNING = 'RUNNING';
+    public const MODE_PAUSE_NEW = 'PAUSE_NEW';
+    public const MODE_MAINTENANCE = 'MAINTENANCE';
+    public const MODE_EMERGENCY_LOCK = 'EMERGENCY_LOCK';
+
+    public const VALID_MODES = [
+        self::MODE_RUNNING,
+        self::MODE_PAUSE_NEW,
+        self::MODE_MAINTENANCE,
+        self::MODE_EMERGENCY_LOCK,
+    ];
+
     public const NONE = 'none';
     public const SHARED = 'shared';
     public const EXCLUSIVE = 'exclusive';
+
+    public static function normalizeMode(string $mode): string
+    {
+        $upper = strtoupper(trim($mode));
+
+        return match ($upper) {
+            'RUNNING', 'ENABLED' => self::MODE_RUNNING,
+            'PAUSE_NEW', 'DRAIN_ONLY' => self::MODE_PAUSE_NEW,
+            'MAINTENANCE' => self::MODE_MAINTENANCE,
+            'EMERGENCY_LOCK' => self::MODE_EMERGENCY_LOCK,
+            default => throw new InvalidArgumentException('SERVICE_CONTROL_INVALID_MODE'),
+        };
+    }
+
+    public function isConnectedKey(string $key): bool
+    {
+        return in_array($key, self::CONNECTED_KEYS, true);
+    }
 
     private function withLock(Builder $query, string $lockMode): Builder
     {
@@ -47,14 +98,14 @@ final class ServiceControlRegistry
     }
 
     /**
+     * Unified fail-closed intake admission check for any connected service.
      * A missing or disabled flag, missing/invalid policy, or DB failure never
-     * authorizes intake. Existing payment lifecycle is governed separately.
-     * Never query schema metadata or fall back to open on the money path.
+     * authorizes new intake. Existing held-fund lifecycle is governed separately.
      */
-    public function safePaymentAdmissionDenial(string $lockMode = self::NONE): ?string
+    public function admissionDenial(string $featureKey, string $lockMode = self::NONE): ?string
     {
         $flag = $this->withLock(
-            DB::table('feature_flags')->where('key', self::SAFE_PAYMENT),
+            DB::table('feature_flags')->where('key', $featureKey),
             $lockMode,
         )->first(['enabled']);
 
@@ -62,9 +113,45 @@ final class ServiceControlRegistry
             return 'FEATURE_UNDER_MAINTENANCE';
         }
 
-        return $this->policy(self::SAFE_PAYMENT, $lockMode)?->mode === 'RUNNING'
-            ? null
-            : 'FEATURE_INTAKE_PAUSED';
+        $policy = $this->policy($featureKey, $lockMode);
+        if (! $policy || ! in_array($policy->mode, self::VALID_MODES, true)) {
+            return 'FEATURE_INTAKE_PAUSED';
+        }
+
+        return match ($policy->mode) {
+            self::MODE_RUNNING => null,
+            self::MODE_PAUSE_NEW => 'FEATURE_INTAKE_PAUSED',
+            self::MODE_MAINTENANCE => 'FEATURE_UNDER_MAINTENANCE',
+            self::MODE_EMERGENCY_LOCK => 'FEATURE_EMERGENCY_LOCKED',
+            default => 'FEATURE_INTAKE_PAUSED',
+        };
+    }
+
+    public function assertAdmissionOpen(string $featureKey, string $lockMode = self::SHARED): void
+    {
+        try {
+            $denial = $this->admissionDenial($featureKey, $lockMode);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('Service admission guard unavailable', [
+                'feature' => $featureKey,
+                'exception' => get_class($e),
+            ]);
+            throw new \DomainException('FEATURE_GUARD_UNAVAILABLE', 0, $e);
+        }
+
+        if ($denial !== null) {
+            throw new \DomainException($denial);
+        }
+    }
+
+    public function intakeOpen(string $featureKey, string $lockMode = self::NONE): bool
+    {
+        return $this->admissionDenial($featureKey, $lockMode) === null;
+    }
+
+    public function safePaymentAdmissionDenial(string $lockMode = self::NONE): ?string
+    {
+        return $this->admissionDenial(self::SAFE_PAYMENT, $lockMode);
     }
 
     public function safePaymentIntakeOpen(string $lockMode = self::NONE): bool
@@ -72,13 +159,14 @@ final class ServiceControlRegistry
         return $this->safePaymentAdmissionDenial($lockMode) === null;
     }
 
-    /** Reject an absent or invalid legacy intake policy at the admin boundary. */
+    /** Reject an absent or invalid intake policy at the admin boundary. */
     public function requireIntakePolicy(string $key, string $lockMode = self::EXCLUSIVE): object
     {
         $policy = $this->policy($key, $lockMode);
-        if (! $policy || ! in_array($policy->mode, ['RUNNING', 'PAUSE_NEW'], true)) {
+        if (! $policy || ! in_array($policy->mode, self::VALID_MODES, true)) {
             throw new \DomainException('CONTROL_POLICY_NOT_READY');
         }
+
         return $policy;
     }
 }

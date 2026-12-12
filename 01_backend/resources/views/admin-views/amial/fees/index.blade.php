@@ -3,6 +3,12 @@
 @section('title', 'مركز الرسوم والأرباح — أميال باي')
 
 @section('content')
+@php
+    $formatRate = static function ($value): string {
+        $number = (string) $value;
+        return str_contains($number, '.') ? rtrim(rtrim($number, '0'), '.') : $number;
+    };
+@endphp
 {{--
     AMIAL-FEE-TRUTH-016 — **نظرةٌ عامّة: ما ضُبط، وما لم يُضبط.**
 
@@ -149,6 +155,22 @@
                     <tr>
                         <td>
                             <span class="fw-bold">{{ $op->labelAr }}</span><br>
+                            @if($s && $canWrite)
+                                <details class="my-2">
+                                    <summary class="text-primary">محاكاة هذه التسعيرة</summary>
+                                    <form method="post" class="scheme-preview" action="{{ route('admin.amial.fees.simulate') }}">
+                                        @csrf
+                                        @foreach(['code','zone_code','applies_to','fee_type','percent_rate','fixed_amount','min_fee','max_fee','agent_commission_percent','agent_commission_fixed','bearer'] as $field)
+                                            @if($s->$field !== null)
+                                                <input type="hidden" name="{{ $field }}" value="{{ $s->$field }}">
+                                            @endif
+                                        @endforeach
+                                        <input name="amount" type="number" required min="0.01" step="0.01" class="form-control my-2" placeholder="المبلغ">
+                                        <button class="btn btn-sm btn-primary">احسب دون حفظ</button>
+                                        <output class="d-block mt-1" role="status"></output>
+                                    </form>
+                                </details>
+                            @endif
                             <small class="text-muted font-monospace">{{ $op->code }}</small>
                             <small class="text-muted">· {{ \App\Support\Fees\FeeOperationRegistry::categoryLabel($op->category) }}</small>
                         </td>
@@ -197,9 +219,9 @@
                         <td>
                             @if($s)
                                 <span class="money">
-                                    @if($s->fee_type !== 'fixed'){{ rtrim(rtrim((string) $s->percent_rate, '0'), '.') }}%@endif
+                                    @if($s->fee_type !== 'fixed'){{ $formatRate($s->percent_rate) }}%@endif
                                     @if($s->fee_type === 'percent_plus_fixed') + @endif
-                                    @if($s->fee_type !== 'percent'){{ rtrim(rtrim((string) $s->fixed_amount, '0'), '.') }}@endif
+                                    @if($s->fee_type !== 'percent'){{ $formatRate($s->fixed_amount) }}@endif
                                 </span>
                             @else
                                 <span class="text-muted">—</span>
@@ -209,9 +231,9 @@
                         <td>
                             @if($s)
                                 <small class="money">
-                                    {{ $s->min_fee !== null ? rtrim(rtrim((string) $s->min_fee, '0'), '.') : '—' }}
+                                    {{ $s->min_fee !== null ? $formatRate($s->min_fee) : '—' }}
                                     /
-                                    {{ $s->max_fee !== null ? rtrim(rtrim((string) $s->max_fee, '0'), '.') : '∞' }}
+                                    {{ $s->max_fee !== null ? $formatRate($s->max_fee) : '∞' }}
                                 </small>
                             @else
                                 <span class="text-muted">—</span>
@@ -224,9 +246,9 @@
                             @elseif($s && (\App\Services\MoneyService::gt((string) $s->agent_commission_percent, '0')
                                         || \App\Services\MoneyService::gt((string) $s->agent_commission_fixed, '0')))
                                 <span class="badge bg-light text-dark money">
-                                    {{ rtrim(rtrim((string) $s->agent_commission_percent, '0'), '.') }}%
+                                    {{ $formatRate($s->agent_commission_percent) }}%
                                     @if(\App\Services\MoneyService::gt((string) $s->agent_commission_fixed, '0'))
-                                        + {{ rtrim(rtrim((string) $s->agent_commission_fixed, '0'), '.') }}
+                                        + {{ $formatRate($s->agent_commission_fixed) }}
                                     @endif
                                 </span>
                             @else
@@ -389,3 +411,26 @@
 
 </div>
 @endsection
+
+@push('script')
+<script nonce="{{ request()->attributes->get('csp_nonce') }}">
+document.querySelectorAll('.scheme-preview').forEach(form => {
+    form.onsubmit = async event => {
+        event.preventDefault();
+        const out = form.querySelector('output');
+        const button = form.querySelector('button');
+        button.disabled = true;
+        out.textContent = 'جارٍ الحساب…';
+        try {
+            const response = await fetch(form.action, {method:'POST', headers:{Accept:'application/json'}, body:new FormData(form)});
+            const data = await response.json();
+            if (!response.ok || !data.success) { out.textContent = data.message || 'تعذر الحساب'; return; }
+            const r = data.result;
+            out.textContent = 'للمبلغ ' + r.amount + ' • الرسم ' + r.fee + ' • حصة الوكيل ' + r.agent_commission
+                + ' • ربح المنصة ' + r.platform_profit + ' • الخصم ' + r.total_debit + ' • صافي المستلم ' + r.net_credit;
+        } catch { out.textContent = 'تعذر الاتصال بالخادم'; }
+        finally { button.disabled = false; }
+    };
+});
+</script>
+@endpush

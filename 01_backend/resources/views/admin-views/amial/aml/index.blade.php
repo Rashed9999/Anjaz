@@ -225,6 +225,53 @@
             </div>
         </div>
     </div>
+
+    {{-- نافذة تحرير حدود ومعاملات قاعدة AML --}}
+    <div class="modal fade" id="aml-rule-modal" tabindex="-1" data-testid="aml-rule-modal" dir="rtl">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="aml-rule-modal-title">تحرير قاعدة الرقابة</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row g-3">
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold" for="aml-edit-action">الإجراء عند المطابقة</label>
+                            <select class="form-select form-select-sm" id="aml-edit-action">
+                                <option value="allow">يسمح مع التسجيل (allow)</option>
+                                <option value="flag">يعلّم للمراجعة (flag)</option>
+                                <option value="hold">يحجز العملية للمراجعة (hold)</option>
+                                <option value="block">يمنع العملية فوراً (block)</option>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold" for="aml-edit-score">وزن الخطر (0-100)</label>
+                            <input type="number" class="form-control form-control-sm" id="aml-edit-score" min="0" max="100" step="0.01">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold" for="aml-edit-priority">الأولوية (0-1000)</label>
+                            <input type="number" class="form-control form-control-sm" id="aml-edit-priority" min="0" max="1000">
+                        </div>
+                    </div>
+                    <div class="form-check form-switch mt-3">
+                        <input class="form-check-input" type="checkbox" id="aml-edit-shadow">
+                        <label class="form-check-label small fw-bold" for="aml-edit-shadow">وضع الظل (Shadow Mode — إحصاء فقط دون منع فعلي)</label>
+                    </div>
+                    <hr>
+                    <h6 class="fw-bold small mb-2">معاملات وحدود القاعدة (Parameters)</h6>
+                    <div id="aml-edit-params" class="row g-2"></div>
+                    <hr>
+                    <label class="form-label small fw-bold" for="aml-edit-reason">سبب تعديل القاعدة (يُسجّل في سجل التدقيق)</label>
+                    <input type="text" class="form-control form-control-sm" id="aml-edit-reason" placeholder="مثال: مواءمة السقف الأعلى للعملية المفردة مع سياسة الريال اليمني">
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-light btn-sm" data-bs-dismiss="modal">إلغاء</button>
+                    <button type="button" class="btn btn-primary btn-sm" id="aml-rule-save" data-testid="aml-rule-save">حفظ وتطبيق القاعدة فوراً</button>
+                </div>
+            </div>
+        </div>
+    </div>
 </div>
 
 <script nonce="{{ request()->attributes->get('csp_nonce') }}">
@@ -890,6 +937,15 @@
 
     // ---------- القواعد ----------
     document.getElementById('aml-btn-rules').onclick = loadRules;
+    let loadedRulesById = new Map();
+    let editingRuleId = null;
+
+    function formatParamsSummary(params) {
+        if (!params || typeof params !== 'object') return '—';
+        const entries = Object.entries(params);
+        if (!entries.length) return '—';
+        return entries.map(([k, v]) => `${esc(k)}: <strong>${esc(Array.isArray(v) ? v.join(', ') : v)}</strong>`).join(' · ');
+    }
 
     async function loadRules() {
         const box = document.getElementById('aml-rules-list');
@@ -898,9 +954,8 @@
         if (!j.success) { box.innerHTML = `<div class="alert alert-warning">${esc(j.message)}</div>`; return; }
 
         const items = j.meta.items || [];
+        loadedRulesById = new Map(items.map(r => [String(r.id), r]));
 
-        // قاعدةٌ مفعَّلة في الظلّ تبدو حمايةً وهي إحصاء. تُقال بصراحة في أعلى
-        // الصفحة لا في عمودٍ يُمرَّر عليه البصر.
         const shadowed = items.filter(r => r.is_active && r.shadow_mode);
         document.getElementById('aml-shadow-banner').innerHTML = shadowed.length
             ? `<div class="alert alert-warning" data-testid="aml-shadow-banner">
@@ -913,7 +968,7 @@
         const rows = items.map(r => `
             <tr class="${r.is_active ? '' : 'opacity-50'}">
                 <td class="font-monospace small">${esc(r.code)}</td>
-                <td>${esc(r.name_ar)}<div class="small text-muted">${esc(r.description_ar || '')}</div></td>
+                <td>${esc(r.name_ar)}<div class="small text-muted">${esc(r.description_ar || '')}</div><div class="small text-primary mt-1">${formatParamsSummary(r.parameters)}</div></td>
                 <td><span class="badge bg-${r.action_on_match === 'block' ? 'danger' : (r.action_on_match === 'hold' ? 'warning text-dark' : 'secondary')}">${esc(actLabel[r.action_on_match] || r.action_on_match)}</span></td>
                 <td>${esc(r.risk_score_contribution)}</td>
                 <td>${r.is_active
@@ -923,6 +978,7 @@
                     ? '<span class="badge bg-warning text-dark">ظلّ — لا تمنع</span>'
                     : '<span class="badge bg-primary">نافذة</span>'}</td>
                 <td class="text-nowrap">
+                    <button class="btn btn-sm btn-outline-dark js-aml-rule" data-do="edit" data-id="${r.id}">تحرير الحدود</button>
                     <button class="btn btn-sm btn-outline-secondary js-aml-rule" data-do="toggle" data-id="${r.id}">${r.is_active ? 'إيقاف' : 'تفعيل'}</button>
                     <button class="btn btn-sm btn-outline-${r.shadow_mode ? 'primary' : 'warning'} js-aml-rule" data-do="shadow" data-id="${r.id}" data-shadow="${r.shadow_mode ? 1 : 0}" data-name="${esc(r.name_ar || r.code)}">
                         ${r.shadow_mode ? 'إخراج من الظل' : 'إعادة إلى الظل'}</button>
@@ -930,20 +986,87 @@
             </tr>`).join('');
 
         box.innerHTML = `<div class="table-responsive"><table class="table table-sm" data-testid="aml-rules-table">
-            <thead><tr><th>الرمز</th><th>القاعدة</th><th>الإجراء</th><th>وزن الخطر</th><th>الحالة</th><th>النفاذ</th><th></th></tr></thead>
+            <thead><tr><th>الرمز</th><th>القاعدة والحدود</th><th>الإجراء</th><th>وزن الخطر</th><th>الحالة</th><th>النفاذ</th><th></th></tr></thead>
             <tbody>${rows || '<tr><td colspan="7" class="text-muted text-center py-3">لا قواعد</td></tr>'}</tbody></table></div>`;
     }
+
+    function openRuleEditor(id) {
+        const r = loadedRulesById.get(String(id));
+        if (!r) return;
+        editingRuleId = r.id;
+        document.getElementById('aml-rule-modal-title').textContent = `تحرير القاعدة: ${r.name_ar || r.code} (${r.code})`;
+        document.getElementById('aml-edit-action').value = r.action_on_match || 'flag';
+        document.getElementById('aml-edit-score').value = r.risk_score_contribution ?? 0;
+        document.getElementById('aml-edit-priority').value = r.priority ?? 100;
+        document.getElementById('aml-edit-shadow').checked = Boolean(r.shadow_mode);
+        document.getElementById('aml-edit-reason').value = '';
+
+        const params = (r.parameters && typeof r.parameters === 'object') ? r.parameters : {};
+        const entries = Object.entries(params);
+        document.getElementById('aml-edit-params').innerHTML = entries.length
+            ? entries.map(([k, v]) => {
+                const valType = Array.isArray(v) ? 'array' : typeof v;
+                const valStr = Array.isArray(v) ? v.join(', ') : String(v ?? '');
+                return `<div class="col-md-6"><label class="form-label small mb-1 font-monospace">${esc(k)}</label><input type="text" class="form-control form-control-sm js-aml-param" data-key="${esc(k)}" data-vtype="${valType}" value="${esc(valStr)}"></div>`;
+            }).join('')
+            : '<div class="col-12 small text-muted">لا تحتوي هذه القاعدة على معاملات رقمية إضافية.</div>';
+
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('aml-rule-modal')).show();
+    }
+
+    document.getElementById('aml-rule-save').onclick = async function () {
+        if (!editingRuleId) return;
+        const reason = document.getElementById('aml-edit-reason').value.trim();
+        if (reason.length < 5) {
+            alert('يرجى كتابة سبب واضح للتعديل (5 أحرف على الأقل).');
+            return;
+        }
+        const parameters = {};
+        document.querySelectorAll('.js-aml-param').forEach(inp => {
+            const k = inp.dataset.key;
+            const vt = inp.dataset.vtype;
+            const raw = inp.value.trim();
+            if (vt === 'number') {
+                parameters[k] = Number(raw);
+            } else if (vt === 'boolean') {
+                parameters[k] = raw === 'true' || raw === '1';
+            } else if (vt === 'array') {
+                parameters[k] = raw ? raw.split(',').map(s => s.trim()).filter(Boolean) : [];
+            } else {
+                parameters[k] = raw;
+            }
+        });
+
+        const payload = {
+            action_on_match: document.getElementById('aml-edit-action').value,
+            risk_score_contribution: Number(document.getElementById('aml-edit-score').value),
+            priority: parseInt(document.getElementById('aml-edit-priority').value, 10) || 0,
+            shadow_mode: document.getElementById('aml-edit-shadow').checked,
+            parameters,
+            reason,
+        };
+
+        const j = await send(`/rules/${editingRuleId}`, payload, 'PATCH');
+        if (!j.success) {
+            alert(j.message || 'تعذّر تحديث القاعدة.');
+            return;
+        }
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('aml-rule-modal')).hide();
+        loadRules();
+    };
 
     document.addEventListener('click', async function (e) {
         const b = e.target.closest('.js-aml-rule');
         if (!b) return;
+        if (b.dataset.do === 'edit') {
+            openRuleEditor(b.dataset.id);
+            return;
+        }
         let j;
         if (b.dataset.do === 'toggle') {
             j = await send(`/rules/${b.dataset.id}/toggle`, {});
         } else {
             const wasShadow = b.dataset.shadow === '1';
-            // إخراج قاعدةٍ من الظل يبدأ منعاً فوريّاً لعملياتٍ كانت تمرّ أمس.
-            // يُؤكَّد لأنّ أثره على العملاء لا على اللوحة.
             const msg = wasShadow
                 ? `«${b.dataset.name}» ستبدأ المنع فوراً — عملياتٌ كانت تمرّ أمس تُرفض اليوم. متابعة؟`
                 : `«${b.dataset.name}» ستتوقّف عن المنع وتكتفي بالإحصاء. متابعة؟`;

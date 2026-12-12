@@ -1099,7 +1099,8 @@
         freeze: 'danger', unfreeze: 'success', suspend: 'warning', activate: 'success',
         reset_pin: 'warning', revoke_sessions: 'secondary', require_kyc: 'info',
         update_limits: 'primary', add_note: 'secondary', escalate_risk: 'danger',
-        close: 'dark', mark_deceased: 'dark',
+        close: 'dark', mark_deceased: 'dark', reissue_activation: 'primary',
+        clear_security_hold: 'success',
     };
 
     function showActions() {

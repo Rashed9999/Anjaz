@@ -188,11 +188,27 @@ class AdminSettingsController extends AmialApiController // AMIAL-FIX-007
     {
         $row = config_settings('support_contact', 'contact_config');
         $values = $row && $row->live_values ? (array) json_decode($row->live_values, true) : [];
-        return array_merge([
+        $merged = array_merge([
             'whatsapp_number' => '967777000000',
             'phone_number' => '+967777000000',
             'support_email' => 'support@amialpay.com',
         ], $values);
+
+        try {
+            $rt = app(\App\Services\RuntimeConfigService::class);
+            $rtPhone = trim((string) $rt->get('app.support_phone', ''));
+            $rtWa = trim((string) $rt->get('app.support_whatsapp', ''));
+            if ($rtPhone !== '') {
+                $merged['phone_number'] = $rtPhone;
+            }
+            if ($rtWa !== '') {
+                $merged['whatsapp_number'] = $rtWa;
+            }
+        } catch (\Throwable) {
+            // fallback to stored contact_config
+        }
+
+        return $merged;
     }
 
     // ============================================================

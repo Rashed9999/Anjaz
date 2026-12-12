@@ -30,6 +30,11 @@ class ConfigController extends Controller
         // يتوقّع المفتاح) ويمكن ملؤها لاحقاً إن رُبطت بوّابة محلّية.
         $paymentGateways = [];
 
+        $appControl = app(\App\Http\Controllers\Api\V1\Amial\AppConfigController::class)->buildProjection();
+        $sendMoneyOpen = (bool) ($appControl['services']['send_money']['intake_open'] ?? true);
+        $cashOutOpen = (bool) ($appControl['services']['cash_out']['intake_open'] ?? true);
+        $paymentReqOpen = (bool) ($appControl['services']['payment_requests']['intake_open'] ?? true);
+
         return response()->json([
             'company_name' => Helpers::get_business_settings('business_name'),
             'company_logo' => Helpers::get_business_settings('logo'),
@@ -75,14 +80,15 @@ class ConfigController extends Controller
                 // الخارجية حُذفت (الوكلاء هم قناة الشحن الوحيدة في اليمن).
                 // قابل للتفعيل لاحقاً من لوحة الإدارة إن رُبطت بوّابة محلّية.
                 'add_money_status' => Helpers::get_business_settings('add_money_status') ?? 0,
-                'send_money_status' => Helpers::get_business_settings('send_money_status') ?? 1,
-                'cash_out_status' => Helpers::get_business_settings('cash_out_status') ?? 1,
-                'send_money_request_status' => Helpers::get_business_settings('send_money_request_status') ?? 1,
-                'withdraw_request_status' => Helpers::get_business_settings('withdraw_request_status') ?? 1,
+                'send_money_status' => $sendMoneyOpen ? (Helpers::get_business_settings('send_money_status') ?? 1) : 0,
+                'cash_out_status' => $cashOutOpen ? (Helpers::get_business_settings('cash_out_status') ?? 1) : 0,
+                'send_money_request_status' => $paymentReqOpen ? (Helpers::get_business_settings('send_money_request_status') ?? 1) : 0,
+                'withdraw_request_status' => $cashOutOpen ? (Helpers::get_business_settings('withdraw_request_status') ?? 1) : 0,
                 'linked_website_status' => Helpers::get_business_settings('linked_website_status') ?? 1,
                 'banner_status' => Helpers::get_business_settings('banner_status') ?? 1,
                 'faq_section_status' => Helpers::get_business_settings('faq_section_status') ?? 0,
             ],
+            'amial_app_control' => $appControl,
             // AMIAL-FIX: كانت تُرجع null إن لم تُضبط → تُفشِل تحليل التطبيق
             // (CustomerLimit.fromJson(null)) → configModel=null → شاشات رمادية.
             // الآن تُرجع بنية كاملة دائماً.

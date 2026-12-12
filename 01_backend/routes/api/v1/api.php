@@ -98,12 +98,12 @@ Route::middleware(['throttle:100,1'])->group(function () {
                 // وكان الوسيطُ مبنيّاً ومستعملاً في مسارات `amial/*` وحدها،
                 // **وهذه المسارات — وهي التي يناديها التطبيق يوميّاً — بلا
                 // حماية.** (مبنيٌّ ولا يُوصَل إليه، في صورته المالية.)
-                Route::post('send-money', [TransactionController::class, 'sendMoney'])->middleware(['amial.zone:send_money', 'amial.idempotency']);
-                Route::post('cash-out', [TransactionController::class, 'cashOut'])->middleware(['amial.zone:cash_out', 'amial.idempotency']);
-                Route::post('request-money', [TransactionController::class, 'requestMoney'])->middleware(['amial.zone:request_money', 'amial.idempotency']);
+                Route::post('send-money', [TransactionController::class, 'sendMoney'])->middleware(['feature:send_money', 'amial.zone:send_money', 'amial.idempotency']);
+                Route::post('cash-out', [TransactionController::class, 'cashOut'])->middleware(['feature:cash_out', 'amial.zone:cash_out', 'amial.idempotency']);
+                Route::post('request-money', [TransactionController::class, 'requestMoney'])->middleware(['feature:payment_requests', 'amial.zone:request_money', 'amial.idempotency']);
                 Route::post('request-money/{slug}', [TransactionController::class, 'requestMoneyStatus'])->middleware('amial.idempotency');
                 Route::post('add-money', [TransactionController::class, 'addMoney'])->middleware(['amial.zone:add_money', 'amial.idempotency']);
-                Route::post('withdraw', [TransactionController::class, 'withdraw'])->middleware(['amial.zone:withdraw', 'amial.idempotency']);
+                Route::post('withdraw', [TransactionController::class, 'withdraw'])->middleware(['feature:cash_out', 'amial.zone:withdraw', 'amial.idempotency']);
                 Route::get('transaction-history', [TransactionController::class, 'transactionHistory']);
                 Route::get('transaction/download-pdf', [TransactionController::class, 'downloadTransaction']);
 
@@ -130,6 +130,9 @@ Route::middleware(['throttle:100,1'])->group(function () {
         // (`/agent/*` بوّابة الويب) وشبكة الوكلاء (`/api/v1/amial/agent/*` — AgentNetworkController، لم تُمسّ).
 
         Route::get('/config', [ConfigController::class, 'configuration']);
+        Route::get('/app-config', [\App\Http\Controllers\Api\V1\Amial\AppConfigController::class, 'show'])
+            ->middleware('throttle:120,1')
+            ->name('api.v1.app-config');
         Route::get('/faq', [GeneralController::class, 'faq']);
         Route::get('/faq/category', [GeneralController::class, 'faqCategory']);
     });

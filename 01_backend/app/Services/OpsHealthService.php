@@ -82,14 +82,18 @@ class OpsHealthService
         $total = DB::table('failed_jobs')->count();
 
         $recent = DB::table('failed_jobs')
-            ->orderByDesc('failed_at')->limit(50)
-            ->get(['id', 'uuid', 'queue', 'payload', 'exception', 'failed_at']);
+            ->orderByDesc('failed_at')->orderByDesc('id')->limit(50)
+            ->get(['id', 'uuid', 'queue', 'connection', 'payload', 'exception', 'failed_at']);
 
         $groups = [];
         foreach ($recent as $row) {
             $job = $this->jobName($row->payload);
             $head = $this->exceptionHead($row->exception);
-            $key = $job . '|' . $head;
+            $payload = json_decode((string) $row->payload, true);
+            $key = hash('sha256', serialize([
+                $row->connection, $row->queue, $payload['displayName'] ?? $row->uuid,
+                $payload['data']['commandName'] ?? null, strtok((string) $row->exception, "\n"),
+            ]));
 
             $groups[$key] ??= [
                 'job' => $job,
@@ -98,7 +102,9 @@ class OpsHealthService
                 'count' => 0,
                 'last_at' => (string) $row->failed_at,
                 'sample_uuid' => (string) $row->uuid,
+                'uuids' => [],
             ];
+            $groups[$key]['uuids'][] = (string) $row->uuid;
             $groups[$key]['count']++;
         }
 

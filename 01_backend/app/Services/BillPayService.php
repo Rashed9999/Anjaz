@@ -115,6 +115,7 @@ class BillPayService
         array $subscriberExtra = [],
         ?string $idempotencyKey = null,
     ): BillPaymentOrder {
+        $this->guard->assertNotUnderSecurityHold($user);
         $amountNormalized = MoneyService::normalize($amount);
 
         // AMIAL-CUSTOMER-SERVICES-KYC-001:
@@ -411,6 +412,11 @@ class BillPayService
     ): array {
         try {
             return DB::transaction(function () use ($user, $provider, $service, $product, $subscriberAccount, $subscriberExtra, $amount, $fee, $totalDebited, $quote, $idempotencyKey) {
+            $this->guard->assertNotUnderSecurityHold($user);
+                app(ServiceControlRegistry::class)->assertAdmissionOpen(
+                    ServiceControlRegistry::BILL_PAY,
+                    ServiceControlRegistry::SHARED,
+                );
                 $existing = BillPaymentOrder::query()
                     ->where('user_id', $user->id)
                     ->where('idempotency_key', $idempotencyKey)

@@ -315,6 +315,26 @@ class CharityPayoutAndFundTraceGuardTest extends TestCase
         $this->assertSame('pending', (string) $settlement->refresh()->status);
     }
 
+    public function test_stale_campaign_cannot_overwrite_a_concurrent_pause(): void
+    {
+        $this->charity->verifyOrganization($this->org, $this->admin);
+        $campaign = $this->charity->createCampaign($this->org, [
+            'category_id' => $this->category->id,
+            'title_ar' => 'حملة تجريبية', 'description_ar' => 'اختبار تحديث متزامن',
+            'target_amount' => '1000.0000',
+        ], $this->admin);
+        $this->charity->approveCampaign($campaign, $this->payoutAdmin);
+        $other = $campaign->fresh();
+        $this->charity->pauseCampaign($campaign, $this->payoutAdmin, 'First operator decision');
+        try {
+            $this->charity->pauseCampaign($other, $this->payoutAdmin, 'Stale operator decision');
+            $this->fail('A second pause cannot replace the recorded reason.');
+        } catch (\RuntimeException $e) {
+            $this->assertSame('Only active campaigns can be paused', $e->getMessage());
+        }
+        $this->assertSame('First operator decision', $other->fresh()->cancellation_reason);
+    }
+
     public function test_a_paused_campaign_without_donations_can_be_deleted_from_the_panel(): void
     {
         $this->charity->verifyOrganization($this->org, $this->admin);

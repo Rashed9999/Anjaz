@@ -68,6 +68,16 @@
              والسلسلةُ هي المقصود لا الليلةُ الأخيرة: رقمٌ واحدٌ لا يقول إن
              كان الانحراف بدأ اليوم أم يكبر منذ أسبوع. --}}
         <div class="tab-pane fade" id="lg-runs">
+            @if(auth('user')->user()?->hasPlatformPermission('platform.ops.retry'))
+                <form class="card p-3 mb-3 manual-recon" method="post" action="{{ route('admin.amial.ledger.reconciliation.run') }}">
+                    @csrf
+                    <input type="hidden" name="scope" value="full">
+                    <small>الفحص اليدوي يحدّث قضايا الفروق وقد يرفع أولويتها. لا يغيّر الأرصدة أو سجل التشغيل الليلي.</small>
+                    <input name="reason" class="form-control my-2" required minlength="10" maxlength="500" placeholder="سبب الفحص اليدوي">
+                    <button class="btn btn-primary">تشغيل المصالحة الشاملة الآن</button>
+                    <output class="mt-2" role="status"></output>
+                </form>
+            @endif
             <div class="card p-3">
                 <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
                     <div>
@@ -127,6 +137,16 @@
 
         {{-- ============ مطابقة المحافظ ============ --}}
         <div class="tab-pane fade" id="lg-recon">
+            @if(auth('user')->user()?->hasPlatformPermission('platform.ops.retry'))
+                <form class="card p-3 mb-3 manual-recon" method="post" action="{{ route('admin.amial.ledger.reconciliation.run') }}">
+                    @csrf
+                    <input type="hidden" name="scope" value="wallets">
+                    <small>الفحص اليدوي يحدّث قضايا الفروق وقد يرفع أولويتها. لا يغيّر الأرصدة أو سجل التشغيل الليلي.</small>
+                    <input name="reason" class="form-control my-2" required minlength="10" maxlength="500" placeholder="سبب الفحص اليدوي">
+                    <button class="btn btn-primary">فحص كل المحافظ وتحديث القضايا</button>
+                    <output class="mt-2" role="status"></output>
+                </form>
+            @endif
             <div class="card p-3">
                 <div class="alert alert-secondary py-2 small">
                     الدفتر قد يكون <strong>متوازناً تماماً ويختلف مع ذلك عن المحافظ</strong>:
@@ -461,6 +481,33 @@
     }
 
     // ---------- مطابقة المحافظ ----------
+    document.querySelectorAll('.manual-recon').forEach(form => {
+        form.onsubmit = async event => {
+            event.preventDefault();
+            if (!await amialDialog.ask(form.querySelector('button').textContent + '؟')) return;
+            const out = form.querySelector('output');
+            const buttons = document.querySelectorAll('.manual-recon button');
+            buttons.forEach(b => b.disabled = true);
+            out.textContent = 'جارٍ الفحص…';
+            try {
+                const response = await fetch(form.action, {method:'POST', headers:{Accept:'application/json'}, body:new FormData(form)});
+                const result = await response.json();
+                if (!response.ok || !result.success) {
+                    out.textContent = response.status === 429 ? 'انتظر قبل تكرار الفحص' : result.message || 'لم يكتمل الفحص';
+                    return;
+                }
+                const m = result.meta;
+                out.textContent = (m.status === 'clean' ? 'لم تُرصد فروق' : 'توجد فروق بحاجة للمراجعة')
+                    + ' — محافظ مفحوصة ' + m.checked + '، مختلفة ' + m.diverged;
+                form.reset();
+                loadRecon();
+            } catch {
+                out.textContent = 'تعذر تأكيد النتيجة. راجع القضايا قبل إعادة الفحص.';
+            } finally {
+                buttons.forEach(b => b.disabled = false);
+            }
+        };
+    });
     document.getElementById('lg-btn-recon').onclick = loadRecon;
 
     async function loadRecon() {
@@ -479,7 +526,7 @@
 
         const rows = (m.rows || []).map(r => `
             <tr class="${r.diverged ? 'table-danger' : ''}">
-                <td>${esc(r.name)}<div class="small text-muted">#${r.user_id} • ${esc(r.phone)}</div></td>
+                <td>${esc(r.name)} <b>${esc(r.currency)}</b><div class="small text-muted">#${r.user_id} • ${esc(r.phone)}</div></td>
                 <td class="text-end">${money(r.wallet_balance)}</td>
                 <td class="text-end">${money(r.ledger_balance)}</td>
                 <td class="text-end ${r.diverged ? 'fw-bold' : 'text-muted'}">${money(r.gap)}</td>
@@ -681,12 +728,11 @@
 
     // وإن جاء الزائرُ من تقرير الأرباح إلى قيدٍ بعينه، يُفتح تبويبُ القيود
     // — لا يُترك على الميزان فيظنّ أنّ الرابطَ لم يفعل شيئاً.
-    if (new URLSearchParams(location.search).get('tab') === 'reconciliation') {
-        document.querySelector('[data-bs-target="#lg-recon"]').click();
-    } else if (lgPinnedKey) {
-        const tab = document.querySelector('[data-bs-target="#lg-entries"]');
-        if (tab && window.bootstrap) new bootstrap.Tab(tab).show();
-    }
+    document.addEventListener('DOMContentLoaded', () => {
+        const target = new URLSearchParams(location.search).get('tab');
+        const id = target === 'reconciliation' ? 'lg-recon' : target === 'runs' ? 'lg-runs' : lgPinnedKey ? 'lg-entries' : null;
+        if (id) document.querySelector('[data-bs-target="#' + id + '"]')?.click();
+    }, {once: true});
 })();
 </script>
 @endsection

@@ -70,7 +70,7 @@ class ApprovalService
      * اعتماد + تنفيذ ذرّي.
      * @throws \DomainException SELF_APPROVAL_FORBIDDEN | NOT_PENDING | EXPIRED
      */
-    public function approve(User $checker, int $requestId, ?string $note = null): ApprovalRequest
+    public function approve(User $checker, int $requestId, ?string $note = null, string $identity = '', string $handoff = ''): ApprovalRequest
     {
         $probe = ApprovalRequest::findOrFail($requestId);
         if ($probe->status === 'pending' && $probe->expires_at && $probe->expires_at->isPast()) {
@@ -82,7 +82,7 @@ class ApprovalService
         }
 
         try {
-            return $this->approveTx($checker, $requestId, $note);
+            return $this->approveTx($checker, $requestId, $note, $identity, $handoff);
         } catch (\DomainException $e) {
             throw $e;
         } catch (\Throwable $e) {
@@ -99,9 +99,9 @@ class ApprovalService
     }
 
     /** المعاملة الرئيسية: قفل + فحوصات + تنفيذ + اعتماد — ذرّياً. */
-    private function approveTx(User $checker, int $requestId, ?string $note): ApprovalRequest
+    private function approveTx(User $checker, int $requestId, ?string $note, string $identity, string $handoff): ApprovalRequest
     {
-        return DB::transaction(function () use ($checker, $requestId, $note) {
+        return DB::transaction(function () use ($checker, $requestId, $note, $identity, $handoff) {
             /** @var ApprovalRequest $req */
             $req = ApprovalRequest::where('id', $requestId)->lockForUpdate()->firstOrFail();
 
@@ -115,7 +115,7 @@ class ApprovalService
                 throw new \DomainException('EXPIRED');
             }
 
-            $this->execute($req, $checker);
+            $this->execute($req, $checker, $identity, $handoff);
 
             $req->update([
                 'status' => 'approved',
@@ -192,9 +192,11 @@ class ApprovalService
     }
 
     /** التنفيذ الفعلي للإجراء المعتمد. */
-    private function execute(ApprovalRequest $req, User $checker): void
+    private function execute(ApprovalRequest $req, User $checker, string $identity, string $handoff): void
     {
-        $user = User::findOrFail($req->subject_user_id);
+        $user = in_array($req->action_type, ['reset_pin', 'clear_security_hold'], true)
+            ? User::whereKey($req->subject_user_id)->lockForUpdate()->firstOrFail()
+            : User::findOrFail($req->subject_user_id);
 
         match ($req->action_type) {
             'unfreeze_wallet' => tap($user, function (User $u) {
@@ -203,11 +205,27 @@ class ApprovalService
                 $u->save();
             }),
 
+            'clear_security_hold' => tap($user, function (User $u) use ($req) {
+                if (!in_array($u->security_hold_reason, ['pin_recovery_after_password_reset', 'pin_recovery_cooldown'], true)
+                    || $u->security_hold_reason !== ($req->payload['hold_reason'] ?? null)
+                    || !$u->security_hold_until?->isFuture()
+                    || $u->security_hold_until->toIso8601String() !== ($req->payload['hold_until'] ?? null)) {
+                    throw new \DomainException('SECURITY_HOLD_CHANGED');
+                }
+                $u->forceFill([
+                    'security_hold_until' => null,
+                    'security_hold_reason' => null,
+                ])->save();
+            }),
+
             // AMIAL-PIN-RECOVERY-002 — موظف الدعم لا يصفّر PIN ولا يرى بديلاً له.
             // بعد اعتماد موظف ثانٍ يولّد الخادم OTP عشوائياً ويرسله إلى البريد
             // الموثّق للعميل مباشرة. يبقى PIN الحالي كما هو حتى يثبت العميل
             // ملكية البريد ثم يختار PIN جديداً بنفسه من endpoint الاستعادة.
-            'reset_pin' => tap($user, function (User $u) use ($req, $checker) {
+            'reset_pin' => tap($user, function (User $u) use ($req, $checker, $identity, $handoff) {
+                if (!PinRecoveryIdentity::matches($u, $identity) || strlen($handoff) !== 24) {
+                    throw new \DomainException('PIN_RECOVERY_IDENTITY_REQUIRED');
+                }
                 $email = mb_strtolower(trim((string) $u->email));
                 if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
                     throw new \DomainException('PIN_RECOVERY_EMAIL_REQUIRED');
@@ -226,6 +244,7 @@ class ApprovalService
                     requestedByType: 'admin',
                     requestedById: (int) $checker->id,
                     meta: [
+                        'handoff_hash' => hash('sha256', $handoff),
                         'approval_request_id' => (int) $req->id,
                         'approval_request_number' => (string) $req->request_number,
                         'maker_admin_id' => (int) $req->maker_admin_id,

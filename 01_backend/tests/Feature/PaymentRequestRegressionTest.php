@@ -213,4 +213,15 @@ class PaymentRequestRegressionTest extends TestCase
 
         $this->assertSame('pending', $req->fresh()->status);
     }
+
+    public function test_expired_request_cannot_be_cancelled_by_a_stale_admin_form(): void
+    {
+        $req = $this->service->create(requester: $this->requester, amount: '300.0000', recipientPhone: $this->payer->phone);
+        $req->update(['expires_at' => now()->subMinute()]);
+        $this->actingAs($this->admin, 'user')
+            ->post(route('admin.amial.surface.payment-requests.cancel', $req->id), ['reason' => 'Customer request'])
+            ->assertSessionHas('error');
+        $this->assertSame('pending', $req->fresh()->status);
+        $this->assertDatabaseMissing('audit_decisions', ['subject_id' => (string) $req->id, 'action' => 'ADMIN_PAYMENT_REQUEST_CANCELLED']);
+    }
 }

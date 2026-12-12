@@ -354,6 +354,20 @@ $app = Application::configure(basePath: dirname(__DIR__))
                     'errors' => (object)[], 'meta' => (object)[],
                 ], 401);
             }
+            if ($e instanceof \DomainException && in_array($e->getMessage(), [
+                'FEATURE_INTAKE_PAUSED',
+                'FEATURE_UNDER_MAINTENANCE',
+                'FEATURE_EMERGENCY_LOCKED',
+                'FEATURE_GUARD_UNAVAILABLE',
+            ], true)) {
+                return new \Illuminate\Http\JsonResponse([
+                    'success' => false,
+                    'code' => $e->getMessage(),
+                    'message' => 'هذه الخدمة غير متاحة حالياً؛ لم تُقبل العملية.',
+                    'errors' => (object)[],
+                    'meta' => (object)[],
+                ], 503);
+            }
             return \App\Support\ApiErrorResponse::from($e, $request);
         });
     })

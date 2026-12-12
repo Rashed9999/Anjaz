@@ -170,58 +170,72 @@ class CharityService
 
     public function approveCampaign(CharityCampaign $campaign, User $admin): CharityCampaign
     {
-        if ($campaign->created_by_admin_id && (int) $campaign->created_by_admin_id === (int) $admin->id) {
-            throw new \RuntimeException('لا يجوز لمن أنشأ الحملة اعتمادها بنفسه');
-        }
-        $org = $campaign->organization;
-        if (!$org || !$org->isVerified()) {
-            throw new \RuntimeException('لا يمكن اعتماد حملة لجمعية غير موثّقة');
-        }
-        if (!in_array($campaign->status, ['pending_approval', 'paused'], true)) {
-            throw new \RuntimeException('Campaign is not in approvable state');
-        }
+        $updated = DB::transaction(function () use ($campaign, $admin) {
+            $campaign = CharityCampaign::whereKey($campaign->id)->lockForUpdate()->firstOrFail();
+            if ($campaign->created_by_admin_id && (int) $campaign->created_by_admin_id === (int) $admin->id) {
+                throw new \RuntimeException('لا يجوز لمن أنشأ الحملة اعتمادها بنفسه');
+            }
+            $org = CharityOrganization::whereKey($campaign->org_id)->lockForUpdate()->first();
+            if (!$org || !$org->isVerified()) {
+                throw new \RuntimeException('لا يمكن اعتماد حملة لجمعية غير موثّقة');
+            }
+            if (!in_array($campaign->status, ['pending_approval', 'paused'], true)) {
+                throw new \RuntimeException('Campaign is not in approvable state');
+            }
 
-        $campaign->update([
-            'status' => 'active',
-            'approved_by_admin_id' => $admin->id,
-            'approved_at' => now(),
-            'rejection_reason' => null,
-        ]);
+            $campaign->update([
+                'status' => 'active',
+                'approved_by_admin_id' => $admin->id,
+                'approved_at' => now(),
+                'rejection_reason' => null,
+            ]);
 
-        $this->audit->record([
-            'actor_type' => 'admin',
-            'actor_user_id' => $admin->id,
-            'subject_type' => 'charity_campaign',
-            'subject_id' => (string)$campaign->id,
-            'action' => 'CHARITY_CAMPAIGN_APPROVED',
-            'decision_code' => 'ACTIVE',
-            'severity' => 'info',
-        ]);
+            $this->audit->recordCritical([
+                'actor_type' => 'admin',
+                'actor_user_id' => $admin->id,
+                'subject_type' => 'charity_campaign',
+                'subject_id' => (string)$campaign->id,
+                'action' => 'CHARITY_CAMPAIGN_APPROVED',
+                'decision_code' => 'ACTIVE',
+                'severity' => 'info',
+            ]);
+
+            return $campaign;
+        });
+
+        $campaign->setRawAttributes($updated->getAttributes(), true);
 
         return $campaign;
     }
 
     public function pauseCampaign(CharityCampaign $campaign, User $admin, string $reason): CharityCampaign
     {
-        if ($campaign->status !== 'active') {
-            throw new \RuntimeException('Only active campaigns can be paused');
-        }
+        $updated = DB::transaction(function () use ($campaign, $admin, $reason) {
+            $campaign = CharityCampaign::whereKey($campaign->id)->lockForUpdate()->firstOrFail();
+            if ($campaign->status !== 'active') {
+                throw new \RuntimeException('Only active campaigns can be paused');
+            }
 
-        $campaign->update([
-            'status' => 'paused',
-            'cancellation_reason' => mb_substr($reason, 0, 500),
-        ]);
+            $campaign->update([
+                'status' => 'paused',
+                'cancellation_reason' => mb_substr($reason, 0, 500),
+            ]);
 
-        $this->audit->record([
-            'actor_type' => 'admin',
-            'actor_user_id' => $admin->id,
-            'subject_type' => 'charity_campaign',
-            'subject_id' => (string)$campaign->id,
-            'action' => 'CHARITY_CAMPAIGN_PAUSED',
-            'decision_code' => 'PAUSED',
-            'reason' => mb_substr($reason, 0, 255),
-            'severity' => 'warning',
-        ]);
+            $this->audit->recordCritical([
+                'actor_type' => 'admin',
+                'actor_user_id' => $admin->id,
+                'subject_type' => 'charity_campaign',
+                'subject_id' => (string)$campaign->id,
+                'action' => 'CHARITY_CAMPAIGN_PAUSED',
+                'decision_code' => 'PAUSED',
+                'reason' => mb_substr($reason, 0, 255),
+                'severity' => 'warning',
+            ]);
+
+            return $campaign;
+        });
+
+        $campaign->setRawAttributes($updated->getAttributes(), true);
 
         return $campaign;
     }

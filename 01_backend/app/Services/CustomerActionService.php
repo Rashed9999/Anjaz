@@ -41,6 +41,8 @@ class CustomerActionService
         'update_limits' => ['تعديل حدود التحويل', 'platform.customers.limits.update'],
         'add_note' => ['إضافة ملاحظة', 'platform.customers.notes.create'],
         'escalate_risk' => ['تحويل إلى فريق المخاطر', 'platform.risk.investigations.create'],
+        'reissue_activation' => ['تمديد نافذة التفعيل وإعادة إرسال الدعوة', 'platform.customers.lifecycle.manage'],
+        'clear_security_hold' => ['طلب رفع الحجز الأمني المالي المؤقت', 'platform.customers.unfreeze.request'],
     ];
 
     public function __construct(
@@ -88,6 +90,8 @@ class CustomerActionService
                 'update_limits' => $this->updateLimits($locked, $actor, $payload),
                 'add_note' => $this->addNote($locked, $actor, $payload['body'] ?? $reason, (bool) ($payload['pin'] ?? false)),
                 'escalate_risk' => $this->escalateToRisk($locked, $actor, $reason),
+                'reissue_activation' => $this->reissueActivationInvitation($locked),
+                'clear_security_hold' => $this->requestSecurityHoldRelease($locked, $actor, $reason),
             };
 
             $auditId = $this->audit->record([
@@ -134,6 +138,9 @@ class CustomerActionService
         if ((int) ($c->is_temp_blocked ?? 0) === ($frozen ? 1 : 0)) {
             throw new DomainException('NO_CHANGE: حالة التجميد مطبّقة بالفعل');
         }
+        if ($frozen) {
+            PinRecoveryIdentity::cancelOutstanding($c);
+        }
         $c->forceFill([
             'is_temp_blocked' => $frozen ? 1 : 0,
             'temp_block_time' => $frozen ? now() : null,
@@ -142,13 +149,14 @@ class CustomerActionService
         return ['message' => $frozen ? 'جُمّد الحساب' : 'رُفع التجميد'];
     }
 
-    private function requestApproval(User $customer, User $actor, string $approvalAction, string $reason): array
+    private function requestApproval(User $customer, User $actor, string $approvalAction, string $reason, array $payload = []): array
     {
         $request = $this->approvals->submit(
             maker: $actor,
             actionType: $approvalAction,
             subjectUserId: (int) $customer->id,
             reason: $reason,
+            payload: $payload,
         );
 
         return [
@@ -231,6 +239,7 @@ class CustomerActionService
 
     private function revokeSessions(User $c): array
     {
+        PinRecoveryIdentity::cancelOutstanding($c);
         $deviceRows = DB::table('user_log_histories')->where('user_id', $c->id)
             ->update(['is_active' => 0]);
 
@@ -403,5 +412,74 @@ class CustomerActionService
             'message' => 'فُتحت قضية تحقيق ' . $inv->case_number,
             'context' => ['case_number' => $inv->case_number],
         ];
+    }
+
+    private function reissueActivationInvitation(User $c): array
+    {
+        if (! Schema::hasColumn('users', 'activation_invitation_expires_at')) {
+            throw new DomainException('عمود نافذة دعوة التفعيل غير متوفر في هذه البيئة');
+        }
+
+        $hours = max(1, (int) config('amial_otp.activation_invitation_hours', 72));
+        $previousExpiry = $c->activation_invitation_expires_at
+            ? (string) $c->activation_invitation_expires_at
+            : null;
+        $nextExpiry = now()->addHours($hours);
+
+        $c->forceFill([
+            'activation_invitation_expires_at' => $nextExpiry,
+        ])->save();
+
+        $appUlid = Schema::hasTable('muwathaq_account_opening_applications')
+            ? DB::table('muwathaq_account_opening_applications')
+                ->where('user_id', $c->id)
+                ->orderByDesc('id')
+                ->value('application_ulid')
+            : null;
+
+        $dispatchedMail = false;
+        if (! empty($c->email) && ! empty($appUlid)) {
+            $userId = (int) $c->id;
+            DB::afterCommit(static function () use ($userId, $appUlid) {
+                try {
+                    \App\Jobs\SendMuwathaqWelcomeEmailJob::dispatch($userId, 'customer', (string) $appUlid);
+                } catch (\Throwable $e) {
+                    \Illuminate\Support\Facades\Log::warning('reissue activation welcome email failed', [
+                        'user_id' => $userId,
+                        'error' => $e->getMessage(),
+                    ]);
+                }
+            });
+            $dispatchedMail = true;
+        }
+
+        return [
+            'message' => "مُدِّدت نافذة تفعيل الحساب {$hours} ساعة جديدة"
+                . ($dispatchedMail ? ' وجُدول إرسال بريد التفعيل.' : '.'),
+            'context' => [
+                'previous_expires_at' => $previousExpiry,
+                'new_expires_at' => $nextExpiry->toIso8601String(),
+                'hours' => $hours,
+                'welcome_mail_dispatched' => $dispatchedMail,
+            ],
+        ];
+    }
+
+    private function requestSecurityHoldRelease(User $customer, User $actor, string $reason): array
+    {
+        if (! $customer->security_hold_until || ! $customer->security_hold_until->isFuture()) {
+            throw new DomainException('NO_CHANGE: لا يوجد حجز أمني مالي نشط على هذا الحساب');
+        }
+        if (in_array((string) ($customer->security_hold_reason ?? ''), ['phone_change_self', 'phone_change_admin_approved'], true)) {
+            throw new DomainException('PHONE_CHANGE_HOLD_PROTECTED: حجز تغيير رقم الهاتف مرتبط بمهمة جدولة ولا يُرفع يدوياً من هنا');
+        }
+
+        if (!in_array($customer->security_hold_reason, ['pin_recovery_after_password_reset', 'pin_recovery_cooldown'], true)) {
+            throw new DomainException('SECURITY_HOLD_PROTECTED');
+        }
+        return $this->requestApproval($customer, $actor, 'clear_security_hold', $reason, [
+            'hold_reason' => $customer->security_hold_reason,
+            'hold_until' => $customer->security_hold_until->toIso8601String(),
+        ]);
     }
 }

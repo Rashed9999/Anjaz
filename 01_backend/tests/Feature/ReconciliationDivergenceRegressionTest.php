@@ -41,12 +41,14 @@ use Tests\TestCase;
 class ReconciliationDivergenceRegressionTest extends TestCase
 {
     use RefreshDatabase;
+    use \Tests\Concerns\StartsWithOpenServices;
     use \Tests\Concerns\StartsWithSafePaymentIntakeOpen;
     use TransactionTrait;
 
     protected function setUp(): void
     {
         parent::setUp();
+        $this->openServicesForTest('cash_out');
         Queue::fake();
     }
 

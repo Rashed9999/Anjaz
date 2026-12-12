@@ -6,6 +6,7 @@ use App\Exceptions\FeatureBalanceUnknownException;
 use App\Exceptions\FeatureHasFundsException;
 use App\Http\Controllers\Controller;
 use App\Services\ControlCenterService;
+use App\Services\ServiceControlRegistry;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -19,6 +20,24 @@ final class ControlCenterController extends Controller
     public function home(Request $request): View
     {
         return $this->page($request, 'home');
+    }
+
+    public function quick(Request $request): JsonResponse
+    {
+        if (! $this->ready() || ! Schema::hasColumn('control_center_requests', 'desired_mode')) {
+            return $this->error('CONTROL_NOT_READY', 'يلزم إكمال ترحيل جداول التحكم.', 503);
+        }
+
+        $services = $this->controls->quickControls();
+        foreach ($services as &$service) {
+            $service['url'] = route('admin.amial.control-center.features.change', $service['key']);
+        }
+        unset($service);
+
+        return response()->json([
+            'services' => $services,
+            'canRequest' => $request->user()->hasPlatformPermission('platform.settings.update'),
+        ])->header('Cache-Control', 'private, no-store');
     }
 
     public function services(Request $request): View
@@ -38,6 +57,7 @@ final class ControlCenterController extends Controller
 
         $requests = $ready
             ? DB::table('control_center_requests')
+                ->orderByRaw("CASE WHEN status = 'pending' AND expires_at > ? THEN 0 ELSE 1 END", [now()])
                 ->orderByDesc('created_at')->limit(40)->get()
             : collect();
 
@@ -68,13 +88,27 @@ final class ControlCenterController extends Controller
         }
 
         $data = $request->validate([
-            'enabled' => ['required', 'boolean'],
+            'expected_revision' => ['sometimes', 'integer', 'min:1'],
+            'enabled' => ['required_without:mode', 'nullable', 'boolean'],
+            'mode' => ['nullable', 'string', 'in:RUNNING,ENABLED,PAUSE_NEW,DRAIN_ONLY,MAINTENANCE,EMERGENCY_LOCK'],
             'reason' => ['required', 'string', 'min:20', 'max:1000'],
         ]);
 
         try {
+            $explicitMode = isset($data['mode']) && $data['mode'] !== ''
+                ? ServiceControlRegistry::normalizeMode((string) $data['mode'])
+                : null;
+            $enabledBool = $explicitMode !== null
+                ? ($explicitMode === ServiceControlRegistry::MODE_RUNNING)
+                : (bool) $data['enabled'];
+
             $result = $this->controls->request(
-                $request->user(), $key, (bool) $data['enabled'], trim($data['reason'])
+                $request->user(),
+                $key,
+                $enabledBool,
+                trim($data['reason']),
+                $explicitMode,
+                isset($data['expected_revision']) ? (int) $data['expected_revision'] : null
             );
 
             return response()->json([
@@ -82,7 +116,7 @@ final class ControlCenterController extends Controller
                 'code' => strtoupper($result['state']),
                 'message' => match ($result['state']) {
                     'pending' => 'أُنشئ طلب الموافقة أو ما زال بانتظار الموافقة الثانية؛ لم يتغيّر وضع الخدمة.',
-                    'applied' => 'طُبّق التغيير وسُجّل أثره.',
+                    'applied' => 'طُبّق التغيير وسُجّل أثره في سجل التدقيق.',
                     default => 'الخدمة في الحالة المطلوبة بالفعل.',
                 },
                 'request_id' => $result['request_id'],
@@ -94,7 +128,10 @@ final class ControlCenterController extends Controller
         } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $e) {
             return $this->error('FEATURE_NOT_FOUND', 'لم يتم العثور على مفتاح الخدمة.', 404);
         } catch (\DomainException $e) {
-            return $this->error($e->getMessage(), 'لا يمكن تنفيذ القرار: '. $e->getMessage(), 409);
+            if ($e->getMessage() === 'STALE_CONTROL') {
+                return $this->error('STALE_CONTROL', 'تغير وضع الخدمة. حدّث الحالة وراجعها قبل اتخاذ القرار.', 409);
+            }
+            return $this->error($e->getMessage(), 'لا يمكن تنفيذ القرار: ' . $e->getMessage(), 409);
         }
     }
 
@@ -113,6 +150,7 @@ final class ControlCenterController extends Controller
             $state = $this->controls->decide(
                 $request->user(), $id, $data['decision'] === 'approve', trim($data['reason'])
             );
+
             return response()->json([
                 'success' => true,
                 'code' => strtoupper($state),
@@ -125,7 +163,7 @@ final class ControlCenterController extends Controller
         } catch (FeatureHasFundsException $e) {
             return $this->error('FEATURE_HAS_FUNDS', $e->getMessage(), 409);
         } catch (\DomainException $e) {
-            return $this->error($e->getMessage(), 'تعذّر اعتماد القرار: '. $e->getMessage(), 409);
+            return $this->error($e->getMessage(), 'تعذّر اعتماد القرار: ' . $e->getMessage(), 409);
         }
     }
 

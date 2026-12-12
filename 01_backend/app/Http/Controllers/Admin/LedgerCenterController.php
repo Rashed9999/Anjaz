@@ -60,6 +60,21 @@ class LedgerCenterController extends Controller
         ));
     }
 
+    public function runReconciliation(
+        Request $request,
+        \App\Services\Reconciliation\ManualReconciliation $manual
+    ): JsonResponse {
+        $data = $request->validate([
+            'scope' => 'required|in:wallets,full',
+            'reason' => 'required|string|min:10|max:500',
+        ]);
+        $result = $manual->run($request->user()->id, $data['scope'], $data['reason']);
+
+        return $result === null
+            ? response()->json(['message' => 'يوجد فحص يدوي قيد التنفيذ'], 409)
+            : $this->ok($result);
+    }
+
     public function reconciliation(): JsonResponse
     {
         return $this->ok($this->reports->walletReconciliation());

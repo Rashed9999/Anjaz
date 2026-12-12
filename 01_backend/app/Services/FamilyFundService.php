@@ -60,6 +60,10 @@ class FamilyFundService
         }
 
         return DB::transaction(function () use ($owner, $name, $description, $requireOwnerApproval, $targetAmount) {
+            app(ServiceControlRegistry::class)->assertAdmissionOpen(
+                ServiceControlRegistry::FAMILY_FUND,
+                ServiceControlRegistry::SHARED,
+            );
             $fund = FamilyFund::create([
                 'fund_ulid' => (string) Str::ulid(),
                 'name' => mb_substr($name, 0, 100),
@@ -248,6 +252,7 @@ class FamilyFundService
         ?string $note = null,
         ?string $idempotencyKey = null,
     ): FamilyFundTransaction {
+        $this->guard->assertNotUnderSecurityHold($user);
         app(ZonePolicyService::class)->assertAllowed($user, 'family_fund_contribute');
         $amountNormalized = MoneyService::normalize($amount);
 
@@ -258,6 +263,11 @@ class FamilyFundService
         $this->kyc->assertIndividualTransactionAllowed($user, $amountNormalized, 'family_fund');
 
         return DB::transaction(function () use ($fund, $user, $amountNormalized, $note) {
+            $this->guard->assertNotUnderSecurityHold($user);
+            app(ServiceControlRegistry::class)->assertAdmissionOpen(
+                ServiceControlRegistry::FAMILY_FUND,
+                ServiceControlRegistry::SHARED,
+            );
             // PR #71: قفل الصندوق قبل فحص العضوية والحالة والحد اليومي.
             $lockedFund = FamilyFund::whereKey($fund->id)->lockForUpdate()->firstOrFail();
             if (!$lockedFund->canContribute($user->id)) {

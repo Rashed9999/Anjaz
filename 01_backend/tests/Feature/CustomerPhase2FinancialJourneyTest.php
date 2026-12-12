@@ -47,6 +47,7 @@ use Tests\TestCase;
 class CustomerPhase2FinancialJourneyTest extends TestCase
 {
     use RefreshDatabase;
+    use \Tests\Concerns\UsesReviewedPinRecovery;
     use StartsWithSafePaymentIntakeOpen;
 
     /** @var array<int, mixed> */
@@ -279,11 +280,8 @@ class CustomerPhase2FinancialJourneyTest extends TestCase
         // ٢) نسيان رمز المعاملات (Forgot PIN → رمز جديد من 6 أرقام)
         // =====================================================================
         $this->travel(61)->seconds();
-        $pinReq = $this->postJson('/api/v1/auth/email-otp/request', [
-            'email' => $customer1->email,
-            'purpose' => 'pin_recovery',
-        ])->assertOk();
-        $pinChallengeId = (string) $pinReq->json('meta.challenge_id');
+        $review = $this->reviewedPinRecovery($customer1);
+        $pinChallengeId = $review['challenge_id'];
 
         $pinVerify = $this->postJson('/api/v1/auth/email-otp/verify', [
             'challenge_id' => $pinChallengeId,
@@ -294,24 +292,27 @@ class CustomerPhase2FinancialJourneyTest extends TestCase
         $pinToken = (string) $pinVerify->json('meta.verification_token');
 
         // رفض الرمز السهل مع بقاء التحدّي صالحاً
-        $this->postJson('/api/v1/auth/pin-recovery/email', [
+        $this->postJson('/api/v1/auth/pin-recovery/email', $review + [
             'challenge_id' => $pinChallengeId,
             'email' => $customer1->email,
             'verification_token' => $pinToken,
+            'current_password' => 'Recovered#2026',
             'new_pin' => '1234',
             'new_pin_confirmation' => '1234',
         ])->assertStatus(422)
           ->assertJsonPath('code', 'WEAK_PIN');
 
         // اعتماد رمز من 6 أرقام (739582)
-        $this->postJson('/api/v1/auth/pin-recovery/email', [
+        $this->postJson('/api/v1/auth/pin-recovery/email', $review + [
             'challenge_id' => $pinChallengeId,
             'email' => $customer1->email,
             'verification_token' => $pinToken,
+            'current_password' => 'Recovered#2026',
             'new_pin' => '739582',
             'new_pin_confirmation' => '739582',
         ])->assertOk()
-          ->assertJsonPath('code', 'PIN_RESET');
+          ->assertJsonPath('code', 'PIN_RESET')
+          ->assertJsonPath('meta.security_hold_applied', true);
 
         Passport::actingAs($customer1->fresh(), [], 'api');
         $this->postJson('/api/v1/amial/verify-pin', ['pin' => '5829'])->assertStatus(403);
@@ -379,8 +380,9 @@ class CustomerPhase2FinancialJourneyTest extends TestCase
         );
 
         // =====================================================================
-        // ٤) تحويل لعميل آخر (تحقق + تسعيرة الخادم + منع تزوير fee + إلغاء + تسليم)
+        // ٤) تحويل لعميل آخر (بعد انقضاء نافذة الحماية الاحترازية 24 ساعة)
         // =====================================================================
+        $this->travel(25)->hours();
         Passport::actingAs($customer1->fresh(), [], 'api');
 
         $verifyRes = $this->postJson('/api/v1/amial/transfer/verify-recipient', [

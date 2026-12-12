@@ -1050,6 +1050,9 @@ class AdminHubController extends Controller
     {
         $A = \App\Support\Access\AccessConstants::class;
         $q = MerchantProfile::with('user:id,f_name,l_name,phone');
+        if ($request->boolean('expired_only')) {
+            $q->where('subscription_expires_at', '<', now());
+        }
         if ($request->filled('plan')) {
             $code = (string) $request->query('plan');
             $q->where(fn ($w) => $w->where('subscription_plan_code', $code)
@@ -1067,6 +1070,7 @@ class AdminHubController extends Controller
             'summary' => app(\App\Services\SubscriptionService::class)->summary(),
             'data' => collect($items->items())->map(fn (MerchantProfile $p) => [
                 'merchant_user_id' => $p->user_id,
+                'extend_url' => route('admin.amial.hub.subscriptions.extend', ['merchantId' => $p->user_id]),
                 'name' => trim(($p->user->f_name ?? '') . ' ' . ($p->user->l_name ?? '')) ?: '—',
                 'phone' => $p->user->phone ?? '',
                 'business_type' => $p->business_type,
@@ -1121,9 +1125,19 @@ class AdminHubController extends Controller
         if (!$merchant) return response()->json(['message' => 'التاجر غير موجود'], 404);
 
         try {
-            $change = app(\App\Services\SubscriptionService::class)->extend(
-                $merchant, (int) $request->input('days'), $request->user(), [],
-            );
+            $change = \Illuminate\Support\Facades\DB::transaction(function () use ($merchant, $request) {
+                $profile = MerchantProfile::where('user_id', $merchant->id)->lockForUpdate()->firstOrFail();
+                if ($request->boolean('expired_only') && ! $profile->subscription_expires_at?->isPast()) {
+                    return null;
+                }
+
+                return app(\App\Services\SubscriptionService::class)->extend(
+                    $merchant, (int) $request->input('days'), $request->user(), [],
+                );
+            });
+            if ($change === null) {
+                return response()->json(['message' => 'الاشتراك لم يعد منتهياً. حدّث القائمة.'], 409);
+            }
         } catch (\Throwable $e) {
             return response()->json(['message' => 'فشل التمديد: ' . $e->getMessage()], 422);
         }
