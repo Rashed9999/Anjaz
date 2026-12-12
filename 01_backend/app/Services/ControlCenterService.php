@@ -80,12 +80,18 @@ final class ControlCenterService
             || in_array((string) $flag->category, ['financial', 'merchant'], true);
     }
 
+    public function isControlOwner(User $actor): bool
+    {
+        return (string) config('amial.control_owner_id') === (string) $actor->getKey()
+            && $actor->exists && $actor->hasPlatformPermission('platform.settings.update');
+    }
+
     public function quickControls(): array
     {
         $keys = $this->guardedFeatures();
         $pending = DB::table('control_center_requests')->useWritePdo()
             ->whereIn('feature_key', $keys)->where('status', 'pending')
-            ->where('expires_at', '>', now())->pluck('id', 'feature_key');
+            ->where('expires_at', '>', now())->get(['id','feature_key','requested_by','desired_enabled','desired_mode','created_at','expires_at'])->keyBy('feature_key');
 
         return FeatureFlag::query()->useWritePdo()
             ->leftJoin('control_center_policies as policy', 'policy.feature_key', '=', 'feature_flags.key')
@@ -102,7 +108,8 @@ final class ControlCenterService
                     'mode' => $valid
                         ? ($flag->enabled ? $flag->mode : ServiceControlRegistry::MODE_MAINTENANCE)
                         : null,
-                    'pending' => $pending[$flag->key] ?? null,
+                    'pending' => $pending->get($flag->key)?->id,
+                    'request' => $pending->get($flag->key),
                     'approval' => $this->needsApproval($flag),
                 ];
             })->all();
@@ -114,7 +121,7 @@ final class ControlCenterService
         $policies = [];
 
         if (Schema::hasTable('control_center_policies')) {
-            foreach (DB::table('control_center_policies')->get() as $row) {
+            foreach (DB::table('control_center_policies')->useWritePdo()->get() as $row) {
                 $policies[(string) $row->feature_key] = $row;
             }
         }
@@ -131,11 +138,13 @@ final class ControlCenterService
             $f['can_control'] = $connected;
 
             if ($connected || $this->registry->isConnectedKey($key)) {
-                $f['mode'] = $policyMode;
+                $f['mode'] = in_array($policyMode, ServiceControlRegistry::VALID_MODES, true)
+                    ? ($f['enabled'] ? $policyMode : ServiceControlRegistry::MODE_MAINTENANCE)
+                    : 'UNAVAILABLE';
                 $f['policy_revision'] = $policy !== null ? (int) $policy->revision : null;
                 $f['enabled'] = (bool) $f['enabled'] && $policyMode === ServiceControlRegistry::MODE_RUNNING;
                 // PAUSE_NEW / MAINTENANCE stops new intake without stranding held funds.
-                $f['can_pause_new'] = $connected && $policyMode === ServiceControlRegistry::MODE_RUNNING;
+                $f['can_pause_new'] = $connected && $f['enabled'];
             }
 
             return $f;
@@ -145,7 +154,7 @@ final class ControlCenterService
     /**
      * @return array{state:string,request_id:?int}
      */
-    public function request(User $actor, string $key, bool $enable, string $reason, ?string $explicitMode = null, ?int $expectedRevision = null): array
+    public function request(User $actor, string $key, bool $enable, string $reason, ?string $explicitMode = null, ?int $expectedRevision = null, ?string $ownerCode = null): array
     {
         if (mb_strlen(trim($reason)) < 20 || mb_strlen($reason) > 1000) {
             throw new \DomainException('REASON_REQUIRED');
@@ -156,7 +165,32 @@ final class ControlCenterService
             : ($enable ? ServiceControlRegistry::MODE_RUNNING : ServiceControlRegistry::MODE_PAUSE_NEW);
         $desiredIntakeEnabled = $desiredMode === ServiceControlRegistry::MODE_RUNNING;
 
-        return DB::transaction(function () use ($actor, $key, $desiredMode, $desiredIntakeEnabled, $explicitMode, $reason, $expectedRevision): array {
+        $verifiedSecret = null;
+        if ($this->isControlOwner($actor) && $ownerCode === null) {
+            throw new \DomainException('OWNER_CODE_INVALID');
+        }
+        if ($ownerCode !== null) {
+            $owner = $actor->fresh();
+            if (! $owner || ! $this->isControlOwner($owner) || ! $this->registry->isConnectedKey($key)) {
+                throw new AuthorizationException('FORBIDDEN');
+            }
+            if ($expectedRevision === null || $explicitMode === null) {
+                throw new \DomainException('STALE_CONTROL');
+            }
+            try {
+                $valid = $owner->two_factor_enabled && $owner->two_factor_confirmed_at
+                    && preg_match('/^[0-9]{6}$/D', $ownerCode)
+                    && app(TwoFactorAuthService::class)->verify($owner, $ownerCode);
+            } catch (\RuntimeException $e) {
+                throw new \DomainException('OWNER_VERIFY_UNAVAILABLE', 0, $e);
+            }
+            if (! $valid) {
+                throw new \DomainException('OWNER_CODE_INVALID');
+            }
+            $verifiedSecret = $owner->two_factor_secret;
+        }
+
+        return DB::transaction(function () use ($actor, $key, $desiredMode, $desiredIntakeEnabled, $explicitMode, $reason, $expectedRevision, $verifiedSecret): array {
             $flag = FeatureFlag::where('key', $key)->lockForUpdate()->firstOrFail();
             $this->assertPermission($actor, 'platform.settings.update');
             $this->assertConnected($key);
@@ -185,7 +219,26 @@ final class ControlCenterService
                 $this->assertSafeToDisable($key);
             }
 
-            if ($this->needsApproval($flag)) {
+            $immediate = false;
+            if ($verifiedSecret !== null) {
+                $owner = User::whereKey($actor->id)->lockForUpdate()->firstOrFail();
+                if (! $this->isControlOwner($owner) || ! $owner->two_factor_enabled
+                    || ! $owner->two_factor_confirmed_at || ! hash_equals($verifiedSecret, (string) $owner->two_factor_secret)) {
+                    throw new AuthorizationException('FORBIDDEN');
+                }
+                // A verified owner issues a new, audited directive, never a self-approval.
+                if ($policy === null) {
+                    throw new \DomainException('STALE_CONTROL');
+                }
+                $immediate = true;
+                $pending = DB::table('control_center_requests')->where('feature_key', $key)
+                    ->where('status', 'pending')->where('expires_at', '>', now())->lockForUpdate()->get();
+                foreach ($pending as $old) {
+                    $this->closeRequest($old, $actor, trim($reason), 'superseded');
+                }
+            }
+
+            if (! $immediate && $this->needsApproval($flag)) {
                 $existing = DB::table('control_center_requests')
                     ->where('feature_key', $key)
                     ->where('status', 'pending')
@@ -240,11 +293,41 @@ final class ControlCenterService
 
             $this->event($key, $desiredIntakeEnabled ? 'ENABLED' : $desiredMode, $actor->id, trim($reason), null, [
                 'before' => $before,
+                'owner_step_up' => $verifiedSecret !== null,
                 'after' => $this->snapshot($flag->fresh(), $afterPolicy),
             ]);
 
             return ['state' => 'applied', 'request_id' => null];
         }, 3);
+    }
+
+    public function cancel(User $actor, int $id, string $reason): void
+    {
+        if (mb_strlen(trim($reason)) < 20 || mb_strlen($reason) > 1000) {
+            throw new \DomainException('REASON_REQUIRED');
+        }
+        DB::transaction(function () use ($actor, $id, $reason) {
+            $this->assertPermission($actor, 'platform.settings.update');
+            $row = DB::table('control_center_requests')->where('id', $id)->lockForUpdate()->first();
+            if (! $row || $row->status !== 'pending' || now()->gte($row->expires_at)) {
+                throw new \DomainException('NOT_PENDING');
+            }
+            if ((int) $row->requested_by !== (int) $actor->id) {
+                throw new AuthorizationException('FORBIDDEN');
+            }
+            $this->closeRequest($row, $actor, trim($reason), 'cancelled');
+        }, 3);
+    }
+
+    private function closeRequest(object $row, User $actor, string $reason, string $status): void
+    {
+        DB::table('control_center_requests')->where('id', $row->id)->update([
+            'status'=>$status, 'review_note'=>$reason, 'reviewed_at'=>now(), 'updated_at'=>now(),
+        ]);
+        $this->event($row->feature_key, strtoupper($status), $actor->id, $reason, (int) $row->id, [
+            'before'=>['status'=>'pending', 'requested_by'=>$row->requested_by, 'desired_mode'=>$row->desired_mode ?? null],
+            'after'=>['status'=>$status],
+        ]);
     }
 
     public function decide(User $checker, int $requestId, bool $approve, string $reason): string

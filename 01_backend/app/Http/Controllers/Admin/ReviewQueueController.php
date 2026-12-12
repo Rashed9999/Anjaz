@@ -31,11 +31,35 @@ final class ReviewQueueController extends Controller
         'leadership'=>['قرارات المالك','analytics.view','settings.update'],
     ];
 
-    public static function allowed(User $actor, string $area, bool $write = false): bool
+    public static function permissionsFor(string $area, bool $write): ?array
     {
         $rule = self::AREAS[$area] ?? null;
-        return $rule && $actor->hasPlatformPermission('platform.'.$rule[1])
-            && (! $write || $actor->hasPlatformPermission('platform.'.$rule[2]));
+        if ($rule === null) {
+            return null;
+        }
+
+        $permissions = ['platform.'.$rule[1]];
+        if ($write && $rule[2] !== $rule[1]) {
+            $permissions[] = 'platform.'.$rule[2];
+        }
+
+        return $permissions;
+    }
+
+    public static function allowed(User $actor, string $area, bool $write = false): bool
+    {
+        $permissions = self::permissionsFor($area, $write);
+        if (! $permissions) {
+            return false;
+        }
+
+        foreach ($permissions as $permission) {
+            if (! $actor->hasPlatformPermission($permission)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     public function index(Request $request, string $area)

@@ -7,6 +7,8 @@
  */
 
 return [
+    // Never infer ownership from the first administrator or a broad staff role.
+    'control_owner_id' => env('AMIAL_CONTROL_OWNER_ID'),
 
     // الوقت المالي يُحفظ في قاعدة البيانات UTC كي تبقى المطابقة والتسوية
     // مستقرتين بين الخوادم، ثم يُعرض لجميع أدوار أميال بتوقيت مكة فقط.

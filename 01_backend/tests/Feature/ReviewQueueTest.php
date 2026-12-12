@@ -2,6 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Http\Controllers\Admin\ReviewQueueController;
+use App\Http\Middleware\PlatformPermissionMiddleware;
+use App\Services\PlatformTabAccessService;
 use App\Models\User;
 use App\Services\PlatformRoleService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -45,9 +48,55 @@ class ReviewQueueTest extends TestCase
 
     public function test_unknown_area_and_staff_without_permission_are_denied(): void
     {
-        $this->actingAs($this->manager(),'user')->get(route('admin.amial.review.index','unknown'))->assertForbidden();
+        $this->actingAs($this->manager(),'user')->get(route('admin.amial.review.index','unknown'))->assertNotFound();
+        $this->postJson(route('admin.amial.review.save', 'unknown'), ['area'=>'delivery'])->assertNotFound();
         $staff = User::factory()->create(['type'=>ADMIN_TYPE,'is_active'=>1]);
         app(PlatformRoleService::class)->assign($staff,PlatformRoleService::SUPPORT);
         $this->actingAs($staff->refresh(),'user')->post(route('admin.amial.review.save','delivery'),[])->assertForbidden();
+    }
+
+    public function test_review_route_guards_cover_each_section_and_all_required_permissions(): void
+    {
+        $routes = app('router')->getRoutes();
+        $this->assertCount(15, ReviewQueueController::AREAS);
+        foreach (['index' => false, 'save' => true] as $action => $write) {
+            $route = $routes->getByName('admin.amial.review.'.$action);
+            $sets = PlatformPermissionMiddleware::routePermissionSets($route->gatherMiddleware());
+            $expected = [];
+            foreach (ReviewQueueController::AREAS as $area => [$title, $read, $change]) {
+                $codes = ['platform.'.$read];
+                if ($write && $change !== $read) {
+                    $codes[] = 'platform.'.$change;
+                }
+                $expected[] = $codes;
+                $selector = $write ? PlatformPermissionMiddleware::REVIEW_WRITE : PlatformPermissionMiddleware::REVIEW_READ;
+                $this->assertSame($codes, PlatformPermissionMiddleware::requiredPermissions($selector, $area));
+            }
+            $this->assertSame($expected, $sets);
+        }
+    }
+
+    public function test_review_save_requires_read_and_write_for_the_url_area_before_validation(): void
+    {
+        $admin = $this->manager();
+        $service = app(PlatformTabAccessService::class);
+        $read = 'platform.customers.view';
+        $write = 'platform.customers.limits.update';
+        $url = route('admin.amial.review.save', 'limits');
+        foreach ([[$read], [$write], [$read, $write]] as $codes) {
+            $staff = User::factory()->create(['type'=>ADMIN_TYPE, 'is_active'=>1]);
+            app(PlatformRoleService::class)->assign($staff, PlatformRoleService::SUPPORT);
+            $service->sync($staff, [], $admin->id, $codes);
+            $this->actingAs($staff->refresh(), 'user');
+            if (count($codes) === 1) {
+                $this->postJson($url, [])->assertForbidden()->assertJsonPath('code', 'PERMISSION_DENIED');
+            } else {
+                $this->postJson($url, [])->assertUnprocessable();
+                $this->postJson(route('admin.amial.review.save', 'identity'), ['area'=>'limits'])
+                    ->assertForbidden()->assertJsonPath('meta.required', 'platform.customers.freeze');
+            }
+        }
+        $this->assertDatabaseCount('operation_files', 0);
+        $this->assertDatabaseCount('operation_file_events', 0);
     }
 }

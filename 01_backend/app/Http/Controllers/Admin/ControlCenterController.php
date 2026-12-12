@@ -22,6 +22,14 @@ final class ControlCenterController extends Controller
         return $this->page($request, 'home');
     }
 
+    private function requesterNames(array $ids): array
+    {
+        return \App\Models\User::query()->useWritePdo()->whereIn('id', array_unique($ids))
+            ->get(['id', 'f_name', 'l_name'])->mapWithKeys(fn ($u) => [
+                $u->id => trim($u->f_name.' '.$u->l_name) ?: 'موظف',
+            ])->all();
+    }
+
     public function quick(Request $request): JsonResponse
     {
         if (! $this->ready() || ! Schema::hasColumn('control_center_requests', 'desired_mode')) {
@@ -29,13 +37,22 @@ final class ControlCenterController extends Controller
         }
 
         $services = $this->controls->quickControls();
+        $actor = $request->user();
+        $names = $this->requesterNames(collect($services)->pluck('request.requested_by')->filter()->all());
         foreach ($services as &$service) {
+            if ($row = $service['request']) {
+                $row->name = $names[$row->requested_by] ?? 'موظف';
+                $row->details = route('admin.amial.control-center.emergency').'#decision-'.$row->id;
+                $row->can_cancel = (int) $row->requested_by === (int) $actor->id && $actor->hasPlatformPermission('platform.settings.update');
+            }
             $service['url'] = route('admin.amial.control-center.features.change', $service['key']);
         }
         unset($service);
 
         return response()->json([
             'services' => $services,
+            'owner' => $this->controls->isControlOwner($actor),
+            'verifiedDevice' => (bool) ($actor->two_factor_enabled && $actor->two_factor_confirmed_at),
             'canRequest' => $request->user()->hasPlatformPermission('platform.settings.update'),
         ])->header('Cache-Control', 'private, no-store');
     }
@@ -56,7 +73,7 @@ final class ControlCenterController extends Controller
         $ready = $this->ready();
 
         $requests = $ready
-            ? DB::table('control_center_requests')
+            ? DB::table('control_center_requests')->useWritePdo()
                 ->orderByRaw("CASE WHEN status = 'pending' AND expires_at > ? THEN 0 ELSE 1 END", [now()])
                 ->orderByDesc('created_at')->limit(40)->get()
             : collect();
@@ -71,6 +88,9 @@ final class ControlCenterController extends Controller
             'features' => $flags,
             'ready' => $ready,
             'requests' => $requests,
+            'requesterNames' => $this->requesterNames($requests->pluck('requested_by')->all()),
+            'owner' => $this->controls->isControlOwner($request->user()),
+            'hasAuthenticator' => (bool) ($request->user()->two_factor_enabled && $request->user()->two_factor_confirmed_at),
             'events' => $events,
             'connectedCount' => count(array_filter($flags, fn ($f) => $f['connected'])),
             'activeCount' => count(array_filter($flags, fn ($f) => $f['connected'] && $f['enabled'])),
@@ -88,6 +108,7 @@ final class ControlCenterController extends Controller
         }
 
         $data = $request->validate([
+            'owner_code' => ['sometimes', 'required', 'string', 'regex:/^[0-9]{6}$/D'],
             'expected_revision' => ['sometimes', 'integer', 'min:1'],
             'enabled' => ['required_without:mode', 'nullable', 'boolean'],
             'mode' => ['nullable', 'string', 'in:RUNNING,ENABLED,PAUSE_NEW,DRAIN_ONLY,MAINTENANCE,EMERGENCY_LOCK'],
@@ -108,7 +129,8 @@ final class ControlCenterController extends Controller
                 $enabledBool,
                 trim($data['reason']),
                 $explicitMode,
-                isset($data['expected_revision']) ? (int) $data['expected_revision'] : null
+                isset($data['expected_revision']) ? (int) $data['expected_revision'] : null,
+                $data['owner_code'] ?? null
             );
 
             return response()->json([
@@ -116,7 +138,7 @@ final class ControlCenterController extends Controller
                 'code' => strtoupper($result['state']),
                 'message' => match ($result['state']) {
                     'pending' => 'أُنشئ طلب الموافقة أو ما زال بانتظار الموافقة الثانية؛ لم يتغيّر وضع الخدمة.',
-                    'applied' => 'طُبّق التغيير وسُجّل أثره في سجل التدقيق.',
+                    'applied' => $enabledBool ? 'استؤنف استقبال العمليات الجديدة وسُجّل القرار.' : 'توقف استقبال العمليات الجديدة لهذه الخدمة وسُجّل القرار.',
                     default => 'الخدمة في الحالة المطلوبة بالفعل.',
                 },
                 'request_id' => $result['request_id'],
@@ -128,11 +150,29 @@ final class ControlCenterController extends Controller
         } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $e) {
             return $this->error('FEATURE_NOT_FOUND', 'لم يتم العثور على مفتاح الخدمة.', 404);
         } catch (\DomainException $e) {
+            if ($e->getMessage() === 'OWNER_VERIFY_UNAVAILABLE') {
+                return $this->error('OWNER_VERIFY_UNAVAILABLE', 'تعذّر التحقق من الرمز أو تجاوزت حد المحاولات. لم يطبّق القرار.', 503);
+            }
+            if ($e->getMessage() === 'OWNER_CODE_INVALID') {
+                return $this->error('OWNER_CODE_INVALID', 'تحقق من تفعيل المصادقة الثنائية واستخدم رمزًا جديدًا من تطبيق المصادقة.', 422);
+            }
             if ($e->getMessage() === 'STALE_CONTROL') {
                 return $this->error('STALE_CONTROL', 'تغير وضع الخدمة. حدّث الحالة وراجعها قبل اتخاذ القرار.', 409);
             }
             return $this->error($e->getMessage(), 'لا يمكن تنفيذ القرار: ' . $e->getMessage(), 409);
         }
+    }
+
+    public function cancel(Request $request, int $id): JsonResponse
+    {
+        $data = $request->validate(['reason'=>['required','string','min:20','max:1000']]);
+        try {
+            $this->controls->cancel($request->user(), $id, trim($data['reason']));
+        } catch (\DomainException $e) {
+            return $this->error($e->getMessage(), $e->getMessage() === 'REASON_REQUIRED'
+                ? 'اكتب سببًا من عشرين حرفًا على الأقل.' : 'انتهت المهلة أو سبق حسم هذا الطلب. حدّث الحالة.', 409);
+        }
+        return response()->json(['success'=>true, 'code'=>'CANCELLED', 'message'=>'أُلغي طلب التغيير وبقيت حالة الخدمة كما هي.']);
     }
 
     public function decide(Request $request, int $id): JsonResponse

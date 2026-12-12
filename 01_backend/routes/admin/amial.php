@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Controllers\Admin\AccountRecoveryController;
+use App\Http\Controllers\Admin\ReviewQueueController;
+use App\Http\Middleware\PlatformPermissionMiddleware;
 use App\Http\Controllers\Admin\AccountDossierPrintController;
 use App\Http\Controllers\Admin\AdminAmlController;
 use App\Http\Controllers\Admin\AdminCharityController;
@@ -74,6 +76,9 @@ Route::prefix('control-center')->name('control-center.')->group(function () {
     Route::post('/features/{key}', [$control, 'change'])
         ->where('key', '[a-z0-9_]+')
         ->middleware(['platform:platform.settings.update', 'throttle:12,1'])->name('features.change');
+    Route::post('/approvals/{id}/cancel', [$control, 'cancel'])
+        ->where('id', '[0-9]+')
+        ->middleware(['platform:platform.settings.update', 'throttle:12,1'])->name('approvals.cancel');
     Route::post('/approvals/{id}', [$control, 'decide'])
         ->where('id', '[0-9]+')
         ->middleware(['platform:platform.control.approve', 'throttle:12,1'])->name('approvals.decide');
@@ -1204,6 +1209,10 @@ Route::prefix('vault')->name('vault.')->group(function () {
 });
 
 Route::prefix('review-queue/{area}')->name('review.')->group(function () {
-    Route::get('/', [\App\Http\Controllers\Admin\ReviewQueueController::class,'index'])->name('index');
-    Route::post('/', [\App\Http\Controllers\Admin\ReviewQueueController::class,'save'])->middleware('throttle:20,1')->name('save');
+    Route::get('/', [ReviewQueueController::class, 'index'])
+        ->middleware('platform:'.PlatformPermissionMiddleware::REVIEW_READ)
+        ->name('index');
+    Route::post('/', [ReviewQueueController::class, 'save'])
+        ->middleware(['platform:'.PlatformPermissionMiddleware::REVIEW_WRITE, 'throttle:20,1'])
+        ->name('save');
 });
