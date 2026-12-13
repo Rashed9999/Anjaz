@@ -416,6 +416,8 @@
                     <td>${fmt(o.campaigns_count ?? o.total_campaigns)}</td>
                     <td>${fmt(o.total_collected ?? o.total_donations)}</td>
                     <td>
+                        <button type="button" class="btn btn-sm btn-outline-primary" data-org-details="${esc(o.org_ulid ?? o.ulid)}">عرض</button>
+                        ${['suspended', 'rejected'].includes(o.verification_status) ? `<button type="button" class="btn btn-sm btn-success" data-org-act="verify" data-ulid="${esc(o.org_ulid ?? o.ulid)}">إعادة التوثيق</button>` : ''}
                         ${o.verification_status === 'pending_verification' ? `<button class="btn btn-sm btn-success" data-org-act="verify" data-ulid="${esc(o.org_ulid ?? o.ulid)}">اعتماد</button>
                         <button class="btn btn-sm btn-outline-danger" data-org-act="reject" data-ulid="${esc(o.org_ulid ?? o.ulid)}">رفض</button>` : ''}
                         ${o.verification_status === 'verified' ? `<button class="btn btn-sm btn-outline-secondary" data-org-act="suspend" data-ulid="${esc(o.org_ulid ?? o.ulid)}">تعليق</button>` : ''}
@@ -596,6 +598,24 @@
         const org = e.target.closest('[data-org-act]');
         const camp = e.target.closest('[data-camp-act]');
         const donors = e.target.closest('[data-donors]');
+        const orgDetails = e.target.closest('[data-org-details]');
+        if (orgDetails) {
+            try {
+                const j = await api(`${base}/organizations/${encodeURIComponent(orgDetails.dataset.orgDetails)}`);
+                const o = j.meta?.organization;
+                if (!o) throw new Error('تعذّر قراءة تفاصيل الجمعية');
+                await amialDialog.show([
+                    o.name_ar, 'الترخيص: ' + (o.license_number ?? '—'),
+                    'الحالة: ' + (o.verification_status ?? '—'),
+                    'الحملات: ' + fmt(o.campaigns_count),
+                    'عمليات التبرع: ' + fmt(o.donations_count),
+                    'إجمالي التبرعات: ' + fmt(o.total_collected),
+                    'سبب الرفض: ' + (o.rejection_reason ?? '—'),
+                    'سبب التعليق: ' + (o.suspension_reason ?? '—')
+                ].join('\n'));
+            } catch (err) { await amialDialog.show(err.message); }
+            return;
+        }
 
         if (org) {
             const label = {verify: 'اعتماد', reject: 'رفض', suspend: 'تعليق'}[org.dataset.orgAct];
