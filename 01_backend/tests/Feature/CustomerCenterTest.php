@@ -163,13 +163,16 @@ class CustomerCenterTest extends TestCase
             'status' => KycDocument::STATUS_PENDING,
         ]);
 
-        app(\App\Services\Kyc\ProfileChangeRequestService::class)->open(
+        $service = app(\App\Services\Kyc\ProfileChangeRequestService::class);
+        $requestId = $service->open(
             $this->customer,
             'residence_governorate',
             $this->staff->id,
             'admin',
             'طلب العميل تحديث محافظة السكن بسبب انتقاله إلى عنوان جديد',
         );
+        // Only submitted requests belong in the reviewer queue.
+        $service->submit($requestId, $this->customer, 'صنعاء');
 
         $reviewer = $this->platformOperatorWithPermissions('967770003399', [
             'platform.customers.view',
@@ -249,13 +252,16 @@ class CustomerCenterTest extends TestCase
     /** @test */
     public function profile_change_queue_and_identity_state_are_audited_and_phone_is_masked(): void
     {
-        app(\App\Services\Kyc\ProfileChangeRequestService::class)->open(
+        $service = app(\App\Services\Kyc\ProfileChangeRequestService::class);
+        $requestId = $service->open(
             $this->customer,
             'residence_governorate',
             $this->staff->id,
             'admin',
             'طلب العميل تحديث محافظة السكن بسبب انتقاله إلى عنوان جديد',
         );
+        // Only submitted requests belong in the reviewer queue.
+        $service->submit($requestId, $this->customer, 'صنعاء');
 
         $reviewer = $this->platformOperatorWithPermissions('967770003397', [
             'platform.customers.kyc.view',
