@@ -94,7 +94,9 @@
                                             <select name="action" required class="form-select">
                                                 <option value="">اختر الإجراء</option>
                                                 @foreach(['revoke_sessions', 'freeze', 'require_kyc', 'escalate_risk'] as $actionKey)
-                                                    @php($definition = \App\Services\CustomerActionService::ACTIONS[$actionKey])
+                                                    @php
+                                                        $definition = \App\Services\CustomerActionService::ACTIONS[$actionKey];
+                                                    @endphp
                                                     @if(auth('user')->user()->hasPlatformPermission($definition[1]))
                                                         <option value="{{ $actionKey }}">{{ $definition[0] }}</option>
                                                     @endif
