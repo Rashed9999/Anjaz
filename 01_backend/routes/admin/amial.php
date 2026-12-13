@@ -1215,4 +1215,11 @@ Route::prefix('review-queue/{area}')->name('review.')->group(function () {
     Route::post('/', [ReviewQueueController::class, 'save'])
         ->middleware(['platform:'.PlatformPermissionMiddleware::REVIEW_WRITE, 'throttle:20,1'])
         ->name('save');
+    Route::post('/{id}/decision', [ReviewQueueController::class, 'decide'])
+        ->whereNumber('id')
+        ->middleware([
+            'platform:'.PlatformPermissionMiddleware::REVIEW_READ,
+            'platform:platform.approvals.decide',
+            'throttle:12,1',
+        ])->name('decide');
 });

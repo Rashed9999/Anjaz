@@ -65,7 +65,7 @@ final class ReviewQueueController extends Controller
     private const ACTIVE_STATES = ['investigating', 'escalated', 'awaiting_evidence', 'deferred'];
     private static function canDecide(User $actor, string $area): bool
     {
-        return self::allowed($actor, $area, true)
+        return self::allowed($actor, $area)
             && $actor->hasPlatformPermission('platform.approvals.decide');
     }
 
@@ -116,7 +116,7 @@ final class ReviewQueueController extends Controller
             'reference'=>['required','string','max:80','regex:/^[A-Za-z0-9][A-Za-z0-9_.:\/-]*$/D'],
             'revision'=>'required|integer|min:0','owner_id'=>'required|integer|min:1',
             'due_on'=>'required|date_format:Y-m-d','note'=>'required|string|min:10|max:500',
-            'action'=>'required|in:open,follow,request_info,defer,approve,reject,cancel,escalate,close,reopen',
+            'action'=>'required|in:open,follow,request_info,defer,cancel,escalate,close,reopen',
         ]);
         $id = DB::transaction(function () use ($area,$actor,$data) {
             $key = ['area'=>'review_'.$area,'reference'=>strtoupper($data['reference'])];
@@ -126,8 +126,6 @@ final class ReviewQueueController extends Controller
                 'state'=>match($action) {
                     'close'=>'closed',
                     'cancel'=>'cancelled',
-                    'approve'=>'approved',
-                    'reject'=>'rejected',
                     'defer'=>'deferred',
                     'request_info'=>'awaiting_evidence',
                     'escalate'=>'escalated',
@@ -161,14 +159,6 @@ final class ReviewQueueController extends Controller
                     throw ValidationException::withMessages(['revision'=>'هذا الملف حُسم نهائيًا. لا يمكن تغيير قراره.']);
                 }
 
-                if (in_array($action, ['approve','reject'], true)) {
-                    abort_unless(self::canDecide($actor,$area),403);
-                    abort_unless($makerId && (int)$makerId !== (int)$actor->id,403);
-                    // This decides the review file only, never the underlying financial/customer action.
-                    $values['owner_id'] = (int)$file->owner_id;
-                    $values['due_on'] = $file->due_on;
-                }
-
                 if ($action === 'cancel') {
                     abort_unless($makerId && (int)$makerId === (int)$actor->id,403);
                     $values['owner_id'] = (int)$file->owner_id;
@@ -189,7 +179,7 @@ final class ReviewQueueController extends Controller
             if ($action === 'defer' && $values['due_on'] <= today()->toDateString()) {
                 throw ValidationException::withMessages(['due_on'=>'التأجيل يتطلب موعد متابعة مستقبليًا.']);
             }
-            $reviewDecision = in_array($action, ['approve','reject','cancel'], true);
+            $reviewDecision = $action === 'cancel';
             $owner = $reviewDecision ? User::find($values['owner_id']) : User::findOrFail($values['owner_id']);
             if (! $reviewDecision) {
                 abort_unless(self::allowed($owner,$area,true),403);
@@ -216,8 +206,6 @@ final class ReviewQueueController extends Controller
             return $file->id;
         },3);
         $message = match ($data['action']) {
-            'approve'=>'اعتمد المراجع المستقل ملف المراجعة. لم تُنفذ حركة مالية أو تفعيل خدمة.',
-            'reject'=>'رُفض ملف المراجعة وسُجّل السبب. لم تُنفذ حركة مالية أو تفعيل خدمة.',
             'defer'=>'أُجّل الملف وحددت مهلة متابعة جديدة.',
             'request_info'=>'أُعيد الملف لاستكمال المعلومات من المسؤول.',
             'cancel'=>'ألغى منشئ الملف طلب المراجعة.',
@@ -227,4 +215,73 @@ final class ReviewQueueController extends Controller
         return redirect()->route('admin.amial.review.index',['area'=>$area,'file'=>$id,'filter'=>'all'])
             ->with('success',$message);
     }
+
+    /**
+     * Final review decision. A reviewer needs read access to this area and the
+     * independent approval permission; area write permission is not required.
+     * This closes the review file only and never executes the underlying domain action.
+     */
+    public function decide(Request $request, string $area, int $id)
+    {
+        $actor = $request->user();
+        abort_unless(self::canDecide($actor,$area),403);
+        $data = $request->validate([
+            'revision'=>'required|integer|min:1',
+            'decision'=>'required|in:approve,reject',
+            'note'=>'required|string|min:10|max:500',
+        ]);
+
+        DB::transaction(function () use ($area,$id,$actor,$data) {
+            $file = DB::table('operation_files')->useWritePdo()
+                ->where('area','review_'.$area)->where('id',$id)->lockForUpdate()->firstOrFail();
+
+            if ((int)$file->revision !== (int)$data['revision']) {
+                throw ValidationException::withMessages(['revision'=>'تغيّرت حالة الملف. حدّث الصفحة وراجع آخر قرار.']);
+            }
+            if (!in_array($file->state, self::ACTIVE_STATES, true)) {
+                throw ValidationException::withMessages(['revision'=>'هذا الملف حُسم نهائيًا. لا يمكن تغيير قراره.']);
+            }
+
+            $makerId = DB::table('operation_file_events')->where('file_id',$file->id)
+                ->where('action','open')->orderBy('id')->value('actor_id');
+            abort_unless($makerId && (int)$makerId !== (int)$actor->id,403);
+
+            $state = $data['decision'] === 'approve' ? 'approved' : 'rejected';
+            $after = ['state'=>$state,'revision'=>(int)$file->revision+1,'updated_at'=>now()];
+            DB::table('operation_files')->where('id',$file->id)->update($after);
+            DB::table('operation_file_events')->insert([
+                'file_id'=>$file->id,'actor_id'=>$actor->id,'action'=>$data['decision'],'note'=>$data['note'],
+                'created_at'=>now(),'updated_at'=>now(),
+            ]);
+
+            app(AuditService::class)->recordCritical([
+                'actor_type'=>'admin','actor_user_id'=>$actor->id,'subject_type'=>'operation_file',
+                'subject_id'=>$file->id,'action'=>'REVIEW_'.strtoupper($data['decision']),
+                'decision_code'=>strtoupper($state),'severity'=>'warning',
+                'reason'=>mb_substr($data['note'],0,240),
+                'context'=>[
+                    'area'=>'review_'.$area,'reference'=>$file->reference,
+                    'before'=>(array)$file,'after'=>$after,'maker_id'=>(int)$makerId,
+                ],
+            ]);
+
+            $owner = User::find($file->owner_id);
+            if ($owner && (bool)$owner->is_active && (int)$owner->id !== (int)$actor->id) {
+                AmialNotification::create([
+                    'user_id'=>$owner->id,'type'=>'operations_followup',
+                    'title'=>self::AREAS[$area][0],
+                    'body'=>'حُسم ملف المراجعة #'.$file->id.' بالحالة '.$state,
+                    'data'=>['area'=>$area,'file'=>$file->id],
+                ]);
+            }
+        },3);
+
+        $message = $data['decision'] === 'approve'
+            ? 'اعتمد المراجع المستقل نتيجة ملف المراجعة. لم تُنفذ حركة مالية أو تفعيل خدمة.'
+            : 'رُفضت نتيجة ملف المراجعة وسُجل السبب. لم تُنفذ حركة مالية أو تفعيل خدمة.';
+
+        return redirect()->route('admin.amial.review.index',['area'=>$area,'file'=>$id,'filter'=>'all'])
+            ->with('success',$message);
+    }
+
 }

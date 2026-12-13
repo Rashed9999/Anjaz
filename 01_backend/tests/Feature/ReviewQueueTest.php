@@ -74,6 +74,14 @@ class ReviewQueueTest extends TestCase
             }
             $this->assertSame($expected, $sets);
         }
+
+        $decisionRoute = $routes->getByName('admin.amial.review.decide');
+        $decisionSets = PlatformPermissionMiddleware::routePermissionSets($decisionRoute->gatherMiddleware());
+        $expectedDecisionSets = [];
+        foreach (ReviewQueueController::AREAS as [$title, $read, $change]) {
+            $expectedDecisionSets[] = ['platform.'.$read, 'platform.approvals.decide'];
+        }
+        $this->assertSame($expectedDecisionSets, $decisionSets);
     }
 
     public function test_review_save_requires_read_and_write_for_the_url_area_before_validation(): void
@@ -116,10 +124,10 @@ class ReviewQueueTest extends TestCase
             ->where('reference','CASE-APPROVE-1')->value('id');
         $this->assertNotNull($approvedId);
 
+        $decisionUrl = route('admin.amial.review.decide', ['area'=>'delivery','id'=>$approvedId]);
         // The maker cannot approve their own review file, even with admin permissions.
-        $this->actingAs($maker, 'user')->post($url, [
-            'reference'=>'CASE-APPROVE-1','revision'=>1,'owner_id'=>$maker->id,
-            'due_on'=>$due,'action'=>'approve','note'=>'Attempt self approval of this review case',
+        $this->actingAs($maker, 'user')->post($decisionUrl, [
+            'revision'=>1,'decision'=>'approve','note'=>'Attempt self approval of this review case',
         ])->assertForbidden();
 
         $this->actingAs($maker, 'user')->post($url, [
@@ -136,9 +144,8 @@ class ReviewQueueTest extends TestCase
         ])->assertRedirect();
         $this->assertDatabaseHas('operation_files', ['id'=>$approvedId,'state'=>'awaiting_evidence','revision'=>3]);
 
-        $this->actingAs($checker, 'user')->post($url, [
-            'reference'=>'CASE-APPROVE-1','revision'=>3,'owner_id'=>$maker->id,
-            'due_on'=>$due,'action'=>'approve','note'=>'Independent reviewer approves the review outcome',
+        $this->actingAs($checker, 'user')->post($decisionUrl, [
+            'revision'=>3,'decision'=>'approve','note'=>'Independent reviewer approves the review outcome',
         ])->assertRedirect();
         $this->assertDatabaseHas('operation_files', ['id'=>$approvedId,'state'=>'approved','revision'=>4]);
         $this->assertDatabaseHas('operation_file_events', ['file_id'=>$approvedId,'action'=>'approve']);
@@ -155,9 +162,9 @@ class ReviewQueueTest extends TestCase
         $rejectedId = DB::table('operation_files')->where('area','review_delivery')
             ->where('reference','CASE-REJECT-1')->value('id');
 
-        $this->actingAs($checker, 'user')->post($url, [
-            'reference'=>'CASE-REJECT-1','revision'=>1,'owner_id'=>$maker->id,
-            'due_on'=>$due,'action'=>'reject','note'=>'Reject the review outcome with a documented reason',
+        $rejectionUrl = route('admin.amial.review.decide', ['area'=>'delivery','id'=>$rejectedId]);
+        $this->actingAs($checker, 'user')->post($rejectionUrl, [
+            'revision'=>1,'decision'=>'reject','note'=>'Reject the review outcome with a documented reason',
         ])->assertRedirect();
         $this->assertDatabaseHas('operation_files', ['id'=>$rejectedId,'state'=>'rejected','revision'=>2]);
         $this->assertDatabaseHas('operation_file_events', ['file_id'=>$rejectedId,'action'=>'reject']);
@@ -193,7 +200,7 @@ class ReviewQueueTest extends TestCase
         $this->assertDatabaseHas('operation_files', ['id'=>$id,'state'=>'cancelled','revision'=>2]);
     }
 
-    public function test_approval_requires_the_explicit_approval_permission_in_addition_to_area_write(): void
+    public function test_approval_requires_the_explicit_approval_permission_even_when_area_is_writable(): void
     {
         $maker = $this->manager();
         $operator = User::factory()->create(['type'=>ADMIN_TYPE,'is_active'=>1]);
@@ -219,14 +226,40 @@ class ReviewQueueTest extends TestCase
             'due_on'=>$due,'action'=>'open','note'=>'Open a coverage review for permission testing',
         ])->assertRedirect();
 
-        $this->actingAs($operator, 'user')->post($url, [
-            'reference'=>'CASE-RBAC-1','revision'=>1,'owner_id'=>$maker->id,
-            'due_on'=>$due,'action'=>'approve','note'=>'Attempt approval without the explicit decision permission',
+        $decisionUrl = route('admin.amial.review.decide', ['area'=>'coverage','id'=>DB::table('operation_files')->where('area','review_coverage')->where('reference','CASE-RBAC-1')->value('id')]);
+        $this->actingAs($operator, 'user')->post($decisionUrl, [
+            'revision'=>1,'decision'=>'approve','note'=>'Attempt approval without the explicit decision permission',
         ])->assertForbidden();
 
         $id = DB::table('operation_files')->where('area','review_coverage')
             ->where('reference','CASE-RBAC-1')->value('id');
         $this->assertDatabaseHas('operation_files', ['id'=>$id,'state'=>'investigating','revision'=>1]);
+    }
+
+    public function test_supervisor_can_decide_with_read_and_approval_permissions_without_area_write(): void
+    {
+        $maker = $this->manager();
+        $checker = User::factory()->create(['type'=>ADMIN_TYPE,'is_active'=>1]);
+        app(PlatformRoleService::class)->assign($checker, PlatformRoleService::SUPERVISOR);
+        $checker->refresh();
+        $this->assertTrue($checker->hasPlatformPermission('platform.audit.view'));
+        $this->assertTrue($checker->hasPlatformPermission('platform.approvals.decide'));
+        $this->assertFalse($checker->hasPlatformPermission('platform.ops.retry'));
+
+        $this->actingAs($maker, 'user')->post(route('admin.amial.review.save','coverage'), [
+            'reference'=>'CASE-SUPERVISOR-1','revision'=>0,'owner_id'=>$maker->id,
+            'due_on'=>today()->addDays(2)->toDateString(),'action'=>'open',
+            'note'=>'Open a coverage review for independent supervisor decision',
+        ])->assertRedirect();
+        $id = DB::table('operation_files')->where('area','review_coverage')
+            ->where('reference','CASE-SUPERVISOR-1')->value('id');
+
+        $this->actingAs($checker, 'user')->post(
+            route('admin.amial.review.decide',['area'=>'coverage','id'=>$id]),
+            ['revision'=>1,'decision'=>'approve','note'=>'Supervisor approves after independent review'],
+        )->assertRedirect();
+
+        $this->assertDatabaseHas('operation_files', ['id'=>$id,'state'=>'approved','revision'=>2]);
     }
 
 }

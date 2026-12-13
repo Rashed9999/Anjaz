@@ -95,10 +95,6 @@
                                 <option value="request_info">طلب استكمال من المسؤول</option>
                                 <option value="defer">تأجيل إلى الموعد المحدد</option>
                                 <option value="escalate">تصعيد</option>
-                                @if($canDecide)
-                                    <option value="approve">موافقة على نتيجة المراجعة</option>
-                                    <option value="reject">رفض نتيجة المراجعة</option>
-                                @endif
                                 @if($canClose)
                                     <option value="close">إغلاق ملف المتابعة فقط</option>
                                 @endif
@@ -111,10 +107,24 @@
                     <label>السبب أو ملاحظات القرار
                         <textarea class="form-control" required minlength="10" maxlength="500" name="note" placeholder="لا تكتب رموز دخول أو بيانات هوية">{{ old('note') }}</textarea>
                     </label>
-                    @if($canDecide)
-                        <p class="small text-muted">الموافقة والرفض يتطلبان مراجعًا مختلفًا عن منشئ الملف وصلاحية الاعتماد المستقل.</p>
-                    @endif
                     <button class="btn btn-primary">تنفيذ الإجراء وتسجيله</button>
+                </form>
+            @endif
+            @if($canDecide)
+                <form class="card p-3 my-2 border-primary" method="post"
+                      action="{{ route('admin.amial.review.decide',[$area,$selected->id]) }}">
+                    @csrf
+                    <input type="hidden" name="revision" value="{{ $selected->revision }}">
+                    <h3 class="h6 mb-2">قرار المراجع المستقل</h3>
+                    <p class="small text-muted">يتطلب صلاحية الاعتماد ومراجعًا مختلفًا عن منشئ الملف. القرار يحسم ملف المراجعة فقط ولا ينفّذ دفعًا أو تغييرًا في النظام الأصلي.</p>
+                    <label>سبب الموافقة أو الرفض
+                        <textarea class="form-control" required minlength="10" maxlength="500" name="note"
+                                  placeholder="اكتب سببًا واضحًا يمكن مراجعته لاحقًا">{{ old('note') }}</textarea>
+                    </label>
+                    <div class="d-flex flex-wrap gap-2 mt-3">
+                        <button class="btn btn-success" name="decision" value="approve">موافقة</button>
+                        <button class="btn btn-danger" name="decision" value="reject">رفض</button>
+                    </div>
                 </form>
             @endif
             @foreach($history as $event)
