@@ -7,6 +7,7 @@ use App\Http\Middleware\PlatformPermissionMiddleware;
 use App\Services\PlatformTabAccessService;
 use App\Models\User;
 use App\Services\PlatformRoleService;
+use App\Services\PlatformTabAccessService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
@@ -204,19 +205,18 @@ class ReviewQueueTest extends TestCase
     {
         $maker = $this->manager();
         $operator = User::factory()->create(['type'=>ADMIN_TYPE,'is_active'=>1]);
-        app(PlatformRoleService::class)->assign($operator, PlatformRoleService::MAINTENANCE);
-        $auditPermissionId = DB::table('permissions')->where('code','platform.audit.view')->value('id');
-        $this->assertNotNull($auditPermissionId);
-        DB::table('admin_user_permissions')->insert([
-            'user_id'=>$operator->id,
-            'permission_id'=>$auditPermissionId,
-            'granted_by_user_id'=>$maker->id,
-            'created_at'=>now(),
-            'updated_at'=>now(),
-        ]);
-        $operator->refresh();
+        // Direct grants switch this account to the same per-permission mode used
+        // by the production operator-access screen. Do not mix role grants with
+        // manually inserted rows: User::hasPlatformPermission intentionally reads
+        // one authoritative source per operator.
+        app(PlatformTabAccessService::class)->sync(
+            $operator, [], $maker->id,
+            ['platform.audit.view','platform.ops.retry'],
+        );
+        $operator = $operator->fresh();
         $this->assertTrue($operator->hasPlatformPermission('platform.audit.view'));
         $this->assertTrue($operator->hasPlatformPermission('platform.ops.retry'));
+        $this->assertTrue(ReviewQueueController::allowed($operator, 'coverage', true));
         $this->assertFalse($operator->hasPlatformPermission('platform.approvals.decide'));
 
         $url = route('admin.amial.review.save', 'coverage');
