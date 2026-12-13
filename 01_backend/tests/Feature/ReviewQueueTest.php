@@ -262,4 +262,26 @@ class ReviewQueueTest extends TestCase
         $this->assertDatabaseHas('operation_files', ['id'=>$id,'state'=>'approved','revision'=>2]);
     }
 
+    public function test_review_case_without_a_recorded_maker_cannot_be_decided(): void
+    {
+        $checker = $this->manager();
+        $id = DB::table('operation_files')->insertGetId([
+            'area'=>'review_coverage',
+            'reference'=>'LEGACY-NO-MAKER',
+            'owner_id'=>$checker->id,
+            'state'=>'investigating',
+            'revision'=>1,
+            'due_on'=>today()->addDay()->toDateString(),
+            'created_at'=>now(),
+            'updated_at'=>now(),
+        ]);
+
+        $this->actingAs($checker, 'user')->post(
+            route('admin.amial.review.decide',['area'=>'coverage','id'=>$id]),
+            ['revision'=>1,'decision'=>'approve','note'=>'Attempt to decide a case without maker evidence'],
+        )->assertForbidden();
+
+        $this->assertDatabaseHas('operation_files', ['id'=>$id,'state'=>'investigating','revision'=>1]);
+    }
+
 }

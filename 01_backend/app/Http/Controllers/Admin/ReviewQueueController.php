@@ -94,7 +94,8 @@ final class ReviewQueueController extends Controller
         $makerId = $selected
             ? DB::table('operation_file_events')->useWritePdo()->where('file_id',$selected->id)->where('action','open')->orderBy('id')->value('actor_id')
             : null;
-        $isMaker = $selected && (int)$makerId === (int)$actor->id;
+        // Missing origin evidence fails closed: no one may decide an unproven case.
+        $isMaker = $selected && (! $makerId || (int)$makerId === (int)$actor->id);
         $isActive = $selected && in_array($selected->state, self::ACTIVE_STATES, true);
         $canDecide = (bool)($isActive && ! $isMaker && self::canDecide($actor,$area));
         $canCancel = (bool)($isActive && $isMaker && $canWrite);
