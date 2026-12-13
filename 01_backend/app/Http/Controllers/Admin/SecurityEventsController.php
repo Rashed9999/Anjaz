@@ -4,7 +4,6 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\AccountSecurityEvent;
-use App\Models\User;
 use Illuminate\Http\Request;
 
 /**
@@ -21,15 +20,21 @@ class SecurityEventsController extends Controller
 {
     public function index(Request $request)
     {
+        $filters = $request->validate([
+            'user_id' => 'nullable|integer|min:1',
+            'event_type' => 'nullable|string|max:100',
+            'severity' => 'nullable|in:info,notice,warning,critical',
+        ]);
+
         $query = AccountSecurityEvent::query()->with('user')->orderByDesc('id');
 
-        if ($userId = $request->query('user_id')) {
+        if ($userId = ($filters['user_id'] ?? null)) {
             $query->where('user_id', (int)$userId);
         }
-        if ($type = $request->query('event_type')) {
+        if ($type = ($filters['event_type'] ?? null)) {
             $query->where('event_type', 'like', "%{$type}%");
         }
-        if ($severity = $request->query('severity')) {
+        if ($severity = ($filters['severity'] ?? null)) {
             $query->where('severity', $severity);
         }
 
@@ -41,14 +46,14 @@ class SecurityEventsController extends Controller
             ->selectRaw('user_id, COUNT(*) as failed_count')
             ->groupBy('user_id')
             ->orderByDesc('failed_count')
-            ->having('failed_count', '>', 3)
+            ->havingRaw('COUNT(*) > ?', [3])
             ->limit(10)
             ->get();
 
         return view('admin-views.amial.security_events.index', [
             'events' => $events,
             'suspicious_users' => $suspiciousUsers,
-            'filters' => $request->only(['user_id', 'event_type', 'severity']),
+            'filters' => $filters,
         ]);
     }
 }
