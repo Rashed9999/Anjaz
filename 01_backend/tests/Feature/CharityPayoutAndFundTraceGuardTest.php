@@ -129,6 +129,20 @@ class CharityPayoutAndFundTraceGuardTest extends TestCase
             ->assertOk()->assertJsonCount(0, 'meta.items');
     }
 
+    public function test_suspending_an_organization_pauses_campaigns_and_removes_them_from_accepting_queries(): void
+    {
+        $this->pendingSettlement();
+        $campaign = $this->org->campaigns()->firstOrFail();
+        $this->assertTrue(CharityCampaign::acceptingDonations()->whereKey($campaign->id)->exists());
+        $this->org->update(['is_active' => false]);
+        $this->assertFalse(CharityCampaign::acceptingDonations()->whereKey($campaign->id)->exists());
+        $this->org->update(['is_active' => true]);
+        $this->charity->suspendOrganization($this->org, $this->admin, 'سبب تعليق الجمعية للاختبار');
+        $this->assertSame('suspended', $this->org->fresh()->verification_status);
+        $this->assertSame('paused', $campaign->fresh()->status);
+        $this->assertFalse(CharityCampaign::acceptingDonations()->whereKey($campaign->id)->exists());
+    }
+
     private function escrowBalance(): string
     {
         $account = LedgerAccount::where('account_code', 'like', '%CHARITY_ESCROW%')->first()
