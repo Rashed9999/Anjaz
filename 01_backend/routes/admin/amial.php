@@ -209,6 +209,7 @@ Route::prefix('charity')->name('charity.')
     ->middleware(['platform:platform.transactions.view', 'amial.idempotency'])
     ->group(function () {
     Route::view('/', 'admin-views.amial.charity.index')->name('page');
+    Route::get('/dashboard', [AdminCharityController::class, 'dashboard'])->name('dashboard');
 
     Route::get('/organizations', [AdminCharityController::class, 'indexOrgs'])->name('orgs.index');
     Route::post('/organizations', [AdminCharityController::class, 'createOrg'])
