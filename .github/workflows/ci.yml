@@ -285,6 +285,16 @@ jobs:
         working-directory: 01_backend
         run: php artisan test --compact tests/Feature/FeeReconcileTest.php tests/Feature/ProfitReportTest.php tests/Feature/PlatformProfitDistributionTest.php
 
+      - name: اختبار مستقل لطابور المراجعة — المجموعة الرابعة
+        working-directory: 01_backend
+        run: |
+          php artisan test --log-junit=review_queue_report.xml tests/Feature/ReviewQueueTest.php > review_queue_report.txt 2>&1 || {
+            echo '::error::فشلت اختبارات طابور المراجعة — تقرير JUnit محفوظ.'
+            tail -n 160 review_queue_report.txt
+            exit 1
+          }
+          tail -n 20 review_queue_report.txt
+
       - name: تشغيل كل اختبارات الخادم
         working-directory: 01_backend
         run: |
@@ -309,6 +319,19 @@ jobs:
           }
           tail -n 20 phpunit_report.txt
 
+      # Preserve actionable diagnostics even when an earlier test step fails.
+      - name: حفظ تقارير PHPUnit حتى عند الفشل
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-reports-${{ github.run_id }}
+          path: |
+            01_backend/phpunit_report.xml
+            01_backend/phpunit_report.txt
+            01_backend/review_queue_report.xml
+            01_backend/review_queue_report.txt
+          if-no-files-found: warn
+          retention-days: 14
 
       # A bounded, synthetic concurrency probe. This runs only against the
       # disposable MySQL service above; it never targets production.
