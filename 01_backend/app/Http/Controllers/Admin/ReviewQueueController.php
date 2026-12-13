@@ -92,7 +92,7 @@ final class ReviewQueueController extends Controller
         $files = $query->orderBy('due_on')->orderBy('id')->paginate(20)->withQueryString();
         $canWrite = self::allowed($actor,$area,true);
         $makerId = $selected
-            ? DB::table('operation_file_events')->where('file_id',$selected->id)->where('action','open')->orderBy('id')->value('actor_id')
+            ? DB::table('operation_file_events')->useWritePdo()->where('file_id',$selected->id)->where('action','open')->orderBy('id')->value('actor_id')
             : null;
         $isMaker = $selected && (int)$makerId === (int)$actor->id;
         $isActive = $selected && in_array($selected->state, self::ACTIVE_STATES, true);
@@ -148,7 +148,7 @@ final class ReviewQueueController extends Controller
                     throw ValidationException::withMessages(['revision'=>'تغيّرت حالة الملف. حدّث الصفحة وراجع آخر قرار.']);
                 }
                 $before = (array)$file;
-                $makerId = DB::table('operation_file_events')->where('file_id',$file->id)
+                $makerId = DB::table('operation_file_events')->useWritePdo()->where('file_id',$file->id)
                     ->where('action','open')->orderBy('id')->value('actor_id');
 
                 if ($action === 'reopen') {
@@ -242,7 +242,7 @@ final class ReviewQueueController extends Controller
                 throw ValidationException::withMessages(['revision'=>'هذا الملف حُسم نهائيًا. لا يمكن تغيير قراره.']);
             }
 
-            $makerId = DB::table('operation_file_events')->where('file_id',$file->id)
+            $makerId = DB::table('operation_file_events')->useWritePdo()->where('file_id',$file->id)
                 ->where('action','open')->orderBy('id')->value('actor_id');
             abort_unless($makerId && (int)$makerId !== (int)$actor->id,403);
 
