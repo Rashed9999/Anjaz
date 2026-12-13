@@ -347,16 +347,33 @@
     }
 
     async function loadVerifiedOrgsDropdown() {
+        const selects = ['camp-org', 'settle-org'].map(id => document.getElementById(id));
         try {
-            const j = await api(`${base}/organizations?status=verified`);
-            const list = pick(j, 'organizations', 'items', 'orgs')
-                .filter(o => o.verification_status === 'verified');
+            const list = [];
+            let page = 1;
+            let last = 1;
+            do {
+                const j = await api(`${base}/organizations?status=verified&page=${page}`);
+                list.push(...pick(j, 'organizations', 'items', 'orgs').filter(o => o.verification_status === 'verified' && o.is_active !== false));
+                const p = j.meta?.pagination ?? j.pagination;
+                last = Math.max(1, Math.ceil(Number(p?.total ?? 0) / Number(p?.per_page || 20)));
+                page++;
+            } while (page <= last);
             const opts = list.length
                 ? list.map(o => `<option value="${esc(o.org_ulid ?? o.ulid)}">${esc(o.name_ar ?? o.name)}</option>`).join('')
                 : '<option value="">— لا جمعيات موثّقة بعد —</option>';
-            document.getElementById('camp-org').innerHTML = opts;
-            document.getElementById('settle-org').innerHTML = opts;
-        } catch (_) {}
+            for (const el of selects) {
+                const previous = el.value;
+                el.innerHTML = opts;
+                if ([...el.options].some(o => o.value === previous)) el.value = previous;
+                el.disabled = !list.length;
+            }
+        } catch (e) {
+            for (const el of selects) {
+                el.innerHTML = `<option value="">تعذّر تحميل الجمعيات: ${esc(e.message)}</option>`;
+                el.disabled = true;
+            }
+        }
     }
 
     async function api(url, opts = {}) {
@@ -533,14 +550,14 @@
         }
     }
 
-    async function loadDonorsModal(campaignUlid, showModal = true) {
+    async function loadDonorsModal(campaignUlid, showModal = true, page = 1) {
         const body = document.getElementById('donors-body');
         body.innerHTML = 'جارٍ التحميل…';
         if (showModal) {
             bootstrap.Modal.getOrCreateInstance(document.getElementById('donors-modal')).show();
         }
         try {
-            const j = await api(`${base}/campaigns/${campaignUlid}/donors`);
+            const j = await api(`${base}/campaigns/${campaignUlid}/donors?page=${page}`);
             const d = j.meta ?? j.data ?? j;
             const list = d.donors ?? [];
 
@@ -566,7 +583,9 @@
                             ? `<button type="button" class="btn btn-sm btn-outline-danger" data-refund-donation="${esc(x.ulid)}" data-campaign-ulid="${esc(campaignUlid)}">استرداد</button>`
                             : '<span class="text-muted small">—</span>'}</td>
                     </tr>`).join('')}</tbody></table></div>`
-                : '<div class="text-muted">لا متبرّعين بعد</div>'}`;
+                : '<div class="text-muted">لا متبرّعين بعد</div>'}
+                <div id="charity-donors-pagination" class="d-flex justify-content-between align-items-center mt-2"></div>`;
+            renderPagination('charity-donors-pagination', {...d.pagination, per_page: 50}, p => loadDonorsModal(campaignUlid, false, p));
         } catch (err) {
             body.innerHTML = `<div class="alert alert-danger mb-0">${esc(err.message)}</div>`;
         }
@@ -588,7 +607,7 @@
                 if (!reason || reason.trim().length < 10) return;
             }
             try { await api(`${base}/organizations/${org.dataset.ulid}/${org.dataset.orgAct}`, {method: 'POST', body: JSON.stringify(reason ? {reason: reason.trim()} : {})});
-                  await amialDialog.show('تمّ'); loadOrgs(); }
+                  await amialDialog.show('تمّ'); loadOrgs(); loadCamps(); loadDashboard(); }
             catch (err) { await amialDialog.show(err.message); }
         }
 
@@ -605,7 +624,7 @@
                 if (!reason || reason.trim().length < 10) return;
             }
             try { await api(`${base}/campaigns/${camp.dataset.ulid}/${camp.dataset.campAct}`, {method: 'POST', body: JSON.stringify(reason ? {reason: reason.trim()} : {})});
-                  await amialDialog.show('تمّ'); loadCamps(); }
+                  await amialDialog.show('تمّ'); loadCamps(); loadDashboard(); }
             catch (err) { await amialDialog.show(err.message); }
         }
 
