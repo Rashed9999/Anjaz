@@ -22,6 +22,13 @@
 <div class="content container-fluid" dir="rtl">
     <h4 class="fw-bold mb-3" style="color:var(--amial-primary)">🎗️ {{ translate('لوحة التبرعات — الجمعيات الخيرية') }}</h4>
 
+    <div class="row g-2 mb-3" id="charity-dashboard" aria-live="polite">
+        <div class="col-6 col-lg-3"><div class="card card-body"><small>الحملات المتاحة للتبرع</small><h4 id="charity-active">—</h4></div></div>
+        <div class="col-6 col-lg-3"><div class="card card-body"><small>إجمالي الحملات</small><h4 id="charity-campaigns">—</h4></div></div>
+        <div class="col-6 col-lg-3"><div class="card card-body"><small>عدد المتبرعين الفريدين</small><h4 id="charity-donors">—</h4></div></div>
+        <div class="col-6 col-lg-3"><div class="card card-body"><small>التبرعات المكتملة حسب المنطقة</small><div id="charity-totals">—</div></div></div>
+        <div class="col-12 text-danger small" id="charity-dashboard-error"></div>
+    </div>
     <ul class="nav nav-tabs mb-3" role="tablist">
         <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tab-orgs" type="button">الجمعيات</button></li>
         <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-camps" type="button">الحملات</button></li>
@@ -168,6 +175,13 @@
 
             <div class="card">
                 <div class="card-header"><h5 class="card-header-title mb-0">الحملات</h5></div>
+                <div class="card-body">
+                    <form id="charity-campaign-search" class="row g-2">
+                        <div class="col"><input class="form-control" name="q" maxlength="200" placeholder="بحث باسم الحملة أو رقمها" aria-label="بحث الحملات"></div>
+                        <div class="col-auto"><button class="btn btn-primary" type="submit">بحث</button></div>
+                        <div class="col-auto"><button class="btn btn-outline-secondary" type="reset">مسح البحث</button></div>
+                    </form>
+                </div>
                 <div class="table-responsive">
                     <table class="table align-middle mb-0" id="campsTable">
                         <thead class="thead-light"><tr>
@@ -307,6 +321,7 @@
     let orgs = [];
     let orgsPage = 1;
     let campsPage = 1;
+    let campaignSearch = '';
     let settlePage = 1;
 
     function renderPagination(containerId, pag, onPage) {
@@ -403,7 +418,7 @@
         campsPage = page;
         const tb = document.querySelector('#campsTable tbody');
         try {
-            const j = await api(`${base}/campaigns?page=${page}`);
+            const j = await api(`${base}/campaigns?page=${page}&q=${encodeURIComponent(campaignSearch)}`);
             const camps = pick(j, 'campaigns', 'items');
 
             tb.innerHTML = camps.length ? camps.map(c => {
@@ -612,7 +627,7 @@
                 });
                 await amialDialog.show('تم استرداد التبرع بنجاح');
                 await loadDonorsModal(campaignUlid, false);
-                loadCamps();
+                loadCamps(); loadDashboard();
             } catch (err) {
                 await amialDialog.show(err.message);
             }
@@ -778,7 +793,7 @@
             document.getElementById('camp-cover-url').value = '';
             document.getElementById('camp-cover-preview').innerHTML = '';
             document.getElementById('camp-gallery-preview').innerHTML = '';
-            loadCamps();
+            loadCamps(); loadDashboard();
         } catch (err) { await amialDialog.show(err.message); }
     });
 
@@ -813,6 +828,35 @@
         } catch (err) { await amialDialog.show(err.message); }
     });
 
+    async function loadDashboard() {
+        const error = document.getElementById('charity-dashboard-error');
+        try {
+            const j = await api(`${base}/dashboard`);
+            const d = j.meta ?? j.data ?? {};
+            document.getElementById('charity-active').textContent = fmt(d.accepting_campaigns);
+            document.getElementById('charity-campaigns').textContent = fmt(d.campaigns);
+            document.getElementById('charity-donors').textContent = fmt(d.donors);
+            document.getElementById('charity-totals').textContent = (d.totals_by_zone ?? [])
+                .map(row => (row.zone_code ?? 'غير محدد') + ': ' + fmt(row.gross_amount)).join(' | ') || '0';
+            error.textContent = '';
+        } catch (e) {
+            for (const id of ['charity-active', 'charity-campaigns', 'charity-donors', 'charity-totals']) {
+                document.getElementById(id).textContent = '—';
+            }
+            error.textContent = e.message;
+        }
+    }
+    const searchForm = document.getElementById('charity-campaign-search');
+    searchForm.addEventListener('submit', e => {
+        e.preventDefault();
+        campaignSearch = searchForm.elements.q.value.trim();
+        loadCamps(1);
+    });
+    searchForm.addEventListener('reset', () => {
+        campaignSearch = '';
+        loadCamps(1);
+    });
+    loadDashboard();
     loadOrgs(); loadCamps(); loadCats(); loadSettlements();
 })();
 </script>
