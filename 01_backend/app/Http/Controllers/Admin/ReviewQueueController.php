@@ -62,25 +62,52 @@ final class ReviewQueueController extends Controller
         return true;
     }
 
+    private const ACTIVE_STATES = ['investigating', 'escalated', 'awaiting_evidence', 'deferred'];
+    private const FINAL_STATES = ['approved', 'rejected', 'cancelled', 'closed'];
+
+    private static function canDecide(User $actor, string $area): bool
+    {
+        return self::allowed($actor, $area, true)
+            && $actor->hasPlatformPermission('platform.approvals.decide');
+    }
+
     public function index(Request $request, string $area)
     {
         $actor = $request->user();
         abort_unless(self::allowed($actor, $area), 403);
-        $request->validate(['filter'=>'nullable|in:all,open,late,mine,escalated','file'=>'nullable|integer|min:1']);
+        $request->validate([
+            'filter'=>'nullable|in:all,open,late,mine,escalated,awaiting_evidence,deferred,approved,rejected,cancelled,closed',
+            'file'=>'nullable|integer|min:1',
+        ]);
         $query = DB::table('operation_files')->useWritePdo()->where('area', 'review_'.$area);
         $selected = $request->filled('file') ? (clone $query)->where('id',$request->integer('file'))->firstOrFail() : null;
         $history = $selected ? DB::table('operation_file_events')->useWritePdo()->where('file_id',$selected->id)->orderByDesc('id')->get() : collect();
         $filter = $request->input('filter','open');
-        if ($filter !== 'all') $query->where('state','!=','closed');
-        if ($filter === 'mine') $query->where('owner_id',$actor->id);
-        if ($filter === 'late') $query->where('due_on','<',today()->toDateString());
-        if ($filter === 'escalated') $query->where('state','escalated');
+        if ($filter === 'open' || $filter === 'mine') {
+            $query->whereIn('state', self::ACTIVE_STATES);
+            if ($filter === 'mine') $query->where('owner_id',$actor->id);
+        } elseif ($filter === 'late') {
+            $query->whereIn('state', self::ACTIVE_STATES)->where('due_on','<',today()->toDateString());
+        } elseif ($filter !== 'all') {
+            $query->where('state',$filter);
+        }
         $files = $query->orderBy('due_on')->orderBy('id')->paginate(20)->withQueryString();
         $canWrite = self::allowed($actor,$area,true);
+        $makerId = $selected
+            ? DB::table('operation_file_events')->where('file_id',$selected->id)->where('action','open')->orderBy('id')->value('actor_id')
+            : null;
+        $isMaker = $selected && (int)$makerId === (int)$actor->id;
+        $isActive = $selected && in_array($selected->state, self::ACTIVE_STATES, true);
+        $canDecide = (bool)($isActive && ! $isMaker && self::canDecide($actor,$area));
+        $canCancel = (bool)($isActive && $isMaker && $canWrite);
+        $canClose = (bool)($isActive && (int)$selected->owner_id === (int)$actor->id && $canWrite);
+        $canReopen = (bool)($selected && $selected->state === 'closed' && $canWrite);
         $title = self::AREAS[$area][0];
         $staff = $canWrite ? User::where('type',ADMIN_TYPE)->where('is_active',1)->get(['id','type','is_active','f_name','l_name'])->filter(fn (User $user) => self::allowed($user,$area,true)) : collect();
-        return response()->view('admin-views.amial.review-queue',compact('actor','area','title','filter','files','selected','history','canWrite','staff'))
-            ->header('Cache-Control','no-store, private');
+        return response()->view('admin-views.amial.review-queue',compact(
+            'actor','area','title','filter','files','selected','history','canWrite','staff',
+            'makerId','isMaker','canDecide','canCancel','canClose','canReopen'
+        ))->header('Cache-Control','no-store, private');
     }
 
     public function save(Request $request, string $area)
@@ -91,14 +118,27 @@ final class ReviewQueueController extends Controller
             'reference'=>['required','string','max:80','regex:/^[A-Za-z0-9][A-Za-z0-9_.:\/-]*$/D'],
             'revision'=>'required|integer|min:0','owner_id'=>'required|integer|min:1',
             'due_on'=>'required|date_format:Y-m-d','note'=>'required|string|min:10|max:500',
-            'action'=>'required|in:open,follow,escalate,close,reopen',
+            'action'=>'required|in:open,follow,request_info,defer,approve,reject,cancel,escalate,close,reopen',
         ]);
         $id = DB::transaction(function () use ($area,$actor,$data) {
             $key = ['area'=>'review_'.$area,'reference'=>strtoupper($data['reference'])];
             $action = $data['action'];
-            $values = ['owner_id'=>(int)$data['owner_id'],'state'=>match($action) {
-                'close'=>'closed','escalate'=>'escalated',default=>'investigating',
-            },'revision'=>(int)$data['revision']+1,'due_on'=>$data['due_on'],'updated_at'=>now()];
+            $values = [
+                'owner_id'=>(int)$data['owner_id'],
+                'state'=>match($action) {
+                    'close'=>'closed',
+                    'cancel'=>'cancelled',
+                    'approve'=>'approved',
+                    'reject'=>'rejected',
+                    'defer'=>'deferred',
+                    'request_info'=>'awaiting_evidence',
+                    'escalate'=>'escalated',
+                    default=>'investigating',
+                },
+                'revision'=>(int)$data['revision']+1,
+                'due_on'=>$data['due_on'],
+                'updated_at'=>now(),
+            ];
             $before = null;
             if ($action === 'open') {
                 if ($values['revision'] !== 1 || !DB::table('operation_files')->insertOrIgnore($key+$values+['created_at'=>now()])) {
@@ -106,19 +146,50 @@ final class ReviewQueueController extends Controller
                 }
             }
             $file = DB::table('operation_files')->where($key)->lockForUpdate()->firstOrFail();
+            $makerId = null;
             if ($action !== 'open') {
-                if ((int)$file->revision !== (int)$data['revision'] || (($file->state === 'closed') !== ($action === 'reopen'))) {
-                    throw ValidationException::withMessages(['revision'=>'تغيّرت حالة الملف. راجع آخر قرار قبل المتابعة.']);
+                if ((int)$file->revision !== (int)$data['revision']) {
+                    throw ValidationException::withMessages(['revision'=>'تغيّرت حالة الملف. حدّث الصفحة وراجع آخر قرار.']);
                 }
                 $before = (array)$file;
+                $makerId = DB::table('operation_file_events')->where('file_id',$file->id)
+                    ->where('action','open')->orderBy('id')->value('actor_id');
+
+                if ($action === 'reopen') {
+                    if ($file->state !== 'closed') {
+                        throw ValidationException::withMessages(['revision'=>'لا يمكن إعادة فتح ملف إلا بعد إغلاقه.']);
+                    }
+                } elseif (!in_array($file->state, self::ACTIVE_STATES, true)) {
+                    throw ValidationException::withMessages(['revision'=>'هذا الملف حُسم نهائيًا. لا يمكن تغيير قراره.']);
+                }
+
+                if (in_array($action, ['approve','reject'], true)) {
+                    abort_unless(self::canDecide($actor,$area),403);
+                    abort_unless($makerId && (int)$makerId !== (int)$actor->id,403);
+                    // This decides the review file only, never the underlying financial/customer action.
+                    $values['owner_id'] = (int)$file->owner_id;
+                    $values['due_on'] = $file->due_on;
+                }
+
+                if ($action === 'cancel') {
+                    abort_unless($makerId && (int)$makerId === (int)$actor->id,403);
+                    $values['owner_id'] = (int)$file->owner_id;
+                    $values['due_on'] = $file->due_on;
+                }
+
                 if ($action === 'close') {
                     abort_unless((int)$file->owner_id === (int)$actor->id,403);
                     $values['due_on'] = $file->due_on;
                     $values['owner_id'] = $actor->id;
                 }
             }
-            if ($action !== 'close' && $values['due_on'] < today()->toDateString()) {
+
+            if (!in_array($action, ['close','approve','reject','cancel'], true)
+                && $values['due_on'] < today()->toDateString()) {
                 throw ValidationException::withMessages(['due_on'=>'اختر موعدًا اليوم أو بعده.']);
+            }
+            if ($action === 'defer' && $values['due_on'] <= today()->toDateString()) {
+                throw ValidationException::withMessages(['due_on'=>'التأجيل يتطلب موعد متابعة مستقبليًا.']);
             }
             $owner = User::findOrFail($values['owner_id']);
             abort_unless(self::allowed($owner,$area,true),403);
@@ -131,16 +202,26 @@ final class ReviewQueueController extends Controller
                 'actor_type'=>'admin','actor_user_id'=>$actor->id,'subject_type'=>'operation_file',
                 'subject_id'=>$file->id,'action'=>'REVIEW_'.strtoupper($action),'decision_code'=>strtoupper($values['state']),
                 'severity'=>'warning','reason'=>mb_substr($data['note'],0,240),
-                'context'=>$key+['before'=>$before,'after'=>$values],
+                'context'=>$key+['before'=>$before,'after'=>$values,'maker_id'=>$makerId ?? null],
             ]);
-            if ((int)$owner->id !== (int)$actor->id || $action === 'escalate') {
+            if ((int)$owner->id !== (int)$actor->id
+                || in_array($action,['escalate','approve','reject','defer','request_info'],true)) {
                 AmialNotification::create(['user_id'=>$owner->id,'type'=>'operations_followup',
                     'title'=>self::AREAS[$area][0],'body'=>'ملف #'.$file->id.' · المهلة '.$values['due_on'],
                     'data'=>['area'=>$area,'file'=>$file->id]]);
             }
             return $file->id;
         },3);
+        $message = match ($data['action']) {
+            'approve'=>'اعتمد المراجع المستقل ملف المراجعة. لم تُنفذ حركة مالية أو تفعيل خدمة.',
+            'reject'=>'رُفض ملف المراجعة وسُجّل السبب. لم تُنفذ حركة مالية أو تفعيل خدمة.',
+            'defer'=>'أُجّل الملف وحددت مهلة متابعة جديدة.',
+            'request_info'=>'أُعيد الملف لاستكمال المعلومات من المسؤول.',
+            'cancel'=>'ألغى منشئ الملف طلب المراجعة.',
+            default=>'حُفظ قرار المتابعة في السجل.',
+        };
+
         return redirect()->route('admin.amial.review.index',['area'=>$area,'file'=>$id,'filter'=>'all'])
-            ->with('success','حُفظ قرار المتابعة في السجل.');
+            ->with('success',$message);
     }
 }

@@ -2,14 +2,47 @@
 @section('title',$title)
 @section('content')
 @php
-    $states = ['investigating'=>'قيد المتابعة','escalated'=>'مصعّد','closed'=>'مغلق'];
-    $actions = ['open'=>'فتح ملف','follow'=>'تحديث المتابعة','escalate'=>'تصعيد','close'=>'إغلاق','reopen'=>'إعادة فتح'];
+    $states = [
+        'investigating'=>'قيد المراجعة',
+        'awaiting_evidence'=>'بانتظار الاستكمال',
+        'deferred'=>'مؤجل',
+        'escalated'=>'مصعّد',
+        'approved'=>'مقبول',
+        'rejected'=>'مرفوض',
+        'cancelled'=>'ملغي',
+        'closed'=>'مغلق',
+    ];
+    $actions = [
+        'open'=>'فتح ملف',
+        'follow'=>'تحديث المتابعة',
+        'request_info'=>'طلب استكمال',
+        'defer'=>'تأجيل',
+        'approve'=>'موافقة على نتيجة المراجعة',
+        'reject'=>'رفض نتيجة المراجعة',
+        'cancel'=>'إلغاء طلب المراجعة',
+        'escalate'=>'تصعيد',
+        'close'=>'إغلاق ملف المتابعة',
+        'reopen'=>'إعادة فتح',
+    ];
+    $activeStates = ['investigating','awaiting_evidence','deferred','escalated'];
 @endphp
 <div class="container-fluid text-break pb-5" dir="rtl">
     <h1 class="h3">{{ $title }}</h1>
-    <p>قرار المتابعة يغيّر الملف ويُسجّل في التدقيق. أي صرف أو تفعيل يحتاج تنفيذه من شاشته المخصصة.</p>
+    <p>تُدار هنا نتيجة المراجعة وملف المتابعة فقط. الموافقة أو الرفض لا يصرفان أموالًا ولا يفعّلان خدمة ولا يغيّران حساب عميل؛ التنفيذ الفعلي يبقى في المسار المتخصص.</p>
     @if($errors->any())<div class="alert alert-danger">{{ $errors->first() }}</div>@endif
-    @foreach(['open'=>'المفتوحة','late'=>'المتأخرة','mine'=>'المسندة إليّ','escalated'=>'المصعّدة','all'=>'الكل'] as $key=>$label)
+    @foreach([
+        'open'=>'المفتوحة',
+        'late'=>'المتأخرة',
+        'mine'=>'المسندة إليّ',
+        'escalated'=>'المصعّدة',
+        'awaiting_evidence'=>'بانتظار الاستكمال',
+        'deferred'=>'المؤجلة',
+        'approved'=>'المقبولة',
+        'rejected'=>'المرفوضة',
+        'cancelled'=>'الملغاة',
+        'closed'=>'المغلقة',
+        'all'=>'الكل',
+    ] as $key=>$label)
         <a href="{{ route('admin.amial.review.index',[$area,'filter'=>$key]) }}" class="btn btn-sm mb-2 {{ $filter===$key?'btn-primary':'btn-outline-primary' }}">{{ $label }}</a>
     @endforeach
     <div class="row">
@@ -17,7 +50,7 @@
             <h2 class="h5">النتائج · {{ $files->total() }}</h2>
             @forelse($files as $row)
                 <a class="card p-3 mb-2" href="{{ request()->fullUrlWithQuery(['file'=>$row->id]) }}#review-editor">
-                    <strong>#{{ $row->id }} · <bdi>{{ $row->reference }}</bdi> · {{ $states[$row->state] }}</strong>
+                    <strong>#{{ $row->id }} · <bdi>{{ $row->reference }}</bdi> · {{ $states[$row->state] ?? $row->state }}</strong>
                     <span>المسؤول #{{ $row->owner_id }} · المهلة {{ $row->due_on }}</span>
                     @if($row->state !== 'closed' && $row->due_on < today()->toDateString())<strong class="text-danger">متأخر</strong>@endif
                 </a>
@@ -28,10 +61,13 @@
         </section>
         <section class="col-lg-6" id="review-editor">
             @if($selected)
-                <h2 class="h5">ملف #{{ $selected->id }} · {{ $selected->reference }} · {{ $states[$selected->state] }}</h2>
+                <h2 class="h5">ملف #{{ $selected->id }} · {{ $selected->reference }} · {{ $states[$selected->state] ?? $selected->state }}</h2>
                 <a href="{{ route('admin.amial.review.index',$area) }}">فتح ملف آخر</a>
+                @if(in_array($selected->state,['approved','rejected','cancelled'],true))
+                    <div class="alert alert-info mt-2">هذا قرار نهائي لملف المراجعة. لا يمكن تغييره من هذه الشاشة؛ ولا يعني تنفيذ حركة مالية أو تغيير بيانات الحساب.</div>
+                @endif
             @endif
-            @if($canWrite)
+            @if($canWrite && (!$selected || $canReopen || $canClose || $canDecide || $canCancel || in_array($selected?->state,$activeStates,true)))
                 <form class="card p-3 my-2" method="post" action="{{ route('admin.amial.review.save',$area) }}">
                     @csrf
                     <input type="hidden" name="revision" value="{{ $selected?->revision ?? 0 }}">
@@ -45,24 +81,48 @@
                             @endforeach
                         </select>
                     </label>
-                    <label>المهلة <input name="due_on" type="date" class="form-control" required value="{{ $selected?->due_on ?? today()->addDay()->toDateString() }}"></label>
-                    <label>القرار
-                        <select name="action" class="form-control">
-                            @foreach(!$selected ? ['open'] : ($selected->state === 'closed' ? ['reopen'] : ['follow','escalate','close']) as $choice)
-                                @if($choice !== 'close' || $selected->owner_id == $actor->id)
-                                    <option value="{{ $choice }}">{{ $actions[$choice] }}</option>
+                    <label>المهلة / تاريخ المتابعة
+                        <input name="due_on" type="date" class="form-control" required value="{{ $selected?->due_on ?? today()->addDay()->toDateString() }}">
+                    </label>
+                    <label>الإجراء
+                        <select name="action" class="form-control" required>
+                            @if(!$selected)
+                                <option value="open">فتح ملف مراجعة</option>
+                            @elseif($canReopen)
+                                <option value="reopen">إعادة فتح ملف المتابعة</option>
+                            @elseif(in_array($selected->state,$activeStates,true))
+                                <option value="follow">تحديث المتابعة</option>
+                                <option value="request_info">طلب استكمال من المسؤول</option>
+                                <option value="defer">تأجيل إلى الموعد المحدد</option>
+                                <option value="escalate">تصعيد</option>
+                                @if($canDecide)
+                                    <option value="approve">موافقة على نتيجة المراجعة</option>
+                                    <option value="reject">رفض نتيجة المراجعة</option>
                                 @endif
-                            @endforeach
+                                @if($canClose)
+                                    <option value="close">إغلاق ملف المتابعة فقط</option>
+                                @endif
+                                @if($canCancel)
+                                    <option value="cancel">إلغاء طلب المراجعة</option>
+                                @endif
+                            @endif
                         </select>
                     </label>
-                    <label>سبب القرار أو نتيجة المراجعة
+                    <label>السبب أو ملاحظات القرار
                         <textarea class="form-control" required minlength="10" maxlength="500" name="note" placeholder="لا تكتب رموز دخول أو بيانات هوية">{{ old('note') }}</textarea>
                     </label>
-                    <button class="btn btn-primary">حفظ قرار المتابعة</button>
+                    @if($canDecide)
+                        <p class="small text-muted">الموافقة والرفض يتطلبان مراجعًا مختلفًا عن منشئ الملف وصلاحية الاعتماد المستقل.</p>
+                    @endif
+                    <button class="btn btn-primary">تنفيذ الإجراء وتسجيله</button>
                 </form>
             @endif
             @foreach($history as $event)
-                <div class="border-bottom py-2"><strong>{{ $actions[$event->action] }} · #{{ $event->actor_id }}</strong> · {{ $event->created_at }}<p>{{ $event->note }}</p></div>
+                <div class="border-bottom py-2">
+                    <strong>{{ $actions[$event->action] ?? $event->action }} · #{{ $event->actor_id }}</strong>
+                    · {{ $event->created_at }}
+                    <p class="mb-1">{{ $event->note }}</p>
+                </div>
             @endforeach
         </section>
     </div>

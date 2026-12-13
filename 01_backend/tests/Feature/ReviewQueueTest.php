@@ -99,4 +99,98 @@ class ReviewQueueTest extends TestCase
         $this->assertDatabaseCount('operation_files', 0);
         $this->assertDatabaseCount('operation_file_events', 0);
     }
+    public function test_review_queue_supports_defer_request_info_and_independent_approve_or_reject(): void
+    {
+        $maker = $this->manager();
+        $checker = $this->manager();
+        $url = route('admin.amial.review.save', 'delivery');
+        $due = today()->addDays(3)->toDateString();
+        $ledgerBefore = DB::table('ledger_journal_entries')->count();
+
+        $this->actingAs($maker, 'user')->post($url, [
+            'reference'=>'CASE-APPROVE-1','revision'=>0,'owner_id'=>$maker->id,
+            'due_on'=>$due,'action'=>'open','note'=>'Open the review case for independent assessment',
+        ])->assertRedirect();
+
+        $approvedId = DB::table('operation_files')->where('area','review_delivery')
+            ->where('reference','CASE-APPROVE-1')->value('id');
+        $this->assertNotNull($approvedId);
+
+        // The maker cannot approve their own review file, even with admin permissions.
+        $this->actingAs($maker, 'user')->post($url, [
+            'reference'=>'CASE-APPROVE-1','revision'=>1,'owner_id'=>$maker->id,
+            'due_on'=>$due,'action'=>'approve','note'=>'Attempt self approval of this review case',
+        ])->assertForbidden();
+
+        $this->actingAs($maker, 'user')->post($url, [
+            'reference'=>'CASE-APPROVE-1','revision'=>1,'owner_id'=>$maker->id,
+            'due_on'=>today()->addDays(5)->toDateString(),'action'=>'defer',
+            'note'=>'Defer until the requested evidence is available',
+        ])->assertRedirect();
+        $this->assertDatabaseHas('operation_files', ['id'=>$approvedId,'state'=>'deferred','revision'=>2]);
+
+        $this->actingAs($maker, 'user')->post($url, [
+            'reference'=>'CASE-APPROVE-1','revision'=>2,'owner_id'=>$maker->id,
+            'due_on'=>today()->addDays(6)->toDateString(),'action'=>'request_info',
+            'note'=>'Request the missing review details from the assigned operator',
+        ])->assertRedirect();
+        $this->assertDatabaseHas('operation_files', ['id'=>$approvedId,'state'=>'awaiting_evidence','revision'=>3]);
+
+        $this->actingAs($checker, 'user')->post($url, [
+            'reference'=>'CASE-APPROVE-1','revision'=>3,'owner_id'=>$maker->id,
+            'due_on'=>$due,'action'=>'approve','note'=>'Independent reviewer approves the review outcome',
+        ])->assertRedirect();
+        $this->assertDatabaseHas('operation_files', ['id'=>$approvedId,'state'=>'approved','revision'=>4]);
+        $this->assertDatabaseHas('operation_file_events', ['file_id'=>$approvedId,'action'=>'approve']);
+
+        $this->actingAs($checker, 'user')->post($url, [
+            'reference'=>'CASE-APPROVE-1','revision'=>4,'owner_id'=>$maker->id,
+            'due_on'=>$due,'action'=>'follow','note'=>'Try to change a final review decision',
+        ])->assertSessionHasErrors('revision');
+
+        $this->actingAs($maker, 'user')->post($url, [
+            'reference'=>'CASE-REJECT-1','revision'=>0,'owner_id'=>$maker->id,
+            'due_on'=>$due,'action'=>'open','note'=>'Open a second review case for rejection testing',
+        ])->assertRedirect();
+        $rejectedId = DB::table('operation_files')->where('area','review_delivery')
+            ->where('reference','CASE-REJECT-1')->value('id');
+
+        $this->actingAs($checker, 'user')->post($url, [
+            'reference'=>'CASE-REJECT-1','revision'=>1,'owner_id'=>$maker->id,
+            'due_on'=>$due,'action'=>'reject','note'=>'Reject the review outcome with a documented reason',
+        ])->assertRedirect();
+        $this->assertDatabaseHas('operation_files', ['id'=>$rejectedId,'state'=>'rejected','revision'=>2]);
+        $this->assertDatabaseHas('operation_file_events', ['file_id'=>$rejectedId,'action'=>'reject']);
+
+        // Review decisions never post, refund, release, or otherwise move money.
+        $this->assertSame($ledgerBefore, DB::table('ledger_journal_entries')->count());
+    }
+
+    public function test_only_the_review_case_maker_can_cancel_an_open_review_case(): void
+    {
+        $maker = $this->manager();
+        $other = $this->manager();
+        $url = route('admin.amial.review.save', 'delivery');
+        $due = today()->addDays(2)->toDateString();
+
+        $this->actingAs($maker, 'user')->post($url, [
+            'reference'=>'CASE-CANCEL-1','revision'=>0,'owner_id'=>$maker->id,
+            'due_on'=>$due,'action'=>'open','note'=>'Open a review case which may be withdrawn by its maker',
+        ])->assertRedirect();
+
+        $this->actingAs($other, 'user')->post($url, [
+            'reference'=>'CASE-CANCEL-1','revision'=>1,'owner_id'=>$maker->id,
+            'due_on'=>$due,'action'=>'cancel','note'=>'Attempt cancellation by someone other than the maker',
+        ])->assertForbidden();
+
+        $this->actingAs($maker, 'user')->post($url, [
+            'reference'=>'CASE-CANCEL-1','revision'=>1,'owner_id'=>$maker->id,
+            'due_on'=>$due,'action'=>'cancel','note'=>'The original maker withdraws the review request',
+        ])->assertRedirect();
+
+        $id = DB::table('operation_files')->where('area','review_delivery')
+            ->where('reference','CASE-CANCEL-1')->value('id');
+        $this->assertDatabaseHas('operation_files', ['id'=>$id,'state'=>'cancelled','revision'=>2]);
+    }
+
 }
