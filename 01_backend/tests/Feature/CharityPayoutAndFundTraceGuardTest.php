@@ -113,6 +113,22 @@ class CharityPayoutAndFundTraceGuardTest extends TestCase
         );
     }
 
+    public function test_dashboard_and_campaign_search_read_real_donation_records(): void
+    {
+        $this->pendingSettlement('500.0000');
+        $this->actingAs($this->admin->fresh(), 'user')
+            ->getJson(route('admin.amial.charity.dashboard'))
+            ->assertOk()
+            ->assertJsonPath('meta.campaigns', 1)
+            ->assertJsonPath('meta.accepting_campaigns', 1)
+            ->assertJsonPath('meta.donors', 1)
+            ->assertJsonPath('meta.totals_by_zone.0.zone_code', 'SOUTH');
+        $this->getJson(route('admin.amial.charity.campaigns.index', ['q' => 'حملة']))
+            ->assertOk()->assertJsonCount(1, 'meta.items');
+        $this->getJson(route('admin.amial.charity.campaigns.index', ['q' => 'no-match-123']))
+            ->assertOk()->assertJsonCount(0, 'meta.items');
+    }
+
     private function escrowBalance(): string
     {
         $account = LedgerAccount::where('account_code', 'like', '%CHARITY_ESCROW%')->first()
