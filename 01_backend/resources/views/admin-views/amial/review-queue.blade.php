@@ -82,7 +82,7 @@
                         </select>
                     </label>
                     <label>المهلة / تاريخ المتابعة
-                        <input name="due_on" type="date" class="form-control" required value="{{ $selected?->due_on ?? today()->addDay()->toDateString() }}">
+                        <input name="due_on" type="date" class="form-control" required min="{{ today()->toDateString() }}" value="{{ $selected && $selected->due_on >= today()->toDateString() ? $selected->due_on : today()->addDay()->toDateString() }}">
                     </label>
                     <label>الإجراء
                         <select name="action" class="form-control" required>

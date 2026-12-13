@@ -63,8 +63,6 @@ final class ReviewQueueController extends Controller
     }
 
     private const ACTIVE_STATES = ['investigating', 'escalated', 'awaiting_evidence', 'deferred'];
-    private const FINAL_STATES = ['approved', 'rejected', 'cancelled', 'closed'];
-
     private static function canDecide(User $actor, string $area): bool
     {
         return self::allowed($actor, $area, true)
@@ -191,8 +189,11 @@ final class ReviewQueueController extends Controller
             if ($action === 'defer' && $values['due_on'] <= today()->toDateString()) {
                 throw ValidationException::withMessages(['due_on'=>'التأجيل يتطلب موعد متابعة مستقبليًا.']);
             }
-            $owner = User::findOrFail($values['owner_id']);
-            abort_unless(self::allowed($owner,$area,true),403);
+            $reviewDecision = in_array($action, ['approve','reject','cancel'], true);
+            $owner = $reviewDecision ? User::find($values['owner_id']) : User::findOrFail($values['owner_id']);
+            if (! $reviewDecision) {
+                abort_unless(self::allowed($owner,$area,true),403);
+            }
             if ($before) DB::table('operation_files')->where('id',$file->id)->update($values);
             DB::table('operation_file_events')->insert([
                 'file_id'=>$file->id,'actor_id'=>$actor->id,'action'=>$action,'note'=>$data['note'],
@@ -204,10 +205,12 @@ final class ReviewQueueController extends Controller
                 'severity'=>'warning','reason'=>mb_substr($data['note'],0,240),
                 'context'=>$key+['before'=>$before,'after'=>$values,'maker_id'=>$makerId ?? null],
             ]);
-            if ((int)$owner->id !== (int)$actor->id
-                || in_array($action,['escalate','approve','reject','defer','request_info'],true)) {
+            if ($owner && (bool)$owner->is_active
+                && ((int)$owner->id !== (int)$actor->id
+                    || in_array($action,['escalate','approve','reject','defer','request_info'],true))) {
                 AmialNotification::create(['user_id'=>$owner->id,'type'=>'operations_followup',
-                    'title'=>self::AREAS[$area][0],'body'=>'ملف #'.$file->id.' · المهلة '.$values['due_on'],
+                    'title'=>self::AREAS[$area][0],
+                    'body'=>'ملف #'.$file->id.' · الحالة '.$values['state'].' · المهلة '.$values['due_on'],
                     'data'=>['area'=>$area,'file'=>$file->id]]);
             }
             return $file->id;

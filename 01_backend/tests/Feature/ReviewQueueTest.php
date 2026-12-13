@@ -193,4 +193,40 @@ class ReviewQueueTest extends TestCase
         $this->assertDatabaseHas('operation_files', ['id'=>$id,'state'=>'cancelled','revision'=>2]);
     }
 
+    public function test_approval_requires_the_explicit_approval_permission_in_addition_to_area_write(): void
+    {
+        $maker = $this->manager();
+        $operator = User::factory()->create(['type'=>ADMIN_TYPE,'is_active'=>1]);
+        app(PlatformRoleService::class)->assign($operator, PlatformRoleService::MAINTENANCE);
+        $auditPermissionId = DB::table('permissions')->where('code','platform.audit.view')->value('id');
+        $this->assertNotNull($auditPermissionId);
+        DB::table('admin_user_permissions')->insert([
+            'user_id'=>$operator->id,
+            'permission_id'=>$auditPermissionId,
+            'granted_by_user_id'=>$maker->id,
+            'created_at'=>now(),
+            'updated_at'=>now(),
+        ]);
+        $operator->refresh();
+        $this->assertTrue($operator->hasPlatformPermission('platform.audit.view'));
+        $this->assertTrue($operator->hasPlatformPermission('platform.ops.retry'));
+        $this->assertFalse($operator->hasPlatformPermission('platform.approvals.decide'));
+
+        $url = route('admin.amial.review.save', 'coverage');
+        $due = today()->addDays(2)->toDateString();
+        $this->actingAs($maker, 'user')->post($url, [
+            'reference'=>'CASE-RBAC-1','revision'=>0,'owner_id'=>$maker->id,
+            'due_on'=>$due,'action'=>'open','note'=>'Open a coverage review for permission testing',
+        ])->assertRedirect();
+
+        $this->actingAs($operator, 'user')->post($url, [
+            'reference'=>'CASE-RBAC-1','revision'=>1,'owner_id'=>$maker->id,
+            'due_on'=>$due,'action'=>'approve','note'=>'Attempt approval without the explicit decision permission',
+        ])->assertForbidden();
+
+        $id = DB::table('operation_files')->where('area','review_coverage')
+            ->where('reference','CASE-RBAC-1')->value('id');
+        $this->assertDatabaseHas('operation_files', ['id'=>$id,'state'=>'investigating','revision'=>1]);
+    }
+
 }
