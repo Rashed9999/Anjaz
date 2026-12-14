@@ -108,6 +108,26 @@ php artisan test --filter="ViewAssetIntegrity|AdminPanelReachabilityGuard|OwnerA
 القياس: `OwnerActionRegistryTest` → 7 passed (27 assertions). وبالعكس: حُذف استثناء
 `admin.amial.locale` فسقط الحارس وسمّى المسار، ثم أُعيد فمرّ.
 
+## P0-B — سقف الاسترداد الموحَّد على العمليّة (منجز)
+
+**الثغرة القابلة للاستغلال:** مسار النزاع (`dispute_resolution`, `source_id=trx`) ومسار
+التحويل الخاطئ (`wrong_transfer_recovery`, `source_id=claim_ulid`) يردّان المال لنفس المُرسِل
+بمفتاحين مختلفين. فحصُ كلّ مسارٍ كان ينظر إلى مفتاحه وحده ⇒ يمكن ردّ المبلغ مرّتين:
+إعادة رصيدٍ من النزاع + حجزٍ وصرفٍ من المستلِم في الدعوى.
+
+**العلاج:** `App\Services\Ledger\TransactionRefundInvariant` — المرجعُ العمليّةُ وعملتُها،
+لا مفتاحُ المسار:
+- `recoveredTotal()` يجمع قيود المسارين للعمليّة (بما فيها قيود الدعاوى المرتبطة بها).
+- `assertRoomFor()` يرفض أيّ استردادٍ يتجاوز المبلغ الأصليّ.
+- `hasRecoveryFromOtherPath()` يمنع فتح دعوى على عمليّةٍ ردّها النزاع.
+
+**مُوصَل في:** `DisputeController::changeStatus('disputed')` · `WrongTransferRecoveryService::open`
+· `WrongTransferRecoveryService::resolve`.
+
+**القياس:** `TransactionRefundInvariantTest` → 4 passed (6 assertions).
+اختبارات الانحدار ذات الصلة → 30 passed (116 assertions).
+**وبالعكس:** عُطّل فحص `open()` فسقط اختبار منع الدعوى بعد ردّ النزاع، ثم أُعيد فمرّ.
+
 ## التالي
 
 - إكمال الجرد: ربط كل مفتاح إجراء بمساره (المصفوفة الآن على مستوى المسار والصلاحية، لا على مستوى المفتاح).

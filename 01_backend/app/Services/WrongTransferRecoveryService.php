@@ -153,6 +153,17 @@ class WrongTransferRecoveryService
             $tx, $transactionId, $claimantId, $recipientId,
             $amount, $intendedPhone, $openedBy, $assessment
         ) {
+            // AMIAL-OWNER-CONTROL-360 · P0-B — **لا دعوى على عمليّةٍ سبق ردُّها بنزاع.**
+            // قيودُ النزاع مربوطةٌ برقم العمليّة، وقيودُ الدعوى بمفتاحها؛ فمن
+            // نظر إلى مفتاحه وحده لم يرَ الآخر. والسقفُ هنا على العمليّة.
+            $refunds = app(\App\Services\Ledger\TransactionRefundInvariant::class);
+            if ($refunds->hasRecoveryFromOtherPath($transactionId, 'wrong_transfer_recovery')) {
+                throw new \RuntimeException(
+                    'سبق ردُّ هذه العمليّة من مسار النزاع؛ لا تُفتح لها دعوى تحويلٍ خاطئ — '
+                    .'وإلّا دُفع المبلغُ مرّتين.'
+                );
+            }
+
             $claim = WrongTransferClaim::create([
                 'claim_ulid' => (string) Str::ulid(),
                 'transaction_id' => $transactionId,
@@ -357,6 +368,12 @@ class WrongTransferRecoveryService
             $held = MoneyService::normalize($claim->held_amount);
 
             if (MoneyService::isPositive($held)) {
+                // AMIAL-OWNER-CONTROL-360 · P0-B — السقفُ على العمليّة لا على الدعوى:
+                // قد يكون النزاعُ ردّ جزءاً منها، فلا يُردّ الباقي مرّتين.
+                app(\App\Services\Ledger\TransactionRefundInvariant::class)->assertRoomFor(
+                    (string) $claim->transaction_id,
+                    $held,
+                );
                 $this->moveHeldToClaimant($claim, $held);
                 $claim->recovered_amount = MoneyService::add($claim->recovered_amount, $held);
                 $claim->held_amount = MoneyService::normalize('0');
