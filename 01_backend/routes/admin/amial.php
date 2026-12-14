@@ -936,6 +936,16 @@ Route::prefix('sentinel')->name('sentinel.')->group(function () {
         ->middleware('platform:platform.security.act')->name('block');
     Route::post('/unblock', [App\Http\Controllers\Admin\SentinelDashboardController::class, 'unblock'])
         ->middleware('platform:platform.security.act')->name('unblock');
+
+    // AMIAL-OWNER-CONTROL-360 · J — دورةُ الحادث الأمنيّ: تُفتح وتُغلق بأثر.
+    Route::get('/alerts', [App\Http\Controllers\Admin\SecurityAlertsController::class, 'index'])
+        ->middleware('platform:platform.security.act')->name('alerts.index');
+    Route::post('/alerts/{id}/acknowledge', [App\Http\Controllers\Admin\SecurityAlertsController::class, 'acknowledge'])
+        ->whereNumber('id')->middleware(['platform:platform.security.act', 'throttle:30,1'])->name('security-alerts.acknowledge');
+    Route::post('/alerts/{id}/resolve', [App\Http\Controllers\Admin\SecurityAlertsController::class, 'resolve'])
+        ->whereNumber('id')->middleware(['platform:platform.security.act', 'throttle:30,1'])->name('security-alerts.resolve');
+    Route::post('/alerts/{id}/reopen', [App\Http\Controllers\Admin\SecurityAlertsController::class, 'reopen'])
+        ->whereNumber('id')->middleware(['platform:platform.security.act', 'throttle:30,1'])->name('security-alerts.reopen');
 });
 
 // ============ AMIAL-EXEC-DASHBOARD-001 — Executive Dashboard ============

@@ -8,12 +8,26 @@ use App\Models\User;
 use App\Services\PlatformRoleService;
 use App\Services\PlatformTabAccessService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class ReviewQueueTest extends TestCase
 {
     use RefreshDatabase;
+
+    /**
+     * AMIAL-OWNER-CONTROL-360 — **حدُّ المعدّل حارسٌ أمنيّ، لا يُخفَّض لأجل اختبار.**
+     *
+     * دورةُ «كلّ المجالات» تُرسل قراراتٍ أكثر من ١٢ في الدقيقة فتضرب الحدّ
+     * (429) — وهو يعمل كما يجب. فالاختبارُ يمسح العدّاد بين الدورات كما لو
+     * مرّت دقيقة، ولا يمسّ الحدَّ نفسه.
+     */
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Cache::flush();
+    }
 
     private function manager(): User
     {
@@ -295,6 +309,7 @@ class ReviewQueueTest extends TestCase
         $this->assertEqualsCanonicalizing(array_keys(ReviewQueueController::AREAS), \App\Services\OwnerActionPolicy::REVIEW_AREAS);
         $ledger = DB::table('ledger_journal_entries')->count();
         foreach (array_keys(ReviewQueueController::AREAS) as $area) {
+            Cache::flush(); // دقيقةٌ جديدة — الحدُّ الأمنيّ باقٍ كما هو
             $this->actingAs($owner->fresh(),'user')->post(route('admin.amial.review.save',$area), [
                 'reference'=>'OWNER-REVIEW','revision'=>0,'owner_id'=>$owner->id,'due_on'=>today()->toDateString(),
                 'action'=>'open','note'=>'Open owner documentary review for verification',

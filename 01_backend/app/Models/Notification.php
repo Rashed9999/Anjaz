@@ -13,6 +13,9 @@ class Notification extends Model
         'description' => 'string',
         'image' => 'string',
         'status' => 'integer',
+        // AMIAL-OWNER-CONTROL-360 · K — حالة الإرسال تُقاس لا تُفترض.
+        'sent_at' => 'datetime',
+        'send_count' => 'integer',
         'created_at' => 'datetime',
         'updated_at' => 'datetime'
     ];

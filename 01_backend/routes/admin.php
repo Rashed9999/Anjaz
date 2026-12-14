@@ -273,6 +273,9 @@ Route::group(['as' => 'admin.'], function () {
             Route::get('edit/{id}', [NotificationController::class, 'edit'])->name('edit');
             Route::post('update/{id}', [NotificationController::class, 'update'])->name('update');
             Route::post('status/{id}/{status}', [NotificationController::class, 'status'])->name('status');
+            // AMIAL-OWNER-CONTROL-360 · K — الإرسال فعل صريح، لا أثر جانبي للحفظ.
+            Route::post('resend/{id}', [NotificationController::class, 'resend'])
+                ->whereNumber('id')->name('resend');
             Route::delete('delete/{id}', [NotificationController::class, 'delete'])->name('delete');
         });
 
@@ -396,14 +399,14 @@ Route::group(['as' => 'admin.'], function () {
                 ->name('store');
 
             // AMIAL-OWNER-CONTROL-360 · C — دليل التمويل قبل خلق المال.
-            Route::post('funding-evidence', [EMoneyController::class, 'storeFundingEvidence'])
+            Route::post('treasury-evidence', [EMoneyController::class, 'storeFundingEvidence'])
                 ->middleware('platform:platform.treasury.issue')
                 ->name('funding_evidence.store');
-            Route::post('funding-evidence/{ulid}/verify', [EMoneyController::class, 'verifyFundingEvidence'])
+            Route::post('treasury-evidence/{ulid}/verify', [EMoneyController::class, 'verifyFundingEvidence'])
                 ->where('ulid', '[A-Z0-9]{26}')
                 ->middleware('platform:platform.treasury.issue')
                 ->name('funding_evidence.verify');
-            Route::post('funding-evidence/{ulid}/reject', [EMoneyController::class, 'rejectFundingEvidence'])
+            Route::post('treasury-evidence/{ulid}/reject', [EMoneyController::class, 'rejectFundingEvidence'])
                 ->where('ulid', '[A-Z0-9]{26}')
                 ->middleware('platform:platform.treasury.issue')
                 ->name('funding_evidence.reject');
