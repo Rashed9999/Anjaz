@@ -52,6 +52,8 @@
                                 <input name="license_number" class="form-control" required maxlength="100"></div>
                             <div class="col-md-4"><label class="form-label small">هاتف التواصل *</label>
                                 <input name="contact_phone" class="form-control" required dir="ltr"></div>
+                            <div class="col-md-6"><label class="form-label small">البريد الإلكتروني</label><input name="contact_email" type="email" maxlength="255" class="form-control" dir="ltr"></div>
+                            <div class="col-md-6"><label class="form-label small">عنوان الجمعية</label><input name="address_ar" maxlength="500" class="form-control"></div>
                             <div class="col-12"><label class="form-label small">الوصف *</label>
                                 <textarea name="description_ar" class="form-control" rows="2" required maxlength="5000"></textarea></div>
                             <div class="col-md-4"><label class="form-label small">البنك</label>
@@ -180,7 +182,12 @@
                 <div class="card-body">
                     <form id="charity-campaign-search" class="row g-2">
                         <div class="col"><input class="form-control" name="q" maxlength="200" placeholder="بحث باسم الحملة أو رقمها" aria-label="بحث الحملات"></div>
-                        <div class="col-auto"><button class="btn btn-primary" type="submit">بحث</button></div>
+                        <div class="col-auto"><select name="status" class="form-select" aria-label="حالة الحملة">
+                            <option value="">جميع الحالات</option><option value="pending_approval">بانتظار الاعتماد</option>
+                            <option value="active">نشطة</option><option value="paused">متوقفة</option>
+                            <option value="completed">مكتملة</option>
+                        </select></div>
+                        <div class="col-auto"><button class="btn btn-primary" type="submit">بحث وتصفية</button></div>
                         <div class="col-auto"><button class="btn btn-outline-secondary" type="reset">مسح البحث</button></div>
                     </form>
                 </div>
@@ -324,6 +331,7 @@
     let orgsPage = 1;
     let campsPage = 1;
     let campaignSearch = '';
+    let campaignStatus = '';
     let settlePage = 1;
 
     function renderPagination(containerId, pag, onPage) {
@@ -439,7 +447,7 @@
         campsPage = page;
         const tb = document.querySelector('#campsTable tbody');
         try {
-            const j = await api(`${base}/campaigns?page=${page}&q=${encodeURIComponent(campaignSearch)}`);
+            const j = await api(`${base}/campaigns?${new URLSearchParams({page, q: campaignSearch, status: campaignStatus})}`);
             const camps = pick(j, 'campaigns', 'items');
 
             tb.innerHTML = camps.length ? camps.map(c => {
@@ -900,10 +908,12 @@
     searchForm.addEventListener('submit', e => {
         e.preventDefault();
         campaignSearch = searchForm.elements.q.value.trim();
+        campaignStatus = searchForm.elements.status.value;
         loadCamps(1);
     });
     searchForm.addEventListener('reset', () => {
         campaignSearch = '';
+        campaignStatus = '';
         loadCamps(1);
     });
     loadDashboard();
