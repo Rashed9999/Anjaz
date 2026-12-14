@@ -184,6 +184,9 @@ class OperatorRolesController extends Controller
         }
 
         $action = (string) $request->input('operator_action', 'roles');
+        if ($operator->isConfiguredPlatformOwner() && $action !== 'change_own_login_pin') {
+            return back()->with('error', 'حساب المالك لا يخضع لتعديل أدوار الموظفين أو إعادة إصدار رمز دخوله من هذه الشاشة.');
+        }
 
         if ($action === 'reset_login_pin') {
             return $this->resetLoginPin($request, $operator);
@@ -292,7 +295,7 @@ class OperatorRolesController extends Controller
     private function resetLoginPin(Request $request, User $operator): RedirectResponse
     {
         $actor = $request->user();
-        if (! $actor || ! $this->platformRoles->has($actor, PlatformRoleService::ADMIN)) {
+        if (! $actor || (! $actor->isPlatformOwner() && ! $this->platformRoles->has($actor, PlatformRoleService::ADMIN))) {
             abort(403, 'إعادة إصدار PIN متاحة لمدير المنصّة فقط');
         }
 

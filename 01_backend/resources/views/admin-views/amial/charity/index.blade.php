@@ -172,7 +172,10 @@
                             </div>
                         </div>
                         <button class="btn btn-primary mt-3" type="submit"
-                                data-testid="campaign-submit">إنشاء الحملة</button>
+                                data-testid="campaign-submit">إرسال للاعتماد</button>
+                        <button class="btn btn-outline-primary mt-3" type="submit" name="save_as_draft" value="1">حفظ كمسودة</button>
+                        <button class="btn btn-outline-secondary mt-3" type="button" id="campaign-preview">معاينة الحملة</button>
+                        <button class="btn btn-outline-secondary mt-3" type="reset">إلغاء</button>
                     </form>
                 </div>
             </div>
@@ -226,7 +229,11 @@
                                 <input name="period_start" type="date" class="form-control" required></div>
                             <div class="col-6 col-xl-3"><label class="form-label small">إلى *</label>
                                 <input name="period_end" type="date" class="form-control" required></div>
-                            <div class="col-12 col-xl-1"><button class="btn btn-primary w-100" type="submit">ولّد التسوية</button></div>
+                            <div class="col-12 d-flex flex-wrap gap-2">
+                                <button class="btn btn-outline-primary" type="button" id="settlement-preview-button">معاينة المستحقات</button>
+                                <button class="btn btn-primary" type="submit">إنشاء التسوية</button>
+                            </div>
+                            <div class="col-12" id="settlement-preview-result" aria-live="polite"></div>
                         </div>
                     </form>
                 </div>
@@ -330,6 +337,14 @@
     let orgs = [];
     let orgsPage = 1;
     let campsPage = 1;
+    const charityOwner = @json(app(\App\Services\ControlCenterService::class)->isControlOwner(auth('user')->user()));
+    async function ownerDirective() {
+        const reason = await amialDialog.request('سبب قرار المالك المباشر (10 أحرف على الأقل)', {title: 'قرار المالك'});
+        if (!reason || reason.trim().length < 10 || reason.length > 255) return null;
+        const code = await amialDialog.request('أدخل رمز تطبيق المصادقة الجديد (6 أرقام)', {title: 'تأكيد هوية المالك', inputType: 'password'});
+        if (!code || !/^[0-9]{6}$/.test(code)) return null;
+        return {owner_code: code, owner_reason: reason.trim()};
+    }
     let campaignSearch = '';
     let campaignStatus = '';
     let settlePage = 1;
@@ -498,6 +513,7 @@
                     <td><span class="badge badge-soft-secondary">${esc(c.status ?? '')}</span></td>
                     <td>
                         <button class="btn btn-sm btn-outline-primary" data-donors="${esc(c.campaign_ulid)}">المتبرّعون</button>
+                        ${c.status === 'draft' ? `<button class="btn btn-sm btn-primary" data-camp-act="submit" data-ulid="${esc(c.campaign_ulid)}">إرسال للاعتماد</button>` : ''}
                         ${c.status === 'pending_approval' ? `<button class="btn btn-sm btn-success" data-camp-act="approve" data-ulid="${esc(c.campaign_ulid)}">اعتماد</button>` : ''}
 
                         ${c.status === 'paused' ? `<button class="btn btn-sm btn-outline-danger" data-camp-act="delete" data-ulid="${esc(c.campaign_ulid)}">حذف</button>` : ''}
@@ -636,7 +652,9 @@
                 reason = await amialDialog.request('اكتب سبب القرار (10 أحرف على الأقل):', {title: label, okLabel: label});
                 if (!reason || reason.trim().length < 10) return;
             }
-            try { await api(`${base}/organizations/${org.dataset.ulid}/${org.dataset.orgAct}`, {method: 'POST', body: JSON.stringify(reason ? {reason: reason.trim()} : {})});
+            const directive = charityOwner && org.dataset.orgAct === 'verify' ? await ownerDirective() : {};
+            if (directive === null) return;
+            try { await api(`${base}/organizations/${org.dataset.ulid}/${org.dataset.orgAct}`, {method: 'POST', body: JSON.stringify({...directive, ...(reason ? {reason: reason.trim()} : {})})});
                   await amialDialog.show('تمّ'); loadOrgs(); loadCamps(); loadDashboard(); }
             catch (err) { await amialDialog.show(err.message); }
         }
@@ -653,7 +671,9 @@
                 reason = await amialDialog.request(question, {title: label, okLabel: label, danger: destructive});
                 if (!reason || reason.trim().length < 10) return;
             }
-            try { await api(`${base}/campaigns/${camp.dataset.ulid}/${camp.dataset.campAct}`, {method: 'POST', body: JSON.stringify(reason ? {reason: reason.trim()} : {})});
+            const directive = charityOwner && camp.dataset.campAct === 'approve' ? await ownerDirective() : {};
+            if (directive === null) return;
+            try { await api(`${base}/campaigns/${camp.dataset.ulid}/${camp.dataset.campAct}`, {method: 'POST', body: JSON.stringify({...directive, ...(reason ? {reason: reason.trim()} : {})})});
                   await amialDialog.show('تمّ'); loadCamps(); loadDashboard(); }
             catch (err) { await amialDialog.show(err.message); }
         }
@@ -819,10 +839,23 @@
         e.target.value = '';
     });
 
+    document.getElementById('campaign-preview').addEventListener('click', async () => {
+        const form = document.getElementById('camp-form');
+        if (!form.reportValidity()) return;
+        const d = formData(form);
+        await amialDialog.show('معاينة غير منشورة: ' + d.title_ar + ' | الهدف: ' + d.target_amount + ' | ' + d.description_ar);
+    });
+    document.getElementById('camp-form').addEventListener('reset', () => {
+        galleryUrls = [];
+        document.getElementById('camp-cover-url').value = '';
+        document.getElementById('camp-cover-preview').textContent = '';
+        document.getElementById('camp-gallery-preview').textContent = '';
+    });
     document.getElementById('camp-form').addEventListener('submit', async (e) => {
         e.preventDefault();
         const d = formData(e.target);
         const orgUlid = d.org_ulid; delete d.org_ulid;
+        d.save_as_draft = e.submitter?.name === 'save_as_draft';
 
         // **الروابطُ تأتي من الرفع لا من حقلٍ نصّيّ.**
         if (galleryUrls.length) d.gallery_images = galleryUrls;
@@ -836,7 +869,7 @@
 
         try {
             await api(`${base}/organizations/${orgUlid}/campaigns`, {method: 'POST', body: JSON.stringify(d)});
-            await amialDialog.show('أُنشئت الحملة — اعتمدها لتظهر في التطبيق');
+            await amialDialog.show(d.save_as_draft ? 'حُفظت المسودة على الخادم' : 'أُنشئت الحملة — اعتمدها لتظهر في التطبيق');
             e.target.reset();
             galleryUrls = [];
             document.getElementById('camp-cover-url').value = '';
@@ -846,13 +879,37 @@
         } catch (err) { await amialDialog.show(err.message); }
     });
 
-    document.getElementById('settle-form').addEventListener('submit', async (e) => {
+    const settleForm = document.getElementById('settle-form');
+    const previewResult = document.getElementById('settlement-preview-result');
+    async function previewSettlement() {
+        const data = formData(settleForm);
+        const j = await api(`${base}/settlements/preview?${new URLSearchParams(data)}`);
+        const p = j.meta.preview;
+        previewResult.textContent = 'عدد التبرعات: ' + p.donation_count + ' | المنطقة: ' + (p.zone_code ?? '—') +
+            ' | الإجمالي: ' + p.total_donations + ' | الرسوم: ' + p.total_platform_fees + ' | الصافي: ' + p.payable_amount;
+        return p;
+    }
+    settleForm.addEventListener('change', () => { previewResult.textContent = ''; });
+    document.getElementById('settlement-preview-button').addEventListener('click', async () => {
+        if (!settleForm.reportValidity()) return;
+        try { await previewSettlement(); } catch (err) { previewResult.textContent = err.message; }
+    });
+    settleForm.addEventListener('submit', async (e) => {
         e.preventDefault();
+        if (settleForm.dataset.busy) return;
+        settleForm.dataset.busy = '1';
+        const data = formData(settleForm);
         try {
-            await api(`${base}/settlements/generate`, {method: 'POST', body: JSON.stringify(formData(e.target))});
+            const p = await previewSettlement();
+            if (!p.donation_count) { await amialDialog.show('لا توجد تبرعات مستحقة لهذه الفترة'); return; }
+            if (!await amialDialog.ask('إنشاء تسوية بصافي تقديري ' + p.payable_amount + '؟ يعيد الخادم احتساب المستحقات عند الإنشاء.', {okLabel: 'إنشاء التسوية'})) return;
+            if (JSON.stringify(data) !== JSON.stringify(formData(settleForm))) { await amialDialog.show('تغيرت البيانات، أعد المعاينة'); return; }
+            await api(`${base}/settlements/generate`, {method: 'POST', body: JSON.stringify(data)});
+            previewResult.textContent = '';
             await amialDialog.show('وُلّدت التسوية — راجعها قبل الصرف');
             loadSettlements();
         } catch (err) { await amialDialog.show(err.message); }
+        finally { delete settleForm.dataset.busy; }
     });
 
     document.getElementById('payout-form').addEventListener('submit', async (e) => {

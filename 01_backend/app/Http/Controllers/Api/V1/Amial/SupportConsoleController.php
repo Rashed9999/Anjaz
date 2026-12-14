@@ -671,6 +671,9 @@ class SupportConsoleController extends Controller
 
         return $this->ok([
             'approvals' => $page->items(),
+            'owner_directive' => $request->user()->isPlatformOwner(),
+            'owner_id' => $request->user()->isPlatformOwner() ? $request->user()->id : null,
+            'owner_approval_policy' => ApprovalService::OWNER_APPROVAL_POLICY,
             'pagination' => [
                 'current_page' => $page->currentPage(),
                 'last_page' => $page->lastPage(),
@@ -684,16 +687,23 @@ class SupportConsoleController extends Controller
     {
         if ($resp = $this->requireAdmin($request)) return $resp;
 
+        $data = $request->validate([
+            'note' => 'nullable|string|max:500',
+            'owner_code' => ['sometimes', 'required', 'string', 'regex:/^[0-9]{6}$/D'],
+        ]);
         try {
             $handoff = bin2hex(random_bytes(12));
             $identity = $request->input('identification_number');
             $req = $this->approvals->approve($request->user(), $id, $request->input('note'),
-                is_string($identity) ? $identity : '', $handoff);
+                is_string($identity) ? $identity : '', $handoff, $data['owner_code'] ?? null);
         } catch (\DomainException $e) {
             return match ($e->getMessage()) {
                 'SELF_APPROVAL_FORBIDDEN' => $this->error('SELF_APPROVAL_FORBIDDEN',
                     'لا يمكنك اعتماد طلبك أنت — يلزم مشرف آخر (قاعدة أربع عيون)', 403),
                 'PIN_RECOVERY_IDENTITY_REQUIRED' => $this->error('PIN_RECOVERY_IDENTITY_REQUIRED', 'تحقق من الهوية الموثّقة وحالة الحساب قبل الاعتماد.', 422),
+                'OWNER_FORBIDDEN' => $this->error('OWNER_FORBIDDEN', 'هذا القرار للمالك الموثق فقط', 403),
+                'OWNER_CODE_INVALID', 'OWNER_VERIFY_UNAVAILABLE', 'OWNER_REASON_REQUIRED' => $this->error($e->getMessage(), 'تعذر تأكيد هوية المالك أو سبب القرار', 422),
+                'INDEPENDENT_APPROVAL_REQUIRED' => $this->error('INDEPENDENT_APPROVAL_REQUIRED', 'هذا الإجراء يحتاج مراجعة مستقلة وفق سياسة الأمان', 403),
                 'NOT_PENDING' => $this->error('NOT_PENDING', 'الطلب ليس قيد الانتظار', 409),
                 'EXPIRED' => $this->error('EXPIRED', 'انتهت صلاحية الطلب (24 ساعة) — أعد تقديمه', 410),
                 default => $this->error('APPROVAL_ERROR', $e->getMessage(), 422),
@@ -714,14 +724,17 @@ class SupportConsoleController extends Controller
     {
         if ($resp = $this->requireAdmin($request)) return $resp;
 
-        $data = $request->validate(['note' => 'required|string|min:5|max:500']);
+        $data = $request->validate(['note' => 'required|string|min:5|max:500', 'owner_code' => ['sometimes', 'required', 'string', 'regex:/^[0-9]{6}$/D']]);
 
         try {
-            $req = $this->approvals->reject($request->user(), $id, $data['note']);
+            $req = $this->approvals->reject($request->user(), $id, $data['note'], $data['owner_code'] ?? null);
         } catch (\DomainException $e) {
             return match ($e->getMessage()) {
                 'SELF_APPROVAL_FORBIDDEN' => $this->error('SELF_APPROVAL_FORBIDDEN',
                     'لا يمكنك البتّ في طلبك أنت — يلزم مشرف آخر', 403),
+                'OWNER_FORBIDDEN' => $this->error('OWNER_FORBIDDEN', 'هذا القرار للمالك الموثق فقط', 403),
+                'OWNER_CODE_INVALID', 'OWNER_VERIFY_UNAVAILABLE', 'OWNER_REASON_REQUIRED' => $this->error($e->getMessage(), 'تعذر تأكيد هوية المالك أو سبب القرار', 422),
+                'INDEPENDENT_APPROVAL_REQUIRED' => $this->error('INDEPENDENT_APPROVAL_REQUIRED', 'هذا الإجراء يحتاج مراجعة مستقلة وفق سياسة الأمان', 403),
                 'NOT_PENDING' => $this->error('NOT_PENDING', 'الطلب ليس قيد الانتظار', 409),
                 default => $this->error('APPROVAL_ERROR', $e->getMessage(), 422),
             };

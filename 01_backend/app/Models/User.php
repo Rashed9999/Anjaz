@@ -424,10 +424,35 @@ class User extends Authenticatable
      * قاعدة البيانات في كل نداء يجعل الأمان ثمناً يُدفع من سرعة اللوحة —
      * فيُطلب تخفيفه لاحقاً، وهو أسوأ ما يُطلب في ضابط أمان.
      */
+    public function isConfiguredPlatformOwner(): bool
+    {
+        $configured = (string) config('amial.control_owner_id', '');
+        return $this->exists && preg_match('/^[1-9][0-9]*$/D', $configured) === 1
+            && $configured === (string) $this->getKey();
+    }
+
+    public function isPlatformOwner(): bool
+    {
+        return $this->isConfiguredPlatformOwner() && $this->type !== null
+            && (int) $this->type === ADMIN_TYPE && (bool) $this->is_active;
+    }
+
     public function hasPlatformPermission(string $code): bool
     {
         if ($this->type === null || (int) $this->type !== ADMIN_TYPE || !(bool) $this->is_active) {
             return false;
+        }
+
+        // The configured owner is not an employee role. Only registered
+        // platform permissions are granted; unknown codes fail closed.
+        if ($this->isPlatformOwner()) {
+            if (!isset(\App\Support\PlatformAccessTabs::allPermissions()[$code])) {
+                return false;
+            }
+            $this->cachedOwnerPermissions ??= \Illuminate\Support\Facades\DB::table('permissions')
+                ->whereIn('code', array_keys(\App\Support\PlatformAccessTabs::allPermissions()))
+                ->pluck('code')->all();
+            return in_array($code, $this->cachedOwnerPermissions, true);
         }
 
         if (!isset($this->cachedPlatformPermissions)) {
@@ -460,4 +485,5 @@ class User extends Authenticatable
     }
 
     private ?array $cachedPlatformPermissions = null;
+    private ?array $cachedOwnerPermissions = null;
 }

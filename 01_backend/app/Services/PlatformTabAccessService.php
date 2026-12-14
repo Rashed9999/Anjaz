@@ -35,6 +35,9 @@ class PlatformTabAccessService
         int $grantedBy,
         array $permissions = [],
     ): array {
+        if ($operator->isConfiguredPlatformOwner()) {
+            throw new \DomainException('صلاحيات المالك محددة بهويته على الخادم ولا تعدل كتفويض موظف');
+        }
         $catalog = PlatformAccessTabs::allPermissions();
 
         // ── ① الرموزُ المختارةُ صراحةً ──
@@ -136,6 +139,17 @@ class PlatformTabAccessService
     /** @return array<string,string> */
     public function for(User $operator): array
     {
+        if ($operator->isPlatformOwner()) {
+            $result = [];
+            foreach (PlatformAccessTabs::allPermissions() as $code => $meta) {
+                if (!$operator->hasPlatformPermission($code)) continue;
+                $tab = $meta['tab'];
+                if ($meta['level'] === 'write' || !isset($result[$tab])) {
+                    $result[$tab] = $meta['level'];
+                }
+            }
+            return $result;
+        }
         return DB::table('platform_operator_tab_access')->where('user_id', $operator->id)
             ->pluck('access_level', 'tab_code')->all();
     }
@@ -152,6 +166,10 @@ class PlatformTabAccessService
      */
     public function permissionsFor(User $operator): array
     {
+        if ($operator->isPlatformOwner()) {
+            return array_values(array_filter(array_keys(PlatformAccessTabs::allPermissions()),
+                fn (string $code) => $operator->hasPlatformPermission($code)));
+        }
         return DB::table('admin_user_permissions as aup')
             ->join('permissions as p', 'p.id', '=', 'aup.permission_id')
             ->where('aup.user_id', $operator->id)

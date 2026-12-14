@@ -820,7 +820,10 @@
         const j = await get('/approvals?status=pending');
         if (!j.success) { box.innerHTML = `<div class="alert alert-warning">${esc(j.message)}</div>`; return; }
         const labels = {unfreeze_wallet: 'فكّ تجميد حساب', reset_pin: 'إعادة تعيين PIN'};
-        const rows = j.meta.approvals.map(a => `
+        const rows = j.meta.approvals.map(a => {
+            const own = j.meta.owner_directive && String(a.maker_admin_id) === String(j.meta.owner_id);
+            const direct = own && j.meta.owner_approval_policy?.[a.action_type] === 'direct';
+            return `
             <tr>
                 <td class="font-monospace">${esc(a.request_number)}</td>
                 <td>${esc(labels[a.action_type] || a.action_type)}</td>
@@ -829,10 +832,10 @@
                 <td class="small">${esc(a.reason)}</td>
                 <td class="small">${esc(a.created_at)}</td>
                 <td class="text-nowrap">
-                    <button class="btn btn-sm btn-success js-apr" data-apr="approve" data-action="${esc(a.action_type)}" data-id="${a.id}">اعتماد</button>
-                    <button class="btn btn-sm btn-outline-danger js-apr" data-apr="reject" data-id="${a.id}">رفض</button>
+                    <button class="btn btn-sm btn-success js-apr" data-apr="approve" data-action="${esc(a.action_type)}" data-id="${a.id}" data-owner="${direct ? '1' : '0'}" ${own && !direct ? 'disabled title="يتطلب مراجعة مستقلة"' : ''}>${direct ? 'قرار المالك' : 'اعتماد'}</button>
+                    <button class="btn btn-sm btn-outline-danger js-apr" data-apr="reject" data-id="${a.id}" data-owner="${own ? '1' : '0'}">رفض</button>
                 </td>
-            </tr>`).join('');
+            </tr>`; }).join('');
         box.innerHTML = `<div class="table-responsive"><table class="table table-sm table-hover">
             <thead><tr><th>الطلب</th><th>الإجراء</th><th>العميل</th><th>المُقدِّم</th><th>السبب</th><th>التاريخ</th><th></th></tr></thead>
             <tbody>${rows || '<tr><td colspan="7" class="text-muted">لا طلبات معلّقة</td></tr>'}</tbody></table></div>`;
@@ -844,15 +847,20 @@
         const dialog = window.amialDialog;
         if (!dialog) return;
         const id = b.dataset.id;
+        const owner = b.dataset.owner === '1';
+        const stepUp = async () => dialog.request('رمز المصادقة الجديد (6 أرقام)', {title: 'تأكيد قرار المالك', inputType: 'password'});
         if (b.dataset.apr === 'approve') {
             let identity;
             if (b.dataset.action === 'reset_pin') {
                 identity = await dialog.request('طابق صاحب الحساب حضورياً مع وثيقته الأصلية وملف التوثيق، ثم أدخل رقم الهوية. سلّم رمز الاستعادة للعميل الحاضر فقط.', {title: 'تحقق حضوري لاستعادة PIN'});
                 if (!identity) return;
             }
-            const note = await dialog.request('ملاحظة الاعتماد (اختياري):', {title: 'اعتماد طلب', okLabel: 'اعتماد'});
+            const note = await dialog.request(owner ? 'سبب قرار المالك (10 أحرف على الأقل):' : 'ملاحظة الاعتماد (اختياري):', {title: 'اعتماد طلب', okLabel: 'اعتماد'});
             if (note === null) return;
-            const j = await post(`/approvals/${id}/approve`, {note, identification_number: identity});
+            if (owner && note.trim().length < 10) { await dialog.show('سبب القرار 10 أحرف على الأقل'); return; }
+            const code = owner ? await stepUp() : null;
+            if (owner && !/^[0-9]{6}$/.test(code || '')) return;
+            const j = await post(`/approvals/${id}/approve`, {note, identification_number: identity, ...(owner ? {owner_code: code} : {})});
             if (j.success && j.meta?.in_person_code) {
                 await dialog.show('سلّم هذا الرمز حضورياً للعميل فقط: ' + j.meta.in_person_code, 'رمز استعادة للاستخدام مرة واحدة');
             }
@@ -860,11 +868,13 @@
         } else {
             const note = await dialog.request('سبب الرفض (5 أحرف على الأقل):', {title: 'رفض طلب', okLabel: 'رفض', danger: true});
             if (note === null) return;
-            if (note.trim().length < 5) {
+            if (note.trim().length < (owner ? 10 : 5)) {
                 await dialog.show('سبب الرفض إلزامي ويجب أن يتكوّن من 5 أحرف على الأقل.', 'بيانات ناقصة');
                 return;
             }
-            const j = await post(`/approvals/${id}/reject`, {note: note.trim()});
+            const code = owner ? await stepUp() : null;
+            if (owner && !/^[0-9]{6}$/.test(code || '')) return;
+            const j = await post(`/approvals/${id}/reject`, {note: note.trim(), ...(owner ? {owner_code: code} : {})});
             await dialog.show(j.message || (j.success ? 'رُفض' : 'فشل'), j.success ? 'تم الرفض' : 'تعذّر الرفض');
         }
         loadApprovals();

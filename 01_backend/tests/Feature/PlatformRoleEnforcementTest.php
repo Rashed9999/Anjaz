@@ -50,6 +50,43 @@ class PlatformRoleEnforcementTest extends TestCase
         return $u->fresh();
     }
 
+    public function test_configured_owner_has_all_registered_platform_permissions_independent_of_employee_grants(): void
+    {
+        $owner = $this->admin('967770000191');
+        $employee = $this->admin('967770000192', PlatformRoleService::SUPPORT);
+        config()->set('amial.control_owner_id', null);
+        $this->assertFalse($owner->isPlatformOwner());
+        $this->assertFalse($owner->hasPlatformPermission('platform.money.move'));
+        app(\App\Services\PlatformTabAccessService::class)->sync($owner, [], $employee->id, ['platform.customers.view']);
+        $owner = $owner->fresh();
+        config()->set('amial.control_owner_id', $owner->id);
+        $this->assertTrue($owner->isPlatformOwner());
+        foreach (array_keys(\App\Support\PlatformAccessTabs::allPermissions()) as $code) {
+            $this->assertTrue($owner->hasPlatformPermission($code), $code);
+        }
+        $this->assertFalse($owner->hasPlatformPermission('unknown-permission'));
+        $this->assertFalse($employee->isPlatformOwner());
+        $this->assertFalse($employee->hasPlatformPermission('platform.money.move'));
+        $this->assertTrue(app(\App\Services\ControlCenterService::class)->isControlOwner($owner));
+        $owner->is_active = 0;
+        $this->assertFalse($owner->hasPlatformPermission('platform.money.move'));
+        $owner->is_active = 1;
+        $owner->type = CUSTOMER_TYPE;
+        $this->assertFalse($owner->hasPlatformPermission('platform.money.move'));
+        $owner->type = ADMIN_TYPE;
+        config()->set('amial.control_owner_id', null);
+        $this->assertFalse($owner->hasPlatformPermission('platform.money.move'));
+    }
+
+    public function test_employee_tab_grants_cannot_change_configured_owner_authority(): void
+    {
+        $owner = $this->admin('967770000193');
+        $employee = $this->admin('967770000194', PlatformRoleService::ADMIN);
+        config()->set('amial.control_owner_id', $owner->id);
+        $this->expectException(\DomainException::class);
+        app(\App\Services\PlatformTabAccessService::class)->sync($owner, [], $employee->id, ['platform.customers.view']);
+    }
+
     public function test_permissions_follow_current_operator_status_even_after_a_cached_grant(): void
     {
         $operator = $this->admin('967770000190', PlatformRoleService::ADMIN);

@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Schema;
  * AMIAL-INSIDER-001 — خدمة Maker-Checker (أربع عيون).
  *
  * القواعد الصلبة:
- *   1. لا أحد يعتمد طلبه هو (حتى السوبر أدمن) — SELF_APPROVAL_FORBIDDEN.
+ *   1. لا اعتماد ذاتي للموظف؛ قرار المالك الموثّق فقط وفق سياسة الإجراء الصريحة.
  *   2. الطلب صالح 24 ساعة ثم ينتهي تلقائياً.
  *   3. التنفيذ يحدث ذرّياً لحظة الاعتماد، وأي فشل يُعلَّم failed (لا تنفيذ جزئي).
  *   4. كل خطوة (طلب/اعتماد/رفض) تُسجَّل في سجل التدقيق المُسلسَل.
@@ -20,6 +20,32 @@ use Illuminate\Support\Facades\Schema;
 class ApprovalService
 {
     public const EXPIRY_HOURS = 24;
+
+    // Explicit policy for every action. New actions fail closed until reviewed.
+    public const OWNER_APPROVAL_POLICY = [
+        'unfreeze_wallet' => 'direct',
+        'reset_pin' => 'direct',
+        'close_customer' => 'direct',
+        'clear_security_hold' => 'independent',
+        'mark_customer_deceased' => 'independent',
+        'treasury_issuance' => 'independent',
+        'profit_distribution' => 'independent',
+        'profit_distribution_paid' => 'independent',
+        'vault_legal_hold_place' => 'independent',
+        'vault_legal_hold_release' => 'independent',
+        'vault_export' => 'independent',
+    ];
+
+    public function ownerMayApprove(ApprovalRequest $request): bool
+    {
+        return (self::OWNER_APPROVAL_POLICY[$request->action_type] ?? null) === 'direct';
+    }
+
+    private function ownerFingerprint(User $actor, ?string $code, ?string $note): ?string
+    {
+        return $code === null ? null : app(OwnerDirectiveService::class)
+            ->verify($actor, 'platform.approvals.decide', $code, (string) $note);
+    }
 
     public function __construct(
         private readonly AuditService $audit,
@@ -70,7 +96,7 @@ class ApprovalService
      * اعتماد + تنفيذ ذرّي.
      * @throws \DomainException SELF_APPROVAL_FORBIDDEN | NOT_PENDING | EXPIRED
      */
-    public function approve(User $checker, int $requestId, ?string $note = null, string $identity = '', string $handoff = ''): ApprovalRequest
+    public function approve(User $checker, int $requestId, ?string $note = null, string $identity = '', string $handoff = '', ?string $ownerCode = null): ApprovalRequest
     {
         $probe = ApprovalRequest::findOrFail($requestId);
         if ($probe->status === 'pending' && $probe->expires_at && $probe->expires_at->isPast()) {
@@ -81,8 +107,12 @@ class ApprovalService
             throw new \DomainException('EXPIRED');
         }
 
+        if ($ownerCode !== null && !$this->ownerMayApprove($probe)) {
+            throw new \DomainException('INDEPENDENT_APPROVAL_REQUIRED');
+        }
+        $fingerprint = $this->ownerFingerprint($checker, $ownerCode, $note);
         try {
-            return $this->approveTx($checker, $requestId, $note, $identity, $handoff);
+            return $this->approveTx($checker, $requestId, $note, $identity, $handoff, $fingerprint);
         } catch (\DomainException $e) {
             throw $e;
         } catch (\Throwable $e) {
@@ -99,16 +129,19 @@ class ApprovalService
     }
 
     /** المعاملة الرئيسية: قفل + فحوصات + تنفيذ + اعتماد — ذرّياً. */
-    private function approveTx(User $checker, int $requestId, ?string $note, string $identity, string $handoff): ApprovalRequest
+    private function approveTx(User $checker, int $requestId, ?string $note, string $identity, string $handoff, ?string $fingerprint): ApprovalRequest
     {
-        return DB::transaction(function () use ($checker, $requestId, $note, $identity, $handoff) {
+        return DB::transaction(function () use ($checker, $requestId, $note, $identity, $handoff, $fingerprint) {
             /** @var ApprovalRequest $req */
             $req = ApprovalRequest::where('id', $requestId)->lockForUpdate()->firstOrFail();
 
             if ($req->status !== 'pending') {
                 throw new \DomainException('NOT_PENDING');
             }
-            if ((int) $req->maker_admin_id === (int) $checker->id) {
+            if ($fingerprint !== null) {
+                if (!$this->ownerMayApprove($req)) throw new \DomainException('INDEPENDENT_APPROVAL_REQUIRED');
+                app(OwnerDirectiveService::class)->assertCurrent($checker, 'platform.approvals.decide', $fingerprint);
+            } elseif ((int) $req->maker_admin_id === (int) $checker->id) {
                 throw new \DomainException('SELF_APPROVAL_FORBIDDEN');
             }
             if ($req->expires_at && $req->expires_at->isPast()) {
@@ -125,7 +158,7 @@ class ApprovalService
                 'executed_at' => now(),
             ]);
 
-            $this->audit->record([
+            $this->audit->recordCritical([
                 'actor_type' => 'admin',
                 'actor_user_id' => $checker->id,
                 'subject_type' => 'user',
@@ -137,6 +170,7 @@ class ApprovalService
                 'context' => [
                     'request_number' => $req->request_number,
                     'maker_admin_id' => $req->maker_admin_id,
+                    'owner_directive' => $fingerprint !== null,
                 ],
             ]);
 
@@ -145,16 +179,19 @@ class ApprovalService
     }
 
     /** رفض الطلب (بدون تنفيذ). */
-    public function reject(User $checker, int $requestId, string $note): ApprovalRequest
+    public function reject(User $checker, int $requestId, string $note, ?string $ownerCode = null): ApprovalRequest
     {
-        return DB::transaction(function () use ($checker, $requestId, $note) {
+        $fingerprint = $this->ownerFingerprint($checker, $ownerCode, $note);
+        return DB::transaction(function () use ($checker, $requestId, $note, $fingerprint) {
             /** @var ApprovalRequest $req */
             $req = ApprovalRequest::where('id', $requestId)->lockForUpdate()->firstOrFail();
 
             if ($req->status !== 'pending') {
                 throw new \DomainException('NOT_PENDING');
             }
-            if ((int) $req->maker_admin_id === (int) $checker->id) {
+            if ($fingerprint !== null) {
+                app(OwnerDirectiveService::class)->assertCurrent($checker, 'platform.approvals.decide', $fingerprint);
+            } elseif ((int) $req->maker_admin_id === (int) $checker->id) {
                 throw new \DomainException('SELF_APPROVAL_FORBIDDEN');
             }
 
@@ -175,7 +212,7 @@ class ApprovalService
                 }
             }
 
-            $this->audit->record([
+            $this->audit->recordCritical([
                 'actor_type' => 'admin',
                 'actor_user_id' => $checker->id,
                 'subject_type' => 'user',
@@ -184,7 +221,7 @@ class ApprovalService
                 'decision_code' => strtoupper($req->action_type),
                 'reason' => $note,
                 'severity' => 'notice',
-                'context' => ['request_number' => $req->request_number],
+                'context' => ['request_number' => $req->request_number, 'owner_directive' => $fingerprint !== null],
             ]);
 
             return $req->fresh();

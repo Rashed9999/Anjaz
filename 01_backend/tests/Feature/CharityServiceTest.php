@@ -124,6 +124,21 @@ class CharityServiceTest extends TestCase
         ], $this->admin);
     }
 
+    public function test_draft_is_persisted_hidden_and_requires_independent_approval(): void
+    {
+        $this->service->verifyOrganization($this->org, $this->admin);
+        $draft = $this->service->createCampaign($this->org, [
+            'category_id' => $this->category->id, 'title_ar' => 'Draft',
+            'description_ar' => 'Draft description', 'target_amount' => '5000.0000',
+        ], $this->admin, true);
+        $this->assertDatabaseHas('charity_campaigns', ['id' => $draft->id, 'status' => 'draft']);
+        $this->assertFalse(CharityCampaign::acceptingDonations()->whereKey($draft->id)->exists());
+        $submitted = $this->service->submitCampaignDraft($draft, $this->admin);
+        $this->assertSame('pending_approval', $submitted->status);
+        $this->assertFalse(CharityCampaign::acceptingDonations()->whereKey($draft->id)->exists());
+        $this->assertSame('active', $this->service->approveCampaign($submitted, $this->checker)->status);
+    }
+
     /** @test */
     public function approve_campaign_makes_it_active()
     {
