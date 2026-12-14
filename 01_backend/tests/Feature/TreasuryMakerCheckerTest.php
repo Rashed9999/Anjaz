@@ -48,7 +48,38 @@ class TreasuryMakerCheckerTest extends TestCase
 
     private function checker(): User
     {
-        return User::factory()->create(['type' => ADMIN_TYPE, 'is_active' => 1]);
+        $checker = User::factory()->create(['type' => ADMIN_TYPE, 'is_active' => 1]);
+
+        // AMIAL-OWNER-CONTROL-360 · C — «المعتمِدُ الثاني» يجب أن يملك
+        // صلاحية الإصدار فعلًا. الحسابُ النشطُ وحدَه لم يعد كافيًا.
+        $this->grantTreasuryIssue($checker);
+
+        return $checker;
+    }
+
+    private function grantTreasuryIssue(User $admin): void
+    {
+        \Illuminate\Support\Facades\DB::table('platform_operator_tab_access')->insert([
+            'user_id' => $admin->id,
+            'tab_code' => 'finance',
+            'access_level' => 'write',
+            'granted_by_user_id' => null,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $permissionId = \Illuminate\Support\Facades\DB::table('permissions')
+            ->where('code', 'platform.treasury.issue')->value('id');
+
+        $this->assertNotNull($permissionId, 'صلاحية platform.treasury.issue غير مهيأة في قاعدة الاختبار');
+
+        \Illuminate\Support\Facades\DB::table('admin_user_permissions')->insert([
+            'user_id' => $admin->id,
+            'permission_id' => $permissionId,
+            'granted_by_user_id' => null,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
     }
 
     private function treasury(): PlatformTreasuryService
@@ -259,6 +290,39 @@ class TreasuryMakerCheckerTest extends TestCase
             $this->assertArrayHasKey('operation',$e->errors());
         }
         $this->assertSame(0,bccomp($this->adminBalance(),'100',4));
+    }
+
+
+    /**
+     * AMIAL-OWNER-CONTROL-360 · C — **المشرفُ بلا صلاحيةٍ ليس معتمِدًا.**
+     *
+     * كان `hasAnotherApprover` يسأل: «أيُّ حسابِ مشرفٍ نشطٍ غيرِ الطالب؟»
+     * فيُعدّ موظّفُ دعمٍ بلا صلاحية مالٍ «عيناً ثانيةً» للخزينة. وهذا
+     * الاختبارُ يُثبت أنّ الشرط صار أهليّةً مالّيةً لا مجرّدَ وجود.
+     */
+    public function test_active_admin_without_treasury_permission_is_not_an_approver(): void
+    {
+        config(['amial.treasury.approval_threshold' => '0']);
+
+        // مشرفٌ نشطٌ لكن بلا صلاحية إصدار — لا يكفي.
+        User::factory()->create(['type' => ADMIN_TYPE, 'is_active' => 1]);
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('لا مشرفَ ثانٍ يعتمد الطلب');
+
+        $this->treasury()->requestIssuance('250', $this->maker, 'REF-PLAIN', 'طلبٌ بلا معتمِدٍ مؤهّل');
+    }
+
+    public function test_admin_with_treasury_permission_counts_as_an_approver(): void
+    {
+        config(['amial.treasury.approval_threshold' => '0']);
+
+        $this->grantTreasuryIssue(User::factory()->create(['type' => ADMIN_TYPE, 'is_active' => 1]));
+
+        $result = $this->treasury()->requestIssuance('250', $this->maker, 'REF-QUAL', 'طلبٌ بمعتمِدٍ مؤهّل');
+
+        $this->assertArrayHasKey('request', $result);
+        $this->assertSame('pending', $result['request']->status ?? 'pending');
     }
 
 }

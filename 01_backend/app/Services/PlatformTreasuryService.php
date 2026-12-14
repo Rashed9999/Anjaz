@@ -271,10 +271,17 @@ class PlatformTreasuryService
     /** أثمّة مشرفٌ آخرُ يستطيع الاعتماد؟ */
     private function hasAnotherApprover(User $actor): bool
     {
+        // AMIAL-OWNER-CONTROL-360 · C — **«ثانٍ» لا تعني «أيّ أحد».**
+        //
+        // كان الشرط: أيُّ حسابِ مشرفٍ نشطٍ غيرِ الطالب. فحسابُ مشرفٍ بلا
+        // صلاحية `platform.treasury.issue` كان يُعدّ «معتمِداً متاحاً»،
+        // فيُقبل الطلبُ ويُنتظر اعتمادٌ لا يستطيع أحدٌ تقديمَه — أو يُفتح
+        // البابُ لإصدارِ مالٍ بعينين ليست له أهليّةُ المال.
         return User::where('type', ADMIN_TYPE)
             ->where('id', '!=', $actor->id)
             ->where('is_active', 1)
-            ->exists();
+            ->get()
+            ->contains(fn (User $admin): bool => $admin->hasPlatformPermission('platform.treasury.issue'));
     }
 
     public function issueAdminFloat(
