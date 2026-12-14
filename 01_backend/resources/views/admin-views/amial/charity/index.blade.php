@@ -219,7 +219,11 @@
                                 <input name="period_start" type="date" class="form-control" required></div>
                             <div class="col-6 col-xl-3"><label class="form-label small">إلى *</label>
                                 <input name="period_end" type="date" class="form-control" required></div>
-                            <div class="col-12 col-xl-1"><button class="btn btn-primary w-100" type="submit">ولّد التسوية</button></div>
+                            <div class="col-12 d-flex flex-wrap gap-2">
+                                <button class="btn btn-outline-primary" type="button" id="settlement-preview-button">معاينة المستحقات</button>
+                                <button class="btn btn-primary" type="submit">إنشاء التسوية</button>
+                            </div>
+                            <div class="col-12" id="settlement-preview-result" aria-live="polite"></div>
                         </div>
                     </form>
                 </div>
@@ -838,13 +842,37 @@
         } catch (err) { await amialDialog.show(err.message); }
     });
 
-    document.getElementById('settle-form').addEventListener('submit', async (e) => {
+    const settleForm = document.getElementById('settle-form');
+    const previewResult = document.getElementById('settlement-preview-result');
+    async function previewSettlement() {
+        const data = formData(settleForm);
+        const j = await api(`${base}/settlements/preview?${new URLSearchParams(data)}`);
+        const p = j.meta.preview;
+        previewResult.textContent = 'عدد التبرعات: ' + p.donation_count + ' | المنطقة: ' + (p.zone_code ?? '—') +
+            ' | الإجمالي: ' + p.total_donations + ' | الرسوم: ' + p.total_platform_fees + ' | الصافي: ' + p.payable_amount;
+        return p;
+    }
+    settleForm.addEventListener('change', () => { previewResult.textContent = ''; });
+    document.getElementById('settlement-preview-button').addEventListener('click', async () => {
+        if (!settleForm.reportValidity()) return;
+        try { await previewSettlement(); } catch (err) { previewResult.textContent = err.message; }
+    });
+    settleForm.addEventListener('submit', async (e) => {
         e.preventDefault();
+        if (settleForm.dataset.busy) return;
+        settleForm.dataset.busy = '1';
+        const data = formData(settleForm);
         try {
-            await api(`${base}/settlements/generate`, {method: 'POST', body: JSON.stringify(formData(e.target))});
+            const p = await previewSettlement();
+            if (!p.donation_count) { await amialDialog.show('لا توجد تبرعات مستحقة لهذه الفترة'); return; }
+            if (!await amialDialog.ask('إنشاء تسوية بصافي تقديري ' + p.payable_amount + '؟ يعيد الخادم احتساب المستحقات عند الإنشاء.', {okLabel: 'إنشاء التسوية'})) return;
+            if (JSON.stringify(data) !== JSON.stringify(formData(settleForm))) { await amialDialog.show('تغيرت البيانات، أعد المعاينة'); return; }
+            await api(`${base}/settlements/generate`, {method: 'POST', body: JSON.stringify(data)});
+            previewResult.textContent = '';
             await amialDialog.show('وُلّدت التسوية — راجعها قبل الصرف');
             loadSettlements();
         } catch (err) { await amialDialog.show(err.message); }
+        finally { delete settleForm.dataset.busy; }
     });
 
     document.getElementById('payout-form').addEventListener('submit', async (e) => {

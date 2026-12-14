@@ -299,6 +299,28 @@ class CharityService
      * تجمع كل donations المكتملة (status=completed، settlement_id=null) في الفترة
      * وتحسب الـ payable_amount = sum(net_to_charity).
      */
+    private function unsettledDonations(CharityOrganization $org, Carbon $periodStart, Carbon $periodEnd): \Illuminate\Database\Eloquent\Builder
+    {
+        return Donation::where('org_id', $org->id)->pendingSettlement()
+            ->whereBetween('donated_at', [$periodStart, $periodEnd]);
+    }
+
+    /** Read-only estimate; generation rechecks eligibility under row locks. */
+    public function previewSettlement(CharityOrganization $org, Carbon $periodStart, Carbon $periodEnd): array
+    {
+        $row = $this->unsettledDonations($org, $periodStart, $periodEnd)
+            ->selectRaw('COUNT(*) as donation_count, COUNT(DISTINCT campaign_id) as campaign_count, COALESCE(SUM(amount), 0) as total_donations, COALESCE(SUM(platform_fee), 0) as total_platform_fees, COALESCE(SUM(net_to_charity), 0) as payable_amount')
+            ->first();
+        return [
+            'donation_count' => (int) $row->donation_count,
+            'campaign_count' => (int) $row->campaign_count,
+            'total_donations' => (string) $row->total_donations,
+            'total_platform_fees' => (string) $row->total_platform_fees,
+            'payable_amount' => (string) $row->payable_amount,
+            'zone_code' => $org->zone_code,
+        ];
+    }
+
     public function generateSettlement(
         CharityOrganization $org,
         Carbon $periodStart,
@@ -311,10 +333,7 @@ class CharityService
 
         return DB::transaction(function () use ($org, $periodStart, $periodEnd, $admin) {
             // اقفل donations لتجنب race
-            $donations = Donation::where('org_id', $org->id)
-                ->where('status', 'completed')
-                ->whereNull('settlement_id')
-                ->whereBetween('donated_at', [$periodStart, $periodEnd])
+            $donations = $this->unsettledDonations($org, $periodStart, $periodEnd)
                 ->lockForUpdate()
                 ->get();
 

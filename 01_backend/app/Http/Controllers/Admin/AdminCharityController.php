@@ -424,6 +424,22 @@ class AdminCharityController extends Controller
         return $this->ok(['donation' => $refunded], 'REFUNDED', 'تم استرداد التبرع بنجاح');
     }
 
+    public function previewSettlement(Request $request): JsonResponse
+    {
+        $v = Validator::make($request->all(), [
+            'org_ulid' => 'required|string|size:26',
+            'period_start' => 'required|date_format:Y-m-d',
+            'period_end' => 'required|date_format:Y-m-d|after_or_equal:period_start',
+        ]);
+        if ($v->fails()) return $this->validationError($v);
+        $org = CharityOrganization::where('org_ulid', $request->input('org_ulid'))->first();
+        if (!$org) return $this->error('ORG_NOT_FOUND', 'الجمعية غير موجودة', 404);
+        return $this->ok(['preview' => $this->service->previewSettlement(
+            $org, Carbon::parse($request->input('period_start'))->startOfDay(),
+            Carbon::parse($request->input('period_end'))->endOfDay()
+        )]);
+    }
+
     public function generateSettlement(Request $request): JsonResponse
     {
         $v = Validator::make($request->all(), [

@@ -113,6 +113,26 @@ class CharityPayoutAndFundTraceGuardTest extends TestCase
         );
     }
 
+    public function test_settlement_preview_excludes_settled_donations_and_does_not_move_money(): void
+    {
+        $this->pendingSettlement('500.0000');
+        $campaign = $this->org->campaigns()->firstOrFail();
+        $donor = User::factory()->create(['zone_code' => 'SOUTH', 'is_kyc_verified' => 1]);
+        EMoney::create(['user_id' => $donor->id, 'current_balance' => '100000.0000']);
+        $this->donations->donate($donor, $campaign, '200.0000');
+        $before = $this->escrowBalance();
+        $count = \App\Models\CharitySettlement::count();
+        $query = ['org_ulid' => $this->org->org_ulid,
+            'period_start' => now()->subDay()->toDateString(), 'period_end' => now()->addDay()->toDateString()];
+        $response = $this->actingAs($this->admin->fresh(), 'user')
+            ->getJson(route('admin.amial.charity.settlements.preview', $query))
+            ->assertOk()->assertJsonPath('meta.preview.donation_count', 1);
+        $this->assertSame(0, bccomp($response->json('meta.preview.payable_amount'), '196.0000', 4));
+        $this->assertSame($count, \App\Models\CharitySettlement::count());
+        $this->assertSame($before, $this->escrowBalance());
+        $this->assertDatabaseHas('donations', ['donor_user_id' => $donor->id, 'status' => 'completed', 'settlement_id' => null]);
+    }
+
     public function test_dashboard_and_campaign_search_read_real_donation_records(): void
     {
         $this->pendingSettlement('500.0000');

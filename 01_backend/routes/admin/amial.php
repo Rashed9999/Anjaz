@@ -246,6 +246,8 @@ Route::prefix('charity')->name('charity.')
         ->middleware('platform:platform.money.move')->name('donations.refund');
 
     Route::get('/settlements', [AdminCharityController::class, 'indexSettlements'])->name('settlements.index');
+    Route::get('/settlements/preview', [AdminCharityController::class, 'previewSettlement'])
+        ->middleware('platform:platform.money.move')->name('settlements.preview');
     Route::post('/settlements/generate', [AdminCharityController::class, 'generateSettlement'])
         ->middleware('platform:platform.money.move')->name('settlements.generate');
     Route::post('/settlements/{ulid}/transferred', [AdminCharityController::class, 'markTransferred'])
