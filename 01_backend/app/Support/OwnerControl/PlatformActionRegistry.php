@@ -104,12 +104,25 @@ final class PlatformActionRegistry
         return self::row($key, self::DIRECT, $domain, 'administrative_direct');
     }
 
-    /** @param array<int,string> $segments @param array<int,string> $needles */
+    /**
+     * مطابقةٌ جزئيّة لِما يزيد طوله عن ثلاثة محارف: المسارُ يُسمّي الفعلَ
+     * بتركيبه (`require-kyc` · `reset-pin` · `fx-rates`) والمطابقةُ التامّة
+     * تُفلته فيُصنَّف «إداريًّا مباشرًا» وهو حسّاس.
+     *
+     * @param array<int,string> $segments @param array<int,string> $needles
+     */
     private static function matchesAny(array $segments, array $needles): bool
     {
         foreach ($segments as $segment) {
             if (in_array($segment, $needles, true)) {
                 return true;
+            }
+            if (strlen($segment) > 3) {
+                foreach ($needles as $needle) {
+                    if (strlen($needle) >= 3 && str_contains($segment, $needle)) {
+                        return true;
+                    }
+                }
             }
         }
 
