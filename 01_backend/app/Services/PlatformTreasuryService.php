@@ -251,10 +251,30 @@ class PlatformTreasuryService
             $pending = \App\Models\ApprovalRequest::where('action_type','treasury_issuance')
                 ->where('status','pending')->where('payload->reference',$reference)->lockForUpdate()->first();
             if ($pending) throw new RuntimeException('يوجد طلب إصدار معلّق بهذا المرجع؛ لا يجوز تجاوزه.');
+
+            // AMIAL-OWNER-CONTROL-360 · C — **المرجعُ ليس دليلًا.**
+            // يُطلب مستندُ توريدٍ مُتحقَّقٌ منه بيد مشرفٍ آخر، غيرِ مستهلك،
+            // ويُستهلك في هذه المعاملة نفسِها: فإن رُدّ الإصدارُ عاد الدليل.
+            // **وإعادةُ المحاولة ليست إصدارًا جديدًا**: إن كان القيدُ منشورًا
+            // بهذا المرجع فالدليلُ استُهلك فيه أصلًا، ولا يُطلب دليلٌ ثانٍ
+            // لإعادةٍ لا تخلق مالًا.
+            $alreadyPosted = \App\Models\Ledger\LedgerJournalEntry::where(
+                'idempotency_key', 'treasury:'.hash('sha256', $reference)
+            )->lockForUpdate()->first();
+
+            $evidence = $alreadyPosted === null
+                ? app(\App\Services\Treasury\TreasuryFundingEvidenceService::class)
+                    ->assertConsumable($source, $reference, $amount, 'YER')
+                : null;
+
             // issueAdminFloat rechecks policy, daily cap, ledger and wallet under
             // the same transaction and uses the business reference for deduplication.
             $out = $this->issueAdminFloat($amount,$actor,$reference,$reason,$key,$source);
             if (!$out['duplicate']) {
+                if ($evidence !== null) {
+                    app(\App\Services\Treasury\TreasuryFundingEvidenceService::class)
+                        ->consume($evidence, $out['entry']->entry_ulid);
+                }
                 $this->audit->recordCritical([
                     'actor_type'=>'admin','actor_user_id'=>$actor->id,'subject_type'=>'treasury_issuance',
                     'subject_id'=>$out['entry']->entry_ulid,'action'=>'OWNER_FUNDED_ISSUANCE',

@@ -395,6 +395,19 @@ Route::group(['as' => 'admin.'], function () {
                 ->middleware('platform:platform.treasury.issue')
                 ->name('store');
 
+            // AMIAL-OWNER-CONTROL-360 · C — دليل التمويل قبل خلق المال.
+            Route::post('funding-evidence', [EMoneyController::class, 'storeFundingEvidence'])
+                ->middleware('platform:platform.treasury.issue')
+                ->name('funding_evidence.store');
+            Route::post('funding-evidence/{ulid}/verify', [EMoneyController::class, 'verifyFundingEvidence'])
+                ->where('ulid', '[A-Z0-9]{26}')
+                ->middleware('platform:platform.treasury.issue')
+                ->name('funding_evidence.verify');
+            Route::post('funding-evidence/{ulid}/reject', [EMoneyController::class, 'rejectFundingEvidence'])
+                ->where('ulid', '[A-Z0-9]{26}')
+                ->middleware('platform:platform.treasury.issue')
+                ->name('funding_evidence.reject');
+
         });
 
         Route::group(['prefix' => 'purpose', 'as' => 'purpose.'], function () {

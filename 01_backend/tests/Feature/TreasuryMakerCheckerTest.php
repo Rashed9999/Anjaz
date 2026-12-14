@@ -82,6 +82,22 @@ class TreasuryMakerCheckerTest extends TestCase
         ]);
     }
 
+
+    /** AMIAL-OWNER-CONTROL-360 · C — دليلُ تمويلٍ متحقَّقٌ منه قبل الإصدار الفرديّ. */
+    private function verifiedFundingEvidence(string $reference, string $amount): void
+    {
+        $svc = app(\App\Services\Treasury\TreasuryFundingEvidenceService::class);
+        $evidence = $svc->record([
+            'funding_source' => 'treasury_supply',
+            'reference' => $reference,
+            'amount' => $amount,
+            'received_at' => now()->toDateString(),
+            'document_hash' => str_repeat('b', 64),
+        ], $this->maker);
+
+        $svc->verify($evidence, $this->checker(), 'طابقت مستند التوريد وأؤكّد الاستلام');
+    }
+
     private function treasury(): PlatformTreasuryService
     {
         return app(PlatformTreasuryService::class);
@@ -277,12 +293,23 @@ class TreasuryMakerCheckerTest extends TestCase
                 \Illuminate\Support\Facades\DB::table('operation_controls')->where('scope',$scope)->update(['settings'=>json_encode($limits)]);
             });
         }
+        // **المرجعُ وحدَه لا يكفي**: بلا دليلٍ مسجَّلٍ ومتحقَّقٍ منه لا يُخلق مال.
+        try {
+            $this->treasury()->requestIssuance('100',$this->maker,'OWNER-NO-EVIDENCE','Confirmed cash supply',ownerCode:'123456');
+            $this->fail('أُصدر رصيدٌ بمرجعٍ بلا دليل تمويل');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('لا دليلَ تمويلٍ', $e->getMessage());
+        }
+        $this->assertSame(0,bccomp($this->adminBalance(),'0',4));
+
+        $this->verifiedFundingEvidence('OWNER-1', '100');
         $first = $this->treasury()->requestIssuance('100',$this->maker,'OWNER-1','Confirmed cash supply',ownerCode:'123456');
         $this->assertSame('issued',$first['mode']);
         $this->assertSame(0,bccomp($this->adminBalance(),'100',4));
         $this->assertDatabaseHas('audit_decisions',['action'=>'OWNER_FUNDED_ISSUANCE','actor_user_id'=>$this->maker->id]);
         $retry = $this->treasury()->requestIssuance('100',$this->maker,'OWNER-1','Confirmed cash supply',ownerCode:'123456');
         $this->assertTrue($retry['duplicate']);
+        $this->verifiedFundingEvidence('OWNER-2', '100');
         try {
             $this->treasury()->requestIssuance('100',$this->maker,'OWNER-2','Confirmed cash supply',ownerCode:'123456');
             $this->fail('Daily cap must not be exceeded');
