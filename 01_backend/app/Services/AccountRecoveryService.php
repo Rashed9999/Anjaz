@@ -123,10 +123,18 @@ class AccountRecoveryService
         ?string $ip,
         ?string $userAgent,
     ): AccountRecoveryRequest {
+        // **لا طلبَ استعادةٍ بلا دليل**: رقمُ الهوية وحده ليس إثباتَ ملكية.
+        $documents = array_values(array_filter(array_map(
+            fn ($d) => trim((string) $d), $identificationDocuments
+        )));
+        if ($documents === []) {
+            throw new \DomainException('RECOVERY_EVIDENCE_REQUIRED: يلزم مستندُ هويةٍ واحدٌ على الأقل لاستعادة هاتفٍ مفقود.');
+        }
+
         $newPhone = $this->canonicalAvailablePhone($user, $newPhone);
         $this->cancelActiveRequests($user, 'replaced by new lost-phone request');
 
-        return DB::transaction(function () use ($user, $newPhone, $identificationDocuments, $userNotes, $ip, $userAgent) {
+        return DB::transaction(function () use ($user, $newPhone, $documents, $userNotes, $ip, $userAgent) {
             $request = AccountRecoveryRequest::create([
                 'request_ulid' => (string) Str::ulid(),
                 'user_id' => $user->id,
@@ -134,7 +142,7 @@ class AccountRecoveryService
                 'old_phone' => $user->phone,
                 'new_phone' => $newPhone,
                 'status' => 'pending_review',
-                'identification_documents' => $identificationDocuments,
+                'identification_documents' => $documents,
                 'user_notes' => $userNotes ? mb_substr($userNotes, 0, 500) : null,
                 'otp_new_phone' => $this->generateOtp(),
                 'otp_expires_at' => now()->addMinutes(self::OTP_TTL_MINUTES),
@@ -171,7 +179,16 @@ class AccountRecoveryService
         string $otpOld,
         string $otpNew,
     ): bool {
-        if ($request->status !== 'pending_otp') {
+        // AMIAL-OWNER-CONTROL-360 · A — **الرقمُ الجديدُ يُثبَت ولو ضاع القديم.**
+        //
+        // في طلب «الهاتف المفقود» يدخل الطلب `pending_review` فورًا، فكان
+        // فحصُ الرمزين يستحيل (يشترط `pending_otp`) — أي أنّ ملكيّة الرقم
+        // الجديد **لا تُثبَت أبدًا**، ويُعتمد الطلبُ بمستنداتٍ وحدها.
+        // والرقمُ الجديدُ هو ما سيُستلم عليه كلُّ رمزٍ لاحق، فيُثبَت برمزٍ
+        // يصله، ويبقى القرارُ للمشرف على المستندات.
+        $isLostPhone = $request->request_type === 'phone_change_lost_phone';
+
+        if (!in_array($request->status, $isLostPhone ? ['pending_review'] : ['pending_otp'], true)) {
             return false;
         }
 
@@ -179,7 +196,7 @@ class AccountRecoveryService
             return false;
         }
 
-        $oldOk = hash_equals((string)$request->otp_old_phone, $otpOld);
+        $oldOk = $isLostPhone ? true : hash_equals((string)$request->otp_old_phone, $otpOld);
         $newOk = hash_equals((string)$request->otp_new_phone, $otpNew);
 
         if (!$oldOk || !$newOk) {
@@ -199,7 +216,7 @@ class AccountRecoveryService
         }
 
         $request->update([
-            'otp_old_verified' => true,
+            'otp_old_verified' => $request->otp_old_verified || $oldOk,
             'otp_new_verified' => true,
         ]);
 
@@ -310,11 +327,34 @@ class AccountRecoveryService
             return false;
         }
 
+        // **المنتهي يُوسَم منتهيًا ويُرفض** — والوسمُ خارج معاملة الاعتماد،
+        // وإلّا تراجَع الوسمُ مع الاستثناء فبقي الطلبُ معلّقًا إلى الأبد.
+        if ($request->status === 'pending_review'
+            && $request->expires_at !== null && $request->expires_at->isPast()) {
+            $request->update(['status' => 'expired']);
+            throw new \DomainException('RECOVERY_EXPIRED: انتهت مهلة الطلب — يُفتح طلبٌ جديد.');
+        }
+
         return DB::transaction(function () use ($request, $adminId, $adminNotes) {
             $request = AccountRecoveryRequest::lockForUpdate()->findOrFail($request->id);
             if ($request->status !== 'pending_review') {
                 return false;
             }
+
+            // AMIAL-OWNER-CONTROL-360 · A — **لا اعتمادَ استعادةٍ ناقصة الدليل.**
+            if ($request->expires_at !== null && $request->expires_at->isPast()) {
+                throw new \DomainException('RECOVERY_EXPIRED: انتهت مهلة الطلب — يُفتح طلبٌ جديد.');
+            }
+            if ($request->request_type === 'phone_change_lost_phone') {
+                $documents = is_array($request->identification_documents) ? $request->identification_documents : [];
+                if (count(array_filter($documents)) === 0) {
+                    throw new \DomainException('RECOVERY_EVIDENCE_REQUIRED: لا يُعتمد طلبُ هاتفٍ مفقودٍ بلا مستند هوية.');
+                }
+                if (! $request->otp_new_verified) {
+                    throw new \DomainException('RECOVERY_OTP_REQUIRED: لم يُثبَت استلامُ الرمز على الرقم الجديد — لا يُنقل الحساب.');
+                }
+            }
+
             $request->update([
                 'status' => 'approved',
                 'reviewed_by' => $adminId,
