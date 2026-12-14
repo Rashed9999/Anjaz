@@ -58,6 +58,13 @@ final class OwnerActionPolicy
             return self::OWNER_DIRECT;
         }
         // Rejecting a legacy profile request does not change the account or approve KYC.
+        if ($domain === 'operation' && array_key_exists($subject, OperationControl::LABELS)) {
+            return match ($operation) {
+                'reject' => self::OWNER_DIRECT,
+                'approve' => self::OWNER_GUARDED,
+                default => null,
+            };
+        }
         if ($action === 'profile.reject.change') return self::OWNER_DIRECT;
         if ($action === 'profile.approve.change') return self::OWNER_GUARDED;
         // Removing a device block does not grant trust or a session.

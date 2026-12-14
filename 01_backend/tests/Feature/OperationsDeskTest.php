@@ -59,6 +59,23 @@ class OperationsDeskTest extends TestCase
         OperationControl::withdraw('customer','100.51');
     }
 
+    public function test_owner_can_reject_own_policy_without_releasing_pause_or_approving_limits(): void
+    {
+        $owner = $this->officer();
+        config(['amial.control_owner_id'=>$owner->id]);
+        $owner->forceFill(['two_factor_enabled'=>true,'two_factor_confirmed_at'=>now(),'two_factor_secret'=>'test-encrypted-secret'])->save();
+        $this->mock(\App\Services\TwoFactorAuthService::class,fn ($mock) => $mock->shouldReceive('verify')->once()->andReturn(true));
+        $url = route('admin.amial.operations.policy','withdraw');
+        $data = ['scope'=>'withdraw:all','reason'=>'Owner rejects proposed limits'];
+        $this->actingAs($owner,'user')->post($url,$data+['action'=>'pause','revision'=>0])->assertRedirect();
+        $this->post($url,$data+['action'=>'propose','revision'=>1,'cap'=>'100'])->assertRedirect();
+        $this->post($url,$data+['action'=>'approve','revision'=>2,'owner_code'=>'123456'])->assertForbidden();
+        $this->post($url,$data+['action'=>'reject','revision'=>2])->assertForbidden();
+        $this->post($url,$data+['action'=>'reject','revision'=>2,'owner_code'=>'123456'])->assertRedirect();
+        $this->assertTrue(OperationControl::read('withdraw:all')['paused']);
+        $this->assertDatabaseHas('operation_controls',['scope'=>'withdraw:all','revision'=>3,'proposal'=>null]);
+    }
+
     public function test_different_area_cannot_change_issuance_and_support_cannot_move_money(): void
     {
         $data = ['revision'=>0,'scope'=>'issuance:YER','action'=>'pause','reason'=>'Independent test'];
