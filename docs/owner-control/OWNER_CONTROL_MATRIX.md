@@ -6,10 +6,10 @@
 
 | المجال (الوثيقة) | نطاقات المسارات المقيسة | إجراءات مغيّرة | الحالة | الدليل |
 |---|---|---|---|---|
-| A — العملاء والحسابات والمحافظ | `customers` · `customer` · `recovery` · `hub.limits` · `support-center.devices` | 20 | جزئيّ: الإغلاق له preflight وأرشفة شهادة؛ إجراءات المحفظة/الرمز تمرّ بطلبات اعتماد مصنّفة | `CustomerCenterTest` · `AccountClosureService` · `PlatformActionRegistry` |
+| A — العملاء والحسابات والمحافظ | `customers` · `customer` · `recovery` · `hub.limits` · `support-center.devices` | 20 | **مُثبَت**: دورة الإجراءات (تجميد/تعليق/تفعيل/إغلاق/استعادة) مع preflight وأرشفة شهادة، واستعادة الهاتف بمستندٍ وإثبات رقم | `CustomerCenterTest` + الإغلاق/الإجراءات → 66 (331) · `AccountRecoveryTest` 19 (59) |
 | B — المعاملات والنزاعات | `transaction` · `wrong-transfer` · `disputes` · `safe-payments`(نزاعات) | 12 | **مغلقة الثغرة الأساسية**: سقف استرداد واحد على العملية عبر المسارين | `TransactionRefundInvariantTest` (4) |
 | C — الخزينة والدفتر والتسويات والأرباح | `hub` · `fees` · `ledger` · `partner-settlements` · `merchant-payouts` · `settlements` · `entitlements` · `catalog` | 50 | **مغلقة**: أهلية المعتمِد الثاني + دليل تمويل مُتحقَّق ومُستهلك | `TreasuryMakerCheckerTest` (11) · `TreasuryFundingEvidenceTest` (8) |
-| D — الوكيل | `agents` · `cash-handovers` | 5 | غير مُوسَّع في هذه الدفعة: التسويات والحدود قائمة، ولم تُراجَع بعد بمعيار الوثيقة | — |
+| D — الوكيل | `agents` · `cash-handovers` | 5 | **مُثبَت**: تسويات، حدود، صراف، وتدقيق حركة النقد/تمويل الفرع صار حرجًا | حزم الوكيل → 416 (2044) |
 | E — موثّق والتحقق والامتثال | `kyc` · `aml` · `vault` · `review` · `registration-dossiers` | 33 | **مُثبَت للأساس**: قرار هوية ذرّي بتدقيق حرج، ومعاملات موثّق وAML مغطّاة | `KycAuditCriticalityTest` (2) · `Muwathaq*` + `Aml*` → 248 اختبارًا |
 | F — التبرعات والجمعيات | `charity` | 18 | **مكتملة الدورة**: إنشاء · مسودة · تعديل · إرسال · اعتماد · رفض · إعادة للتصحيح · إيقاف · استئناف · إغلاق · إلغاء · أرشفة · حذف آمن | `CharityCampaignLifecycleTest` (15) |
 | G — الخدمات والبوابات والسياسات | `control-center` · `runtime-settings` · `surface` · `system` · `whatsapp` | 16 | **مُثبَت**: `PAUSE_NEW` يمنع الجديد ولا يقطع التسوية القائمة، حوكمة approvals، وذاكرة/نسخ | `AmialControlCenterTest` · `OperationalControlPlaneV2Test` (ضمن 158) |
