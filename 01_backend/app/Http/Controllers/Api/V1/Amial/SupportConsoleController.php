@@ -673,7 +673,7 @@ class SupportConsoleController extends Controller
             'approvals' => $page->items(),
             'owner_directive' => $request->user()->isPlatformOwner(),
             'owner_id' => $request->user()->isPlatformOwner() ? $request->user()->id : null,
-            'owner_approval_policy' => ApprovalService::OWNER_APPROVAL_POLICY,
+            'owner_approval_policy' => \App\Services\OwnerActionPolicy::legacyApprovalPolicy(),
             'pagination' => [
                 'current_page' => $page->currentPage(),
                 'last_page' => $page->lastPage(),

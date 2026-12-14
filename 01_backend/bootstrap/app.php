@@ -246,6 +246,7 @@ $app = Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions) {
+        $exceptions->dontFlash(['owner_code']);
         // ══════════════════════════════════════════════════════════════
         // AMIAL-CLOCK-GUARD-002 — صفحةُ ٤١٩ لا تُخزَّن.
         //

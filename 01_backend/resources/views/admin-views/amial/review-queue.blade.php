@@ -115,8 +115,13 @@
                       action="{{ route('admin.amial.review.decide',[$area,$selected->id]) }}">
                     @csrf
                     <input type="hidden" name="revision" value="{{ $selected->revision }}">
-                    <h3 class="h6 mb-2">قرار المراجع المستقل</h3>
-                    <p class="small text-muted">يتطلب صلاحية الاعتماد ومراجعًا مختلفًا عن منشئ الملف. القرار يحسم ملف المراجعة فقط ولا ينفّذ دفعًا أو تغييرًا في النظام الأصلي.</p>
+                    <h3 class="h6 mb-2">{{ $canOwnerDecide ? 'قرار المالك الموثّق' : 'قرار المراجع المستقل' }}</h3>
+                    <p class="small text-muted">القرار يحسم ملف المراجعة فقط ولا ينفّذ دفعًا أو تغييرًا في النظام الأصلي. {{ $canOwnerDecide ? 'يتطلب مصادقة المالك الإضافية.' : 'يتطلب مراجعًا مختلفًا عن منشئ الملف.' }}</p>
+                    @if($canOwnerDecide)
+                        <label>رمز المصادقة الثنائية للمالك
+                            <input class="form-control" type="password" name="owner_code" required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code">
+                        </label>
+                    @endif
                     <label>سبب الموافقة أو الرفض
                         <textarea class="form-control" required minlength="10" maxlength="500" name="note"
                                   placeholder="اكتب سببًا واضحًا يمكن مراجعته لاحقًا">{{ old('note') }}</textarea>

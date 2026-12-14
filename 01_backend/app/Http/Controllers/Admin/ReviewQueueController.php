@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\AmialNotification;
 use App\Models\User;
 use App\Services\AuditService;
+use App\Services\OwnerActionPolicy;
+use App\Services\OwnerDirectiveService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -97,7 +99,9 @@ final class ReviewQueueController extends Controller
         // Missing origin evidence fails closed: no one may decide an unproven case.
         $isMaker = $selected && (! $makerId || (int)$makerId === (int)$actor->id);
         $isActive = $selected && in_array($selected->state, self::ACTIVE_STATES, true);
-        $canDecide = (bool)($isActive && ! $isMaker && self::canDecide($actor,$area));
+        $canOwnerDecide = (bool)($isActive && $makerId && $actor->isPlatformOwner()
+            && self::canDecide($actor,$area) && OwnerActionPolicy::permitsSolo('review.approve.'.$area));
+        $canDecide = (bool)($isActive && $makerId && (!$isMaker || $canOwnerDecide) && self::canDecide($actor,$area));
         $canCancel = (bool)($isActive && $isMaker && $canWrite);
         $canClose = (bool)($isActive && (int)$selected->owner_id === (int)$actor->id && $canWrite);
         $canReopen = (bool)($selected && $selected->state === 'closed' && $canWrite);
@@ -105,7 +109,7 @@ final class ReviewQueueController extends Controller
         $staff = $canWrite ? User::where('type',ADMIN_TYPE)->where('is_active',1)->get(['id','type','is_active','f_name','l_name'])->filter(fn (User $user) => self::allowed($user,$area,true)) : collect();
         return response()->view('admin-views.amial.review-queue',compact(
             'actor','area','title','filter','files','selected','history','canWrite','staff',
-            'makerId','isMaker','canDecide','canCancel','canClose','canReopen'
+            'makerId','isMaker','canDecide','canOwnerDecide','canCancel','canClose','canReopen'
         ))->header('Cache-Control','no-store, private');
     }
 
@@ -230,9 +234,24 @@ final class ReviewQueueController extends Controller
             'revision'=>'required|integer|min:1',
             'decision'=>'required|in:approve,reject',
             'note'=>'required|string|min:10|max:500',
+            'owner_code'=>['sometimes','required','string','regex:/^[0-9]{6}$/D'],
         ]);
 
-        DB::transaction(function () use ($area,$id,$actor,$data) {
+        $actionKey = 'review.'.$data['decision'].'.'.$area;
+        $subject = ['id'=>$id, 'revision'=>(int)$data['revision']];
+        $proof = null;
+        if (isset($data['owner_code'])) {
+            abort_unless($actor->isPlatformOwner(),403);
+            try {
+                $proof = app(OwnerDirectiveService::class)->verifyAction($actor,$actionKey,$data['owner_code'],$data['note'],$subject);
+            } catch (\DomainException $e) {
+                if (in_array($e->getMessage(), ['OWNER_FORBIDDEN','INDEPENDENT_APPROVAL_REQUIRED'],true)) abort(403);
+                throw ValidationException::withMessages(['owner_code'=>'تعذر تأكيد هوية المالك. تحقق من رمز المصادقة والسبب.']);
+            }
+        }
+        unset($data['owner_code']);
+
+        DB::transaction(function () use ($area,$id,$actor,$data,$actionKey,$proof) {
             $file = DB::table('operation_files')->useWritePdo()
                 ->where('area','review_'.$area)->where('id',$id)->lockForUpdate()->firstOrFail();
 
@@ -245,7 +264,17 @@ final class ReviewQueueController extends Controller
 
             $makerId = DB::table('operation_file_events')->useWritePdo()->where('file_id',$file->id)
                 ->where('action','open')->orderBy('id')->value('actor_id');
-            abort_unless($makerId && (int)$makerId !== (int)$actor->id,403);
+            abort_unless($makerId,403);
+            if ($proof !== null) {
+                try {
+                    app(OwnerDirectiveService::class)->assertActionCurrent($actor,$actionKey,$data['note'],
+                        ['id'=>(int)$file->id,'revision'=>(int)$file->revision],$proof);
+                } catch (\DomainException $e) {
+                    abort(403);
+                }
+            } else {
+                abort_unless((int)$makerId !== (int)$actor->id,403);
+            }
 
             $state = $data['decision'] === 'approve' ? 'approved' : 'rejected';
             $after = ['state'=>$state,'revision'=>(int)$file->revision+1,'updated_at'=>now()];
@@ -263,6 +292,8 @@ final class ReviewQueueController extends Controller
                 'context'=>[
                     'area'=>'review_'.$area,'reference'=>$file->reference,
                     'before'=>(array)$file,'after'=>$after,'maker_id'=>(int)$makerId,
+                    'action_key'=>$actionKey,'owner_directive'=>$proof !== null,
+                    'execution_mode'=>$proof !== null ? 'owner_direct' : 'independent',
                 ],
             ]);
 
@@ -278,7 +309,7 @@ final class ReviewQueueController extends Controller
         },3);
 
         $message = $data['decision'] === 'approve'
-            ? 'اعتمد المراجع المستقل نتيجة ملف المراجعة. لم تُنفذ حركة مالية أو تفعيل خدمة.'
+            ? ($proof !== null ? 'اعتمد المالك نتيجة ملف المراجعة. لم تُنفذ حركة مالية أو تفعيل خدمة.' : 'اعتمد المراجع المستقل نتيجة ملف المراجعة. لم تُنفذ حركة مالية أو تفعيل خدمة.')
             : 'رُفضت نتيجة ملف المراجعة وسُجل السبب. لم تُنفذ حركة مالية أو تفعيل خدمة.';
 
         return redirect()->route('admin.amial.review.index',['area'=>$area,'file'=>$id,'filter'=>'all'])
