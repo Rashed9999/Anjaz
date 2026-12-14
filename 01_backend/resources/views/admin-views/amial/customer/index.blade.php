@@ -147,6 +147,7 @@
     const CAN_KYC_DECIDE = @json((bool) auth('user')->user()?->hasPlatformPermission('platform.customers.freeze'));
     const CAN_RESTRICTED_DECIDE = @json((bool) auth('user')->user()?->hasPlatformPermission('platform.customers.kyc.restricted.decide'));
     const CAN_MANAGE_DEVICE_SESSIONS = @json((bool) auth('user')->user()?->hasPlatformPermission('platform.customers.sessions'));
+    const IS_DEVICE_OWNER_OPERATOR = @json((bool) auth('user')->user()?->isPlatformOwner());
     const DEVICE_BLOCK_URL = @json(route('admin.support-center.devices.block', ['deviceRowId' => '__DEVICE__']));
     const DEVICE_UNBLOCK_URL = @json(route('admin.support-center.devices.unblock', ['deviceRowId' => '__DEVICE__']));
     const CAN_MANAGE_TICKETS = @json((bool) auth('user')->user()?->hasPlatformPermission('platform.tickets.manage'));
@@ -397,7 +398,7 @@
             const confirmed = await dialog.ask(
                 action === 'block'
                     ? 'سيُمنع هذا الجهاز من الوصول إلى حساب العميل. هل تريد المتابعة؟'
-                    : 'سيُرفع الحظر عن الجهاز. يجب أن يكون المنفّذ موظفاً آخر غير من حظره. هل تريد المتابعة؟',
+                    : (IS_DEVICE_OWNER_OPERATOR ? 'سيُرفع الحظر بقرار المالك الموثّق دون منح الثقة أو تفعيل جلسة. هل تريد المتابعة؟' : 'سيُرفع الحظر عن الجهاز. يجب أن يكون المنفّذ موظفاً آخر غير من حظره. هل تريد المتابعة؟'),
                 {title: 'تأكيد نهائي', okLabel: 'تنفيذ الإجراء', danger: action === 'block'},
             );
             if (!confirmed) return;
@@ -405,7 +406,13 @@
             button.textContent = 'جارٍ التنفيذ…';
             const endpoint = (action === 'block' ? DEVICE_BLOCK_URL : DEVICE_UNBLOCK_URL)
                 .replace('__DEVICE__', encodeURIComponent(deviceId));
-            const result = await postUrl(endpoint, {reason: reason.trim()});
+            const owner = IS_DEVICE_OWNER_OPERATOR && action === 'unblock';
+            if (owner && reason.trim().length < 10) { await dialog.show('سبب قرار المالك 10 أحرف على الأقل.'); return; }
+            const code = owner ? await dialog.request('رمز المصادقة الجديد (6 أرقام)', {title:'تأكيد قرار المالك',inputType:'password'}) : null;
+            if (owner && !/^[0-9]{6}$/.test(code || '')) return;
+            const result = owner
+                ? await postUrl(endpoint, {reason: reason.trim(), owner_code:code})
+                : await postUrl(endpoint, {reason: reason.trim()});
             if (!result.success) throw new Error(result.message || 'رفض الخادم الإجراء');
 
             await dialog.show(result.message || 'تم تنفيذ الإجراء بنجاح.', 'تم');
@@ -1208,7 +1215,7 @@
                     let action = '';
                     if (CAN_MANAGE_DEVICE_SESSIONS && validId) {
                         if (d.is_blocked) {
-                            action = d.blocked_by_current_actor
+                            action = d.blocked_by_current_actor && !IS_DEVICE_OWNER_OPERATOR
                                 ? '<button type="button" class="btn btn-sm btn-outline-secondary" disabled title="مبدأ الشخصين: يجب أن يرفع الحظر موظف آخر">يتطلب موظفاً آخر</button>'
                                 : `<button type="button" class="btn btn-sm btn-outline-success js-cc-device-act" data-action="unblock" data-device-id="${id}">رفع الحظر</button>`;
                         } else {

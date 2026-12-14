@@ -56,6 +56,10 @@ final class OwnerActionPolicy
         if ($domain === 'charity' && in_array($operation.'.'.$subject, ['verify.organization', 'approve.campaign'], true)) {
             return self::OWNER_DIRECT;
         }
+        // Removing a device block does not grant trust or a session.
+        if ($action === 'security.unblock.device') {
+            return self::OWNER_DIRECT;
+        }
         // The admission registry is authoritative for connected service keys.
         // A new mode is not implicitly authorized: these four are explicit.
         if ($domain === 'service' && in_array($subject, ServiceControlRegistry::CONNECTED_KEYS, true)
@@ -68,7 +72,11 @@ final class OwnerActionPolicy
     public static function permission(string $action): string
     {
         self::assertSolo($action);
-        return str_starts_with($action, 'service.') ? 'platform.settings.update' : 'platform.approvals.decide';
+        return match (true) {
+            str_starts_with($action, 'service.') => 'platform.settings.update',
+            $action === 'security.unblock.device' => 'platform.customers.sessions',
+            default => 'platform.approvals.decide',
+        };
     }
 
     public static function permitsSolo(string $action): bool

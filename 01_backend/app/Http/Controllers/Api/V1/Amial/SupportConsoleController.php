@@ -883,8 +883,13 @@ class SupportConsoleController extends Controller
         $user = User::find($device->user_id);
         if (!$user) return $this->error('USER_NOT_FOUND', 'صاحب الجهاز غير موجود', 404);
 
+        if ((int)$user->id === (int)$request->user()->id) {
+            return $this->error('FOUR_EYES_VIOLATION','لا يجوز إدارة جهاز حسابك الشخصي',422);
+        }
         DB::transaction(function () use ($device, $user, $request): void {
-            User::whereKey($user->id)->lockForUpdate()->firstOrFail();
+            $user = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
+            $device = \App\Models\UserLogHistory::whereKey($device->id)->where('user_id',$user->id)->lockForUpdate()->firstOrFail();
+            abort_unless($request->user()->fresh()?->hasPlatformPermission('platform.customers.sessions'),403);
             \App\Services\PinRecoveryIdentity::cancelOutstanding($user);
             $device->is_blocked = true;
             $device->is_trusted = false;   // محظورٌ وموثوق تناقض
@@ -894,9 +899,11 @@ class SupportConsoleController extends Controller
             $device->block_reason = mb_substr((string) $request->input('reason'), 0, 255);
             $device->save();
 
-            $this->auditAction($request, $user, 'SUPPORT_BLOCK_DEVICE', [
-                'device_row_id' => $device->id,
-                'device_model' => $device->device_model,
+            $this->audit->recordCritical([
+                'actor_type'=>'admin','actor_user_id'=>$request->user()->id,'subject_type'=>'user',
+                'subject_id'=>(string)$user->id,'action'=>'SUPPORT_BLOCK_DEVICE','decision_code'=>'OK',
+                'reason'=>trim((string)$request->input('reason')),'severity'=>'warning','zone_code'=>$user->zone_code,
+                'context'=>['device_row_id'=>$device->id,'device_model'=>$device->device_model],
             ]);
         });
 
@@ -906,45 +913,78 @@ class SupportConsoleController extends Controller
         ], 'OK', 'حُظر الجهاز — لن يصل الحساب منه ولو سُجّل الدخول');
     }
 
-    /** POST /admin/support/devices/{deviceRowId}/unblock  {reason} */
+    private function deviceBlockSnapshot(\App\Models\UserLogHistory $device): array
+    {
+        return [
+            'id'=>(int)$device->id,'user_id'=>(int)$device->user_id,
+            'blocked'=>(bool)$device->is_blocked,'blocked_by'=>(int)$device->blocked_by_user_id,
+            'blocked_at'=>$device->blocked_at?->toISOString(),
+            'reason_digest'=>hash('sha256',(string)$device->block_reason),
+            'updated_at'=>$device->updated_at?->toISOString(),
+        ];
+    }
+
+    /** POST /admin/support/devices/{deviceRowId}/unblock {reason, owner_code?} */
     public function unblockDevice(Request $request, int $deviceRowId): JsonResponse
     {
         if ($resp = $this->requireAdmin($request)) return $resp;
         if ($resp = $this->requireReason($request)) return $resp;
-
-        $device = \App\Models\UserLogHistory::find($deviceRowId);
-        if (!$device) return $this->error('DEVICE_NOT_FOUND', 'الجهاز غير موجود', 404);
-
-        $user = User::find($device->user_id);
-        if (!$user) return $this->error('USER_NOT_FOUND', 'صاحب الجهاز غير موجود', 404);
-
-        // AMIAL-FOUR-EYES-003: من حظر لا يرفع الحظر.
-        //
-        // الحظر قرارُ حمايةٍ يُتّخذ على عجل تحت ضغط مكالمة. ورفعُه على العجل
-        // نفسه، بيد صاحب القرار الأوّل، يجعل الضابط كلّه شكلياً — وأخطر
-        // صورةٍ لذلك موظّفٌ يحظر جهازاً ثم يرفعه بعد اتّفاقٍ مع من حظره منه.
-        if ((int) $device->blocked_by_user_id === (int) $request->user()->id) {
-            return $this->error(
-                'FOUR_EYES_VIOLATION',
-                'من حظر الجهاز لا يرفع الحظر عنه — يراجعه موظّف آخر',
-                422,
-            );
-        }
-
-        $device->is_blocked = false;
-        $device->blocked_at = null;
-        $device->block_reason = null;
-        $device->blocked_by_user_id = null;
-        $device->save();
-
-        $this->auditAction($request, $user, 'SUPPORT_UNBLOCK_DEVICE', [
-            'device_row_id' => $device->id,
+        $data = $request->validate([
+            'reason'=>'required|string|min:5|max:500',
+            'owner_code'=>['sometimes','required','string','regex:/^[0-9]{6}$/D'],
         ]);
-
-        return $this->ok([
-            'device_id' => $device->id,
-            'user_id' => $user->id,
-        ], 'OK', 'رُفع الحظر عن الجهاز');
+        $actor = $request->user();
+        $reason = trim($data['reason']);
+        $device = \App\Models\UserLogHistory::find($deviceRowId);
+        if (!$device) return $this->error('DEVICE_NOT_FOUND','الجهاز غير موجود',404);
+        if ((int)$device->user_id === (int)$actor->id) {
+            return $this->error('FOUR_EYES_VIOLATION','لا يجوز رفع حظر جهاز حسابك الشخصي',422);
+        }
+        $proof = null;
+        $action = 'security.unblock.device';
+        try {
+            if (isset($data['owner_code'])) {
+                $proof = app(\App\Services\OwnerDirectiveService::class)->verifyAction(
+                    $actor,$action,$data['owner_code'],$reason,$this->deviceBlockSnapshot($device)
+                );
+            }
+            DB::transaction(function () use ($device,$actor,$reason,$proof,$action) {
+                $user = User::whereKey($device->user_id)->lockForUpdate()->firstOrFail();
+                $locked = \App\Models\UserLogHistory::whereKey($device->id)->where('user_id',$user->id)->lockForUpdate()->firstOrFail();
+                abort_unless($actor->fresh()?->hasPlatformPermission('platform.customers.sessions'),403);
+                if (!$locked->is_blocked) throw new DomainException('DEVICE_NOT_BLOCKED');
+                if ((int)$user->id === (int)$actor->id) throw new DomainException('FOUR_EYES_VIOLATION');
+                if ($proof !== null) {
+                    app(\App\Services\FourEyesService::class)->assertRegisteredDecision(
+                        [$locked->blocked_by_user_id],$actor,$action,$reason,$this->deviceBlockSnapshot($locked),$proof
+                    );
+                } else {
+                    app(\App\Services\FourEyesService::class)->assertNotAmongPreviousActors([$locked->blocked_by_user_id],$actor);
+                }
+                $before = $this->deviceBlockSnapshot($locked);
+                $locked->forceFill([
+                    'is_blocked'=>false,'blocked_at'=>null,'block_reason'=>null,'blocked_by_user_id'=>null,
+                    // A lifted block is not a trusted device or an authenticated session.
+                    'is_trusted'=>false,'is_active'=>false,
+                ])->save();
+                $this->audit->recordCritical([
+                    'actor_type'=>'admin','actor_user_id'=>$actor->id,'subject_type'=>'user',
+                    'subject_id'=>(string)$user->id,'action'=>'SUPPORT_UNBLOCK_DEVICE','decision_code'=>'OK',
+                    'reason'=>$reason,'severity'=>'warning','zone_code'=>$user->zone_code,
+                    'context'=>['device_row_id'=>$locked->id,'before'=>$before,
+                        'after'=>$this->deviceBlockSnapshot($locked),'action_key'=>$action,
+                        'execution_mode'=>$proof !== null ? 'owner_direct' : 'independent'],
+                ]);
+            },3);
+        } catch (DomainException $e) {
+            return $this->error($e->getMessage(), match ($e->getMessage()) {
+                'FOUR_EYES_VIOLATION'=>'من حظر الجهاز لا يرفع الحظر عنه دون قرار مالك موثّق',
+                'DEVICE_NOT_BLOCKED'=>'الجهاز غير محظور؛ حدّث الحالة',
+                default=>'تعذّر تنفيذ قرار رفع الحظر. تحقق من الصلاحية والرمز وحالة الجهاز.',
+            },422);
+        }
+        return $this->ok(['device_id'=>$device->id,'user_id'=>$device->user_id],'OK',
+            'رُفع الحظر عن الجهاز دون منحه الثقة أو تفعيل جلسة');
     }
 
     // ==================== 5) تذاكر النزاعات ====================

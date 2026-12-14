@@ -24,6 +24,9 @@ final class OwnerActionPolicyTest extends TestCase
         self::assertTrue(OwnerActionPolicy::permitsSolo('charity.verify.organization'));
         self::assertTrue(OwnerActionPolicy::permitsSolo('charity.approve.campaign'));
         self::assertFalse(OwnerActionPolicy::permitsSolo('charity.pay.settlement'));
+        self::assertTrue(OwnerActionPolicy::permitsSolo('security.unblock.device'));
+        self::assertSame('platform.customers.sessions',OwnerActionPolicy::permission('security.unblock.device'));
+        self::assertFalse(OwnerActionPolicy::permitsSolo('security.trust.device'));
         foreach (\App\Services\ServiceControlRegistry::CONNECTED_KEYS as $key) {
             foreach (\App\Services\ServiceControlRegistry::VALID_MODES as $mode) {
                 $action = 'service.'.strtolower($mode).'.'.$key;
