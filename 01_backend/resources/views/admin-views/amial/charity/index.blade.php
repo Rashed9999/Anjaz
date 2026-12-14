@@ -337,7 +337,7 @@
     let orgs = [];
     let orgsPage = 1;
     let campsPage = 1;
-    const charityOwner = @json(app(\App\Services\ControlCenterService::class)->isControlOwner(auth('user')->user()));
+    const charityOwner = @json(app(\App\Services\ControlCenterService::class)->isControlOwner(auth('user')->user()) && app(\App\Services\OwnerGovernanceService::class)->allowsDirect());
     async function ownerDirective() {
         const reason = await amialDialog.request('سبب قرار المالك المباشر (10 أحرف على الأقل)', {title: 'قرار المالك'});
         if (!reason || reason.trim().length < 10 || reason.length > 255) return null;

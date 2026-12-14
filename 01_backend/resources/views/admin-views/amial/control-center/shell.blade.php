@@ -100,7 +100,8 @@
             <div class="acc-panel-title">حوكمة المالك <span class="acc-tag muted">{{ $governance['mode'] === 'solo' ? 'إدارة فردية' : 'إدارة جماعية' }}</span></div>
             <p>الإدارة الفردية تتيح القرارات المباشرة المسجلة بعد المصادقة. الإدارة الجماعية توقف استثناء المالك وتعيد تطبيق الفصل بين طالب القرار ومعتمده. لا يرفع أي وضع الضوابط المالية والقانونية الإلزامية.</p>
             @if($hasAuthenticator && $governance['revision'])
-                <form id="owner-governance-form">
+                <form id="owner-governance-form" method="POST" action="{{ route('admin.amial.control-center.governance.change') }}">
+                    @csrf
                     <input type="hidden" name="revision" value="{{ $governance['revision'] }}">
                     <label>الوضع المطلوب <select class="acc-field" name="mode"><option value="solo" @selected($governance['mode']==='solo')>فردية</option><option value="team" @selected($governance['mode']==='team')>جماعية</option></select></label>
                     <label>سبب التغيير <input class="acc-field" name="reason" required minlength="20" maxlength="500"></label>

@@ -44,7 +44,7 @@ final class ControlCenterController extends Controller
             if ($row = $service['request']) {
                 $row->name = $names[$row->requested_by] ?? 'موظف';
                 $row->details = route('admin.amial.control-center.emergency').'#decision-'.$row->id;
-                $row->can_cancel = ((int) $row->requested_by === (int) $actor->id || $this->controls->isControlOwner($actor))
+                $row->can_cancel = ((int) $row->requested_by === (int) $actor->id || ($this->controls->isControlOwner($actor) && app(OwnerGovernanceService::class)->allowsDirect()))
                     && $actor->hasPlatformPermission('platform.settings.update');
             }
             $service['url'] = route('admin.amial.control-center.features.change', $service['key']);
