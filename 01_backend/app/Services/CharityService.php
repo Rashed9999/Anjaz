@@ -22,6 +22,23 @@ class CharityService
         private readonly AuditService $audit,
     ) {}
 
+    /** Owner directive for non-payout charity approvals. Never grants staff an exception. */
+    private function ownerApproval(User $actor, ?string $code, ?string $reason): bool
+    {
+        if ($code === null) return false;
+        $owner = User::whereKey($actor->id)->lockForUpdate()->firstOrFail();
+        if (!app(ControlCenterService::class)->isControlOwner($owner)
+            || !$owner->hasPlatformPermission('platform.approvals.decide')
+            || !$owner->two_factor_enabled || !$owner->two_factor_confirmed_at
+            || !preg_match('/^[0-9]{6}$/D', $code)
+            || mb_strlen(trim((string) $reason)) < 10
+            || mb_strlen((string) $reason) > 255
+            || !app(TwoFactorAuthService::class)->verify($owner, $code)) {
+            throw new \RuntimeException('تعذّر التحقق من قرار المالك أو رمز المصادقة');
+        }
+        return true;
+    }
+
     // ============================================================
     // المنظمات
     // ============================================================
@@ -50,33 +67,36 @@ class CharityService
         });
     }
 
-    public function verifyOrganization(CharityOrganization $org, User $admin): CharityOrganization
+    public function verifyOrganization(CharityOrganization $org, User $admin, ?string $ownerCode = null, ?string $reason = null): CharityOrganization
     {
-        if ($org->created_by_admin_id && (int) $org->created_by_admin_id === (int) $admin->id) {
-            throw new \RuntimeException('لا يجوز لمن أنشأ الجمعية اعتمادها بنفسه');
-        }
-        if ($org->verification_status === 'verified') {
+        $updated = DB::transaction(function () use ($org, $admin, $ownerCode, $reason) {
+            $org = CharityOrganization::whereKey($org->id)->lockForUpdate()->firstOrFail();
+            $owner = $this->ownerApproval($admin, $ownerCode, $reason);
+            if (!$owner && $org->created_by_admin_id && (int) $org->created_by_admin_id === (int) $admin->id) {
+                throw new \RuntimeException('لا يجوز لمن أنشأ الجمعية اعتمادها بنفسه');
+            }
+            if ($org->verification_status === 'verified') return $org;
+            $org->update([
+                'verification_status' => 'verified',
+                'verified_by_admin_id' => $admin->id,
+                'verified_at' => now(),
+                'rejection_reason' => null,
+                'is_active' => true,
+            ]);
+            $this->audit->recordCritical([
+                'actor_type' => 'admin',
+                'actor_user_id' => $admin->id,
+                'subject_type' => 'charity_organization',
+                'subject_id' => (string) $org->id,
+                'action' => 'CHARITY_ORG_VERIFIED',
+                'decision_code' => 'VERIFIED',
+                'reason' => $owner ? trim($reason) : null,
+                'severity' => 'info',
+                'context' => ['owner_directive' => $owner],
+            ]);
             return $org;
-        }
-
-        $org->update([
-            'verification_status' => 'verified',
-            'verified_by_admin_id' => $admin->id,
-            'verified_at' => now(),
-            'rejection_reason' => null,
-            'is_active' => true,
-        ]);
-
-        $this->audit->record([
-            'actor_type' => 'admin',
-            'actor_user_id' => $admin->id,
-            'subject_type' => 'charity_organization',
-            'subject_id' => (string)$org->id,
-            'action' => 'CHARITY_ORG_VERIFIED',
-            'decision_code' => 'VERIFIED',
-            'severity' => 'info',
-        ]);
-
+        });
+        $org->setRawAttributes($updated->getAttributes(), true);
         return $org;
     }
 
@@ -173,11 +193,12 @@ class CharityService
         });
     }
 
-    public function approveCampaign(CharityCampaign $campaign, User $admin): CharityCampaign
+    public function approveCampaign(CharityCampaign $campaign, User $admin, ?string $ownerCode = null, ?string $reason = null): CharityCampaign
     {
-        $updated = DB::transaction(function () use ($campaign, $admin) {
+        $updated = DB::transaction(function () use ($campaign, $admin, $ownerCode, $reason) {
             $campaign = CharityCampaign::whereKey($campaign->id)->lockForUpdate()->firstOrFail();
-            if ($campaign->created_by_admin_id && (int) $campaign->created_by_admin_id === (int) $admin->id) {
+            $owner = $this->ownerApproval($admin, $ownerCode, $reason);
+            if (!$owner && $campaign->created_by_admin_id && (int) $campaign->created_by_admin_id === (int) $admin->id) {
                 throw new \RuntimeException('لا يجوز لمن أنشأ الحملة اعتمادها بنفسه');
             }
             $org = CharityOrganization::whereKey($campaign->org_id)->lockForUpdate()->first();
@@ -202,6 +223,8 @@ class CharityService
                 'subject_id' => (string)$campaign->id,
                 'action' => 'CHARITY_CAMPAIGN_APPROVED',
                 'decision_code' => 'ACTIVE',
+                'reason' => $owner ? trim($reason) : null,
+                'context' => ['owner_directive' => $owner],
                 'severity' => 'info',
             ]);
 

@@ -323,6 +323,14 @@
     let orgs = [];
     let orgsPage = 1;
     let campsPage = 1;
+    const charityOwner = @json(app(\App\Services\ControlCenterService::class)->isControlOwner(auth('user')->user()));
+    async function ownerDirective() {
+        const reason = await amialDialog.request('سبب قرار المالك المباشر (10 أحرف على الأقل)', {title: 'قرار المالك'});
+        if (!reason || reason.trim().length < 10 || reason.length > 255) return null;
+        const code = await amialDialog.request('أدخل رمز تطبيق المصادقة الجديد (6 أرقام)', {title: 'تأكيد هوية المالك', inputType: 'password'});
+        if (!code || !/^[0-9]{6}$/.test(code)) return null;
+        return {owner_code: code, owner_reason: reason.trim()};
+    }
     let campaignSearch = '';
     let settlePage = 1;
 
@@ -628,7 +636,9 @@
                 reason = await amialDialog.request('اكتب سبب القرار (10 أحرف على الأقل):', {title: label, okLabel: label});
                 if (!reason || reason.trim().length < 10) return;
             }
-            try { await api(`${base}/organizations/${org.dataset.ulid}/${org.dataset.orgAct}`, {method: 'POST', body: JSON.stringify(reason ? {reason: reason.trim()} : {})});
+            const directive = charityOwner && org.dataset.orgAct === 'verify' ? await ownerDirective() : {};
+            if (directive === null) return;
+            try { await api(`${base}/organizations/${org.dataset.ulid}/${org.dataset.orgAct}`, {method: 'POST', body: JSON.stringify({...directive, ...(reason ? {reason: reason.trim()} : {})})});
                   await amialDialog.show('تمّ'); loadOrgs(); loadCamps(); loadDashboard(); }
             catch (err) { await amialDialog.show(err.message); }
         }
@@ -645,7 +655,9 @@
                 reason = await amialDialog.request(question, {title: label, okLabel: label, danger: destructive});
                 if (!reason || reason.trim().length < 10) return;
             }
-            try { await api(`${base}/campaigns/${camp.dataset.ulid}/${camp.dataset.campAct}`, {method: 'POST', body: JSON.stringify(reason ? {reason: reason.trim()} : {})});
+            const directive = charityOwner && camp.dataset.campAct === 'approve' ? await ownerDirective() : {};
+            if (directive === null) return;
+            try { await api(`${base}/campaigns/${camp.dataset.ulid}/${camp.dataset.campAct}`, {method: 'POST', body: JSON.stringify({...directive, ...(reason ? {reason: reason.trim()} : {})})});
                   await amialDialog.show('تمّ'); loadCamps(); loadDashboard(); }
             catch (err) { await amialDialog.show(err.message); }
         }

@@ -113,6 +113,38 @@ class CharityPayoutAndFundTraceGuardTest extends TestCase
         );
     }
 
+    public function test_configured_owner_can_approve_own_charity_with_verified_directive_only(): void
+    {
+        config()->set('amial.control_owner_id', $this->admin->id);
+        $this->admin->forceFill(['two_factor_enabled' => true, 'two_factor_confirmed_at' => now()])->save();
+        $this->org->update(['created_by_admin_id' => $this->admin->id]);
+        $this->mock(\App\Services\TwoFactorAuthService::class, function ($mock) {
+            $mock->shouldReceive('verify')->withArgs(fn ($actor, $code) => $actor->id === $this->admin->id && $code === '123456')->twice()->andReturn(true);
+        });
+        $this->actingAs($this->admin->fresh(), 'user');
+        $orgUrl = route('admin.amial.charity.organizations.verify', $this->org->org_ulid);
+        $this->postJson($orgUrl)->assertStatus(422);
+        $this->postJson($orgUrl, ['owner_code' => '123456', 'owner_reason' => 'Owner verifies charity'])->assertOk();
+        $campaign = $this->charity->createCampaign($this->org->fresh(), [
+            'category_id' => $this->category->id, 'title_ar' => 'Owner campaign',
+            'description_ar' => 'Description', 'target_amount' => '1000.0000',
+        ], $this->admin);
+        $url = route('admin.amial.charity.campaigns.approve', $campaign->campaign_ulid);
+        $this->postJson($url)->assertStatus(422);
+        $this->actingAs($this->payoutAdmin->fresh(), 'user')->postJson($url, [
+            'owner_code' => '123456', 'owner_reason' => 'Not the owner',
+        ])->assertStatus(422);
+        $this->assertSame('pending_approval', $campaign->fresh()->status);
+        $this->actingAs($this->admin->fresh(), 'user')->postJson($url, [
+            'owner_code' => '123456', 'owner_reason' => 'Owner approves campaign',
+        ])->assertOk();
+        $this->assertSame('active', $campaign->fresh()->status);
+        $this->assertDatabaseHas('audit_decisions', [
+            'action' => 'CHARITY_CAMPAIGN_APPROVED', 'actor_user_id' => $this->admin->id,
+            'reason' => 'Owner approves campaign',
+        ]);
+    }
+
     public function test_dashboard_and_campaign_search_read_real_donation_records(): void
     {
         $this->pendingSettlement('500.0000');

@@ -77,11 +77,15 @@ class AdminCharityController extends Controller
 
     public function verifyOrg(Request $request, string $ulid): JsonResponse
     {
+        $data = $request->validate([
+            'owner_code' => ['sometimes', 'required', 'string', 'regex:/^[0-9]{6}$/D'],
+            'owner_reason' => 'required_with:owner_code|string|min:10|max:255',
+        ]);
         $org = CharityOrganization::where('org_ulid', $ulid)->first();
         if (!$org) return $this->error('NOT_FOUND', 'الجمعية غير موجودة', 404);
 
         try {
-            $org = $this->service->verifyOrganization($org, $request->user());
+            $org = $this->service->verifyOrganization($org, $request->user(), $data['owner_code'] ?? null, $data['owner_reason'] ?? null);
         } catch (\RuntimeException $e) {
             return $this->error('VERIFY_FAILED', $e->getMessage() ?: 'تعذّر توثيق الجمعية', 422);
         }
@@ -263,11 +267,15 @@ class AdminCharityController extends Controller
 
     public function approveCampaign(Request $request, string $ulid): JsonResponse
     {
+        $data = $request->validate([
+            'owner_code' => ['sometimes', 'required', 'string', 'regex:/^[0-9]{6}$/D'],
+            'owner_reason' => 'required_with:owner_code|string|min:10|max:255',
+        ]);
         $campaign = CharityCampaign::where('campaign_ulid', $ulid)->first();
         if (!$campaign) return $this->error('NOT_FOUND', 'Not found', 404);
 
         try {
-            $campaign = $this->service->approveCampaign($campaign, $request->user());
+            $campaign = $this->service->approveCampaign($campaign, $request->user(), $data['owner_code'] ?? null, $data['owner_reason'] ?? null);
         } catch (\RuntimeException $e) {
             return $this->error('APPROVE_FAILED', $e->getMessage(), 422);
         }
