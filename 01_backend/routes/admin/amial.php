@@ -249,7 +249,7 @@ Route::prefix('charity')->name('charity.')
 
     Route::get('/settlements', [AdminCharityController::class, 'indexSettlements'])->name('settlements.index');
     Route::get('/settlements/preview', [AdminCharityController::class, 'previewSettlement'])
-        ->middleware('platform:platform.money.move')->name('settlements.preview');
+        ->middleware('platform:platform.money.view')->name('settlements.preview');
     Route::post('/settlements/generate', [AdminCharityController::class, 'generateSettlement'])
         ->middleware('platform:platform.money.move')->name('settlements.generate');
     Route::post('/settlements/{ulid}/transferred', [AdminCharityController::class, 'markTransferred'])
