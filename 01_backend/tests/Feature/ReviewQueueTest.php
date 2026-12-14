@@ -299,6 +299,12 @@ class ReviewQueueTest extends TestCase
 
     public function test_owner_can_decide_own_documentary_review_in_all_registered_areas(): void
     {
+        // AMIAL-OWNER-CONTROL-360 — **تشخيصٌ صريح قبل الحلقة**: إن لم يكن وضع
+        // الحوكمة SOLO فالقرار المباشر مرفوض، وكان الفشل يظهر كتحويلٍ صامتٍ
+        // إلى الخلف ثم «الصفّ لم يتغيّر» — رسالةٌ لا تدلّ على سببها.
+        $this->assertSame('solo', app(\App\Services\OwnerGovernanceService::class)->state()['mode'],
+            'وضع حوكمة المالك ليس SOLO في هذه البيئة — فالقرار المباشر مرفوض قبل رمز المالك.');
+
         $owner = $this->manager();
         config(['amial.control_owner_id' => $owner->id]);
         $owner->forceFill(['two_factor_enabled'=>true,'two_factor_confirmed_at'=>now(),'two_factor_secret'=>'test-encrypted-secret'])->save();
@@ -320,7 +326,9 @@ class ReviewQueueTest extends TestCase
             $url = route('admin.amial.review.decide',['area'=>$area,'id'=>$id]);
             $data = ['revision'=>1,'decision'=>'approve','note'=>'Owner confirms documentary review result'];
             $this->post($url,$data)->assertForbidden();
-            $this->post($url,$data+['owner_code'=>'123456'])->assertRedirect();
+            $this->post($url,$data+['owner_code'=>'123456'])
+                ->assertRedirect()
+                ->assertSessionHasNoErrors(); // يكشف سبب الرفض بدل تحويلٍ صامت
             $this->assertDatabaseHas('operation_files',['id'=>$id,'state'=>'approved','revision'=>2]);
             $this->assertDatabaseHas('audit_decisions',['subject_type'=>'operation_file','subject_id'=>(string)$id,'action'=>'REVIEW_APPROVE','actor_user_id'=>$owner->id]);
         }
@@ -344,7 +352,8 @@ class ReviewQueueTest extends TestCase
         $url = route('admin.amial.review.decide',['area'=>'leadership','id'=>$id]);
         $data = ['revision'=>1,'decision'=>'reject','note'=>'Attempt to reject documentary review','owner_code'=>'000000'];
         $this->actingAs($staff,'user')->post($url,$data)->assertForbidden();
-        $this->actingAs($owner->fresh(),'user')->post($url,$data)->assertSessionHasErrors('owner_code');
+        $this->actingAs($owner->fresh(),'user')->post($url,$data)
+            ->assertSessionHasErrors('owner_code');
         $this->assertNull(session()->getOldInput('owner_code'));
         $this->assertDatabaseHas('operation_files',['id'=>$id,'state'=>'investigating','revision'=>1]);
     }
