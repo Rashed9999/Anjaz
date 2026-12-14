@@ -13,6 +13,8 @@
 @endphp
 
 @section('content')
+@include('admin-views.amial.partials.review-link',['reviewArea'=>'oversight'])
+
 <div class="content container-fluid">
 
     <div class="d-flex align-items-center gap-3 mb-4">
@@ -35,7 +37,7 @@
                 <br>
                 <small class="text-muted">
                     @if ($chain['intact'])
-                        فُحص آخر {{ number_format($chain['checked']) }} سجلّ — كل قرار مرتبط بما قبله.
+                        فُحص آخر {{ number_format($chain['checked']) }} سجلّ — نتيجة تخص النافذة المفحوصة فقط (حتى ١٠٠٠ سجل).
                         وكل رقم في هذه الصفحة مأخوذ منه.
                     @else
                         الانقطاع عند <code>{{ $chain['broken_at'] }}</code> — عُدّل سجلّ أو حُذف.
@@ -138,7 +140,7 @@
     {{-- ٤. القرارات الحسّاسة --}}
     <div class="card mb-4">
         <div class="card-header">
-            <h5 class="card-title mb-0">القرارات الحسّاسة</h5>
+            <h5 class="card-title mb-0">أحدث القرارات الحسّاسة · حتى ٥٠ قرارًا</h5>
             <small class="text-muted">من سجلّ غير قابل للحذف ولا التعديل</small>
         </div>
         @if (empty($snapshot['critical']))

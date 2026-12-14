@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Controllers\Admin\AccountRecoveryController;
+use App\Http\Controllers\Admin\ReviewQueueController;
+use App\Http\Middleware\PlatformPermissionMiddleware;
 use App\Http\Controllers\Admin\AccountDossierPrintController;
 use App\Http\Controllers\Admin\AdminAmlController;
 use App\Http\Controllers\Admin\AdminCharityController;
@@ -209,6 +211,7 @@ Route::prefix('charity')->name('charity.')
     ->middleware(['platform:platform.transactions.view', 'amial.idempotency'])
     ->group(function () {
     Route::view('/', 'admin-views.amial.charity.index')->name('page');
+    Route::get('/dashboard', [AdminCharityController::class, 'dashboard'])->name('dashboard');
 
     Route::get('/organizations', [AdminCharityController::class, 'indexOrgs'])->name('orgs.index');
     Route::post('/organizations', [AdminCharityController::class, 'createOrg'])
@@ -1207,4 +1210,20 @@ Route::prefix('vault')->name('vault.')->group(function () {
     Route::post('/integrity-run', [$vc, 'runIntegrity'])
         ->middleware(['platform:platform.vault.integrity.run', 'amial.idempotency'])
         ->name('integrity.run');
+});
+
+Route::prefix('review-queue/{area}')->name('review.')->group(function () {
+    Route::get('/', [ReviewQueueController::class, 'index'])
+        ->middleware('platform:'.PlatformPermissionMiddleware::REVIEW_READ)
+        ->name('index');
+    Route::post('/', [ReviewQueueController::class, 'save'])
+        ->middleware(['platform:'.PlatformPermissionMiddleware::REVIEW_WRITE, 'throttle:20,1'])
+        ->name('save');
+    Route::post('/{id}/decision', [ReviewQueueController::class, 'decide'])
+        ->whereNumber('id')
+        ->middleware([
+            'platform:'.PlatformPermissionMiddleware::REVIEW_READ,
+            'platform:platform.approvals.decide',
+            'throttle:12,1',
+        ])->name('decide');
 });

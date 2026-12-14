@@ -3,6 +3,9 @@
 @section('title', translate('Security Sentinel'))
 
 @section('content')
+@include('admin-views.amial.partials.review-link',['reviewArea'=>'security'])
+<div class="alert alert-info">تشمل قائمة المصادر أعلى ١٠ فقط وقائمة الحظر أحدث ٥٠ حظرًا نشطًا. افتح ملف حادث لتوثيق قرار المتابعة.</div>
+
 <div class="content container-fluid">
 
     <div class="d-flex align-items-center gap-3 mb-4">

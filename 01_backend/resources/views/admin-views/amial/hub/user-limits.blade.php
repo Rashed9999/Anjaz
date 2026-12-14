@@ -3,6 +3,8 @@
 @section('title', 'مركز حدود المستخدمين')
 
 @section('content')
+@include('admin-views.amial.partials.review-link',['reviewArea'=>'limits'])
+
 <div class="content container-fluid" id="limit-center">
     <div class="d-flex align-items-center gap-3 mb-4 flex-wrap">
         <div><h2 class="page-header-title mb-1">مركز حدود المستخدمين</h2>
@@ -137,7 +139,13 @@
    document.getElementById('form-error').textContent='';
    modal.show();
  };
- document.getElementById('limit-form').onsubmit=async e=>{e.preventDefault(); const data=new FormData(e.target);data.append('reason',document.getElementById('reason').value);const r=await fetch(`${base}/users/${selected.id}`,{method:'POST',headers:{'X-CSRF-TOKEN':csrf,'Accept':'application/json','X-Idempotency-Key':`limit-${selected.id}-${Date.now()}`},body:data});const j=await r.json();if(!r.ok){document.getElementById('form-error').textContent=j.message||'تعذر الحفظ';return;}modal.hide();load();};
+ function reviewLimits(form,target) {
+   const changes = Array.from(form.querySelectorAll('input[type=number]'))
+     .filter(field=>field.value!==field.defaultValue)
+     .map(field=>field.parentElement.querySelector('label').textContent+' من '+field.defaultValue+' إلى '+field.value);
+   return window.confirm(target+'\n'+(changes.join('\n') || 'لم تتغير الأرقام المعروضة')+'\nتأكيد الحفظ؟');
+ }
+ document.getElementById('limit-form').onsubmit=async e=>{e.preventDefault(); if(!reviewLimits(e.target,'الحساب #'+selected.id))return; const data=new FormData(e.target);data.append('reason',document.getElementById('reason').value);const r=await fetch(`${base}/users/${selected.id}`,{method:'POST',headers:{'X-CSRF-TOKEN':csrf,'Accept':'application/json','X-Idempotency-Key':`limit-${selected.id}-${Date.now()}`},body:data});const j=await r.json();if(!r.ok){document.getElementById('form-error').textContent=j.message||'تعذر الحفظ';return;}modal.hide();load();};
  document.getElementById('tier-policy-rows').onclick=e=>{
    const b=e.target.closest('.tier-edit');if(!b)return;
    selectedTier=tierPolicies.find(p=>p.tier==b.dataset.tier);if(!selectedTier)return;
@@ -154,7 +162,7 @@
    tierModal.show();
  };
  document.getElementById('tier-form').onsubmit=async e=>{
-   e.preventDefault();if(!selectedTier)return;
+   e.preventDefault();if(!selectedTier || !reviewLimits(e.target,'سياسة المستوى '+selectedTier.tier+' لكل حسابات الفئة'))return;
    const data=new FormData(e.target);
    data.append('reason',document.getElementById('tier-reason').value);
    const r=await fetch(`${base}/tiers/${selectedTier.tier}`,{

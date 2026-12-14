@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Http\Controllers\Admin\OperationsDeskController;
+use App\Http\Controllers\Admin\ReviewQueueController;
 use Closure;
 use Illuminate\Http\Request;
 use App\Models\User;
@@ -26,21 +27,33 @@ class PlatformPermissionMiddleware
     public const AREA_READ = 'operations-area-read';
     public const AREA_WRITE = 'operations-area-write';
 
-    private static function isAreaSelector(string $selector): bool
+    public const REVIEW_READ = 'review-area-read';
+    public const REVIEW_WRITE = 'review-area-write';
+
+    private static function areasFor(string $selector): ?array
     {
-        return in_array($selector, [self::AREA_READ, self::AREA_WRITE], true);
+        return match ($selector) {
+            self::AREA_READ, self::AREA_WRITE => OperationsDeskController::AREAS,
+            self::REVIEW_READ, self::REVIEW_WRITE => ReviewQueueController::AREAS,
+            default => null,
+        };
     }
 
     /** Resolve an area selector to existing RBAC codes, never to a new grant. */
     public static function requiredPermissions(string $selector, ?string $area = null): ?array
     {
-        if (! self::isAreaSelector($selector)) {
+        $areas = self::areasFor($selector);
+        if ($areas === null) {
             return [$selector];
         }
 
-        $definition = OperationsDeskController::AREAS[$area ?? ''] ?? null;
+        $definition = $areas[$area ?? ''] ?? null;
         if ($definition === null) {
             return null;
+        }
+
+        if ($selector === self::REVIEW_READ || $selector === self::REVIEW_WRITE) {
+            return ReviewQueueController::permissionsFor($area, $selector === self::REVIEW_WRITE);
         }
 
         $required = ['platform.'.$definition[2]];
@@ -76,11 +89,17 @@ class PlatformPermissionMiddleware
             return [];
         }
 
-        $areas = array_filter($selectors, [self::class, 'isAreaSelector'])
-            ? array_keys(OperationsDeskController::AREAS) : [null];
+        $areas = null;
+        foreach ($selectors as $selector) {
+            $definitions = self::areasFor($selector);
+            if ($definitions !== null) {
+                $keys = array_keys($definitions);
+                $areas = $areas === null ? $keys : array_intersect($areas, $keys);
+            }
+        }
 
         $sets = [];
-        foreach ($areas as $area) {
+        foreach ($areas ?? [null] as $area) {
             $required = [];
             foreach ($selectors as $selector) {
                 $required = array_merge($required, self::requiredPermissions($selector, $area) ?? []);
