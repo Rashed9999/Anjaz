@@ -164,7 +164,8 @@ final class ControlCenterService
             : ($enable ? ServiceControlRegistry::MODE_RUNNING : ServiceControlRegistry::MODE_PAUSE_NEW);
         $desiredIntakeEnabled = $desiredMode === ServiceControlRegistry::MODE_RUNNING;
 
-        $verifiedSecret = null;
+        $ownerProof = null;
+        $actionKey = 'service.'.strtolower($desiredMode).'.'.$key;
         if ($this->isControlOwner($actor) && $ownerCode === null) {
             throw new \DomainException('OWNER_CODE_INVALID');
         }
@@ -176,20 +177,13 @@ final class ControlCenterService
             if ($expectedRevision === null || $explicitMode === null) {
                 throw new \DomainException('STALE_CONTROL');
             }
-            try {
-                $valid = $owner->two_factor_enabled && $owner->two_factor_confirmed_at
-                    && preg_match('/^[0-9]{6}$/D', $ownerCode)
-                    && app(TwoFactorAuthService::class)->verify($owner, $ownerCode);
-            } catch (\RuntimeException $e) {
-                throw new \DomainException('OWNER_VERIFY_UNAVAILABLE', 0, $e);
-            }
-            if (! $valid) {
-                throw new \DomainException('OWNER_CODE_INVALID');
-            }
-            $verifiedSecret = $owner->two_factor_secret;
+            $ownerProof = app(OwnerDirectiveService::class)->verifyAction(
+                $actor, $actionKey, $ownerCode, trim($reason),
+                ['feature'=>$key, 'revision'=>$expectedRevision, 'mode'=>$desiredMode]
+            );
         }
 
-        return DB::transaction(function () use ($actor, $key, $desiredMode, $desiredIntakeEnabled, $explicitMode, $reason, $expectedRevision, $verifiedSecret): array {
+        return DB::transaction(function () use ($actor, $key, $desiredMode, $desiredIntakeEnabled, $explicitMode, $reason, $expectedRevision, $ownerProof, $actionKey): array {
             $flag = FeatureFlag::where('key', $key)->lockForUpdate()->firstOrFail();
             $this->assertPermission($actor, 'platform.settings.update');
             $this->assertConnected($key);
@@ -199,6 +193,22 @@ final class ControlCenterService
 
             if ($expectedRevision !== null && $expectedRevision !== (int) $policy?->revision) {
                 throw new \DomainException('STALE_CONTROL');
+            }
+            if ($ownerProof !== null) {
+                if ($policy === null) {
+                    throw new \DomainException('STALE_CONTROL');
+                }
+                try {
+                    app(OwnerDirectiveService::class)->assertActionCurrent(
+                        $actor, $actionKey, trim($reason),
+                        ['feature'=>$key, 'revision'=>(int) $policy->revision, 'mode'=>$desiredMode], $ownerProof
+                    );
+                } catch (\DomainException $e) {
+                    if ($e->getMessage() === 'OWNER_FORBIDDEN') {
+                        throw new AuthorizationException('FORBIDDEN');
+                    }
+                    throw $e;
+                }
             }
             $currentFlagEnabled = (bool) $flag->enabled;
             $currentMode = $policy !== null
@@ -219,16 +229,8 @@ final class ControlCenterService
             }
 
             $immediate = false;
-            if ($verifiedSecret !== null) {
-                $owner = User::whereKey($actor->id)->lockForUpdate()->firstOrFail();
-                if (! $this->isControlOwner($owner) || ! $owner->two_factor_enabled
-                    || ! $owner->two_factor_confirmed_at || ! hash_equals($verifiedSecret, (string) $owner->two_factor_secret)) {
-                    throw new AuthorizationException('FORBIDDEN');
-                }
-                // A verified owner issues a new, audited directive, never a self-approval.
-                if ($policy === null) {
-                    throw new \DomainException('STALE_CONTROL');
-                }
+            if ($ownerProof !== null) {
+                // The registered directive is distinct from employee approval.
                 $immediate = true;
                 $pending = DB::table('control_center_requests')->where('feature_key', $key)
                     ->where('status', 'pending')->where('expires_at', '>', now())->lockForUpdate()->get();
@@ -292,7 +294,9 @@ final class ControlCenterService
 
             $this->event($key, $desiredIntakeEnabled ? 'ENABLED' : $desiredMode, $actor->id, trim($reason), null, [
                 'before' => $before,
-                'owner_step_up' => $verifiedSecret !== null,
+                'owner_step_up' => $ownerProof !== null,
+                'action_key' => $actionKey,
+                'execution_mode' => $ownerProof !== null ? 'owner_direct' : 'staff_direct',
                 'after' => $this->snapshot($flag->fresh(), $afterPolicy),
             ]);
 

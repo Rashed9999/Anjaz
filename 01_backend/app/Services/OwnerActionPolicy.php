@@ -53,7 +53,19 @@ final class OwnerActionPolicy
             && in_array($subject, self::REVIEW_AREAS, true)) {
             return self::OWNER_DIRECT;
         }
+        // The admission registry is authoritative for connected service keys.
+        // A new mode is not implicitly authorized: these four are explicit.
+        if ($domain === 'service' && in_array($subject, ServiceControlRegistry::CONNECTED_KEYS, true)
+            && in_array($operation, ['running', 'pause_new', 'maintenance', 'emergency_lock'], true)) {
+            return self::OWNER_DIRECT;
+        }
         return null;
+    }
+
+    public static function permission(string $action): string
+    {
+        self::assertSolo($action);
+        return str_starts_with($action, 'service.') ? 'platform.settings.update' : 'platform.approvals.decide';
     }
 
     public static function permitsSolo(string $action): bool

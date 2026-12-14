@@ -149,8 +149,8 @@ class ApprovalService
             }
             if ($fingerprint !== null) {
                 if ((int) $req->subject_user_id === (int) $checker->id) throw new \DomainException('OWNER_FORBIDDEN');
-                app(OwnerDirectiveService::class)->assertActionCurrent(
-                    $checker, 'approval.approve.'.$req->action_type, (string) $note,
+                app(FourEyesService::class)->assertRegisteredDecision(
+                    [$req->maker_admin_id], $checker, 'approval.approve.'.$req->action_type, (string) $note,
                     $this->ownerSubject($req, $identity, $handoff), $fingerprint
                 );
             } elseif ((int) $req->maker_admin_id === (int) $checker->id) {
@@ -206,8 +206,8 @@ class ApprovalService
                 throw new \DomainException('NOT_PENDING');
             }
             if ($fingerprint !== null) {
-                app(OwnerDirectiveService::class)->assertActionCurrent(
-                    $checker, 'approval.reject.'.$req->action_type, $note, $this->ownerSubject($req), $fingerprint
+                app(FourEyesService::class)->assertRegisteredDecision(
+                    [$req->maker_admin_id], $checker, 'approval.reject.'.$req->action_type, $note, $this->ownerSubject($req), $fingerprint
                 );
             } elseif ((int) $req->maker_admin_id === (int) $checker->id) {
                 throw new \DomainException('SELF_APPROVAL_FORBIDDEN');

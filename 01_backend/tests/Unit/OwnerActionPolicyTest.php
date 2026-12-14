@@ -19,6 +19,15 @@ final class OwnerActionPolicyTest extends TestCase
         self::assertTrue(OwnerActionPolicy::permitsSolo('approval.reject.treasury_issuance'));
         self::assertFalse(OwnerActionPolicy::permitsSolo('review.approve.unknown'));
         self::assertFalse(OwnerActionPolicy::permitsSolo('review.execute.leadership'));
+        foreach (\App\Services\ServiceControlRegistry::CONNECTED_KEYS as $key) {
+            foreach (\App\Services\ServiceControlRegistry::VALID_MODES as $mode) {
+                $action = 'service.'.strtolower($mode).'.'.$key;
+                self::assertTrue(OwnerActionPolicy::permitsSolo($action));
+                self::assertSame('platform.settings.update', OwnerActionPolicy::permission($action));
+            }
+        }
+        self::assertFalse(OwnerActionPolicy::permitsSolo('service.running.unknown'));
+        self::assertFalse(OwnerActionPolicy::permitsSolo('service.delete.send_money'));
         self::assertFalse(OwnerActionPolicy::permitsSolo('approval.reject.unknown'));
         self::assertSame('independent', OwnerActionPolicy::legacyApprovalPolicy()['treasury_issuance']);
         $this->expectExceptionMessage('INDEPENDENT_APPROVAL_REQUIRED');

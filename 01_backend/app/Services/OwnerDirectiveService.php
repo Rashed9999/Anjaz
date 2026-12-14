@@ -15,7 +15,7 @@ final class OwnerDirectiveService
         if (!$owner || !$owner->isPlatformOwner() || !$owner->hasPlatformPermission($permission)) {
             throw new DomainException('OWNER_FORBIDDEN');
         }
-        if (mb_strlen(trim($reason)) < 10 || mb_strlen($reason) > 500) {
+        if (mb_strlen(trim($reason)) < 10 || mb_strlen($reason) > ($permission === 'platform.settings.update' ? 1000 : 500)) {
             throw new DomainException('OWNER_REASON_REQUIRED');
         }
         if (!$owner->two_factor_enabled || !$owner->two_factor_confirmed_at
@@ -38,7 +38,7 @@ final class OwnerDirectiveService
     public function verifyAction(User $actor, string $action, string $code, string $reason, array $subject): string
     {
         OwnerActionPolicy::assertSolo($action);
-        $fingerprint = $this->verify($actor, 'platform.approvals.decide', $code, $reason);
+        $fingerprint = $this->verify($actor, OwnerActionPolicy::permission($action), $code, $reason);
         return $this->actionProof($fingerprint, $actor, $action, $reason, $subject);
     }
 
@@ -50,7 +50,7 @@ final class OwnerDirectiveService
             throw new DomainException('OWNER_FORBIDDEN');
         }
         $owner = User::whereKey($actor->id)->lockForUpdate()->firstOrFail();
-        $fingerprint = $this->currentFingerprint($owner, 'platform.approvals.decide');
+        $fingerprint = $this->currentFingerprint($owner, OwnerActionPolicy::permission($action));
         if (!hash_equals($this->actionProof($fingerprint, $actor, $action, $reason, $subject), $proof)) {
             throw new DomainException('OWNER_FORBIDDEN');
         }

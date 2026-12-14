@@ -29,7 +29,17 @@ final class OwnerActionProofTest extends TestCase
         $reason = 'Owner reviewed the documentary evidence';
         $subject = ['id'=>42,'revision'=>1];
         $proof = $service->verifyAction($owner,$action,'123456',$reason,$subject);
-        DB::transaction(fn () => $service->assertActionCurrent($owner,$action,$reason,$subject,$proof));
+        DB::transaction(fn () => app(\App\Services\FourEyesService::class)->assertRegisteredDecision(
+            [$owner->id],$owner,$action,$reason,$subject,$proof
+        ));
+        try {
+            app(\App\Services\FourEyesService::class)->assertRegisteredDecision(
+                [$owner->id],$owner,$action,$reason,$subject,null
+            );
+            $this->fail('Independent decision accepted the maker without proof');
+        } catch (DomainException $e) {
+            $this->assertSame('FOUR_EYES_VIOLATION',$e->getMessage());
+        }
         foreach ([
             ['review.reject.leadership',$reason,$subject],
             [$action,$reason,['id'=>43,'revision'=>1]],

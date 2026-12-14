@@ -267,7 +267,8 @@ final class ReviewQueueController extends Controller
             abort_unless($makerId,403);
             if ($proof !== null) {
                 try {
-                    app(OwnerDirectiveService::class)->assertActionCurrent($actor,$actionKey,$data['note'],
+                    app(\App\Services\FourEyesService::class)->assertRegisteredDecision(
+                        [$makerId],$actor,$actionKey,$data['note'],
                         ['id'=>(int)$file->id,'revision'=>(int)$file->revision],$proof);
                 } catch (\DomainException $e) {
                     abort(403);
