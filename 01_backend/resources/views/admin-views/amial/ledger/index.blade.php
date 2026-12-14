@@ -41,6 +41,8 @@
 
         {{-- ============ ميزان المراجعة ============ --}}
         <div class="tab-pane fade show active" id="lg-trial">
+@include('admin-views.amial.partials.review-link',['reviewArea'=>'period'])
+
             <div class="card p-3">
                 <div class="alert alert-secondary py-2 small">
                     كلّ رقمٍ هنا <strong>محسوبٌ من سطور القيود</strong> لا مقروءٌ من الأرصدة المخزَّنة —
@@ -105,6 +107,8 @@
 
         {{-- ============ تغطية التدفّقات ============ --}}
         <div class="tab-pane fade" id="lg-flows">
+@include('admin-views.amial.partials.review-link',['reviewArea'=>'coverage'])
+
             <div class="card p-3">
                 <div class="alert alert-secondary py-2 small">
                     <strong>«كلُّ ريال» تُقاس هنا، ولا تُقال بلا قياس.</strong>
@@ -337,25 +341,45 @@
         .addEventListener('shown.bs.tab', loadRuns, {once: false});
 
     // ---------- تغطية التدفّقات ----------
+    let flowRequest = 0;
     async function loadFlows() {
+        const request = ++flowRequest;
         const days = document.getElementById('lg-flows-days').value;
         const box = document.getElementById('lg-flows-list');
         const sum = document.getElementById('lg-flows-summary');
         box.innerHTML = '<div class="text-muted py-4 text-center">…جارٍ القياس</div>';
 
-        const j = await get('/flow-coverage?days=' + days);
-        const d = (j && j.data) || {};
+        sum.innerHTML = '';
+        const badge = document.getElementById('lg-flows-count');
+        badge.textContent = '—';
+        badge.className = 'badge bg-secondary';
+        const j = await get('/flow-coverage?days=' + days).catch(() => null);
+        if (request !== flowRequest) return;
+        if (!j?.success || !j.meta || (j.meta.measurable !== false && (!j.meta.totals || !Array.isArray(j.meta.rows)))) {
+            box.innerHTML = '<div class="alert alert-warning">تعذّرت قراءة تغطية الدفتر. أعد الفحص قبل اتخاذ قرار.</div>';
+            return;
+        }
+        const d = (j && j.meta) || {};
 
         // **الغيابُ يُقال ولا يُقرأ صفراً.**
         if (d.measurable === false) {
             sum.innerHTML = '';
             box.innerHTML = '<div class="alert alert-warning py-2 small">'
-                + 'غيرُ قابلٍ للقياس: ' + (d.reason || 'سببٌ غيرُ مذكور') + '</div>';
+                + 'غيرُ قابلٍ للقياس: ' + esc(d.reason || 'سببٌ غيرُ مذكور') + '</div>';
             document.getElementById('lg-flows-count').textContent = '؟';
             return;
         }
 
         const t = d.totals || {};
+        if (['moves','covered','uncovered'].some(k => !Number.isInteger(t[k]) || t[k] < 0)
+            || t.covered + t.uncovered !== t.moves) {
+            box.textContent = 'نتائج القياس ناقصة أو غير متّسقة.';
+            return;
+        }
+        if (t.moves === 0) {
+            box.textContent = 'لا توجد حركات خلال الفترة. لا يمكن احتساب نسبة التغطية.';
+            return;
+        }
         const gaps = (d.rows || []).filter(r => r.uncovered > 0).length;
 
         document.getElementById('lg-flows-count').textContent = gaps || '٠';
@@ -366,13 +390,13 @@
             ['حركاتٌ في النافذة', t.moves ?? 0, 'secondary'],
             ['يراها الدفتر', t.covered ?? 0, 'success'],
             ['لا يراها', t.uncovered ?? 0, (t.uncovered > 0 ? 'danger' : 'success')],
-            ['نسبة التغطية', (t.percent ?? '—') + (t.percent === '—' ? '' : '%'),
+            ['نسبة التغطية', t.percent == null || t.percent === '—' ? '—' : t.percent + '%',
                 (t.percent === '—' ? 'secondary' : 'info')],
         ].map(([label, value, tone]) => `
             <div class="col-6 col-lg-3">
                 <div class="card p-3 h-100">
                     <div class="small text-muted">${label}</div>
-                    <div class="h4 mb-0 money text-${tone}">${value}</div>
+                    <div class="h4 mb-0 money text-${tone}">${esc(value)}</div>
                 </div>
             </div>`).join('');
 
@@ -392,12 +416,12 @@
                 const tone = r.state === 'مرحَّل' ? 'success'
                     : (r.state === 'جزئيّ' ? 'warning' : 'danger');
                 return `<tr>
-                    <td><code>${r.type}</code></td>
+                    <td><code>${esc(r.type)}</code></td>
                     <td class="text-end money">${r.moves}</td>
                     <td class="text-end money">${r.covered}</td>
                     <td class="text-end money text-${r.uncovered ? 'danger' : 'muted'}">${r.uncovered}</td>
                     <td class="text-end money">${r.uncovered ? r.amount_uncovered : '—'}</td>
-                    <td><span class="badge bg-${tone}">${r.state}</span></td>
+                    <td><span class="badge bg-${tone}">${esc(r.state)}</span></td>
                 </tr>`;
             }).join('')
             + '</tbody></table></div>';

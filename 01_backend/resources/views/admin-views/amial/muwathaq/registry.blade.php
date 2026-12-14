@@ -3,6 +3,8 @@
 @section('title', 'موثّق — سجلّ كل الحسابات')
 
 @section('content')
+@include('admin-views.amial.partials.review-link',['reviewArea'=>'identity'])
+
 @php($muwathaqUrl = rtrim(trim((string) config('muwathaq.base_url')), '/'))
 <div class="content container-fluid" dir="rtl">
     <div class="card">
@@ -86,6 +88,7 @@
           const u = row.user || {};
           const st = STATUS[row.status] || [row.status, 'secondary'];
           const kind = (KIND[row.subject_kind] || row.subject_kind) + (row.business_type ? ' · ' + row.business_type : '');
+          const mismatch = u.id && row.requested_tier && Number(row.requested_tier) !== Number(u.tier);
           const acct = u.id
             ? '<span class="badge bg-' + (u.active ? 'success' : 'secondary') + '">' + (u.active ? 'نشط' : 'مجمَّد') + '</span> '
               + (u.kyc_verified ? '<span class="badge bg-primary">موثَّق</span>' : '<span class="badge bg-light text-dark">غير موثَّق</span>')
@@ -94,7 +97,7 @@
           return '<tr>'
             + '<td><strong>' + esc(u.name) + '</strong><br><span class="text-muted small" dir="ltr">' + esc(u.phone) + '</span><br><span class="text-muted small">' + esc(u.email) + '</span></td>'
             + '<td>' + esc(kind) + '<br><span class="text-muted small">' + esc(row.verification_path) + '</span></td>'
-            + '<td>' + (row.requested_tier ? 'المطلوب ' + esc(row.requested_tier) : '—') + '<br><span class="small text-muted">الحالي ' + esc(u.tier ?? '—') + '</span></td>'
+            + '<td>' + (row.requested_tier ? 'المطلوب ' + esc(row.requested_tier) : '—') + '<br><span class="small text-muted">الحالي ' + esc(u.tier ?? '—') + '</span>' + (mismatch ? '<div class="text-warning">المستوى الحالي يختلف عن المطلوب</div>' : '') + '</td>'
             + '<td><span class="badge bg-' + st[1] + '">' + esc(st[0]) + '</span><br>' + acct + '</td>'
             + '<td>' + esc(u.governorate || 'غير محدد') + '<br><span class="small text-muted">' + esc(u.zone) + '</span><br><span dir="ltr">' + esc(money(u.balance)) + '</span></td>'
             + '<td class="small"><span dir="ltr">' + esc(row.decision_reference) + '</span><br>' + esc(row.decided_at || row.submitted_at) + '</td>'

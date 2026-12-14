@@ -6,6 +6,8 @@
 @section('title', 'لوحة الإعدادات')
 
 @section('content')
+@include('admin-views.amial.partials.review-link',['reviewArea'=>'switches'])
+
 <div class="content container-fluid">
     <div class="d-flex align-items-center gap-3 mb-4">
         <h2 class="page-header-title mb-0">لوحة الإعدادات</h2>
@@ -23,7 +25,7 @@
                 $labels = [
                     'phone_verification' => ['title' => 'التحقّق بالهاتف (OTP عند التسجيل)', 'desc' => 'يطلب رمز تحقق عند تسجيل حساب جديد.'],
                     'referral_earning_status' => ['title' => 'مكافآت الإحالة', 'desc' => 'تفعيل عمولة دعوة الأصدقاء.'],
-                    'maintenance_mode' => ['title' => 'وضع الصيانة العام', 'desc' => 'إشعار عام بأن النظام تحت الصيانة.'],
+                    'maintenance_mode' => ['title' => 'إعلان الصيانة العام', 'desc' => 'إشعار فقط. لإيقاف استقبال العمليات استخدم بطاقة الخدمة.'],
                 ];
             @endphp
             @foreach($labels as $key => $meta)
@@ -54,6 +56,12 @@
         el.addEventListener('change', async () => {
             const key = el.dataset.key;
             const value = el.checked ? '1' : '0';
+            const impact = key === 'maintenance_mode' ? 'تغيير إعلان الصيانة دون إيقاف الخدمات' : el.closest('li').querySelector('.fw-bold').textContent;
+            if (!window.confirm(impact + ' · ' + (el.checked ? 'تفعيل' : 'تعطيل') + '؟')) {
+                el.checked = !el.checked;
+                return;
+            }
+            el.disabled = true;
             try {
                 const r = await fetch(`${base}/settings/flag`, {
                     method: 'POST',
@@ -66,8 +74,10 @@
                 el.closest('li').style.background = '#e8f5e9';
                 setTimeout(() => { el.closest('li').style.background = ''; }, 800);
             } catch (err) {
-                alert(err.message);
-                el.checked = !el.checked; // تراجع
+                alert('تعذّر تأكيد الحالة. ستُعاد قراءتها من الخادم.');
+                window.location.reload();
+            } finally {
+                el.disabled = false;
             }
         });
     });

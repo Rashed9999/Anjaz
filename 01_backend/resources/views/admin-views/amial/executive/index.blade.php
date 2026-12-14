@@ -8,6 +8,8 @@
 @endpush
 
 @section('content')
+@include('admin-views.amial.partials.review-link',['reviewArea'=>'leadership'])
+
 <div class="content container-fluid">
 
     <div class="d-flex align-items-center gap-3 mb-4">
@@ -23,10 +25,10 @@
     <div class="row">
         @php
             $kpis = [
-                ['💰', translate('Total wallet balances'), number_format((float)$data['wallets_total'], 2), 'primary'],
-                ['💳', translate('Payments today (volume)'), number_format((float)$data['payments_today']['volume'], 2), 'info'],
-                ['🧾', translate('Payments today (count)'), number_format($data['payments_today']['count']), 'info'],
-                ['🛒', translate('Purchases today'), number_format($data['purchases_today']), 'success'],
+                ['💰', translate('Total wallet balances'), in_array('wallets_total', $data['unavailable'] ?? [], true) ? 'البيانات غير متاحة' : number_format((float)$data['wallets_total'], 2), 'primary'],
+                ['💳', translate('Payments today (volume)'), in_array('payments_today', $data['unavailable'] ?? [], true) ? 'البيانات غير متاحة' : number_format((float)$data['payments_today']['volume'], 2), 'info'],
+                ['🧾', translate('Payments today (count)'), in_array('payments_today', $data['unavailable'] ?? [], true) ? 'البيانات غير متاحة' : number_format($data['payments_today']['count']), 'info'],
+                ['🛒', translate('Purchases today'), in_array('purchases_today', $data['unavailable'] ?? [], true) ? 'البيانات غير متاحة' : number_format($data['purchases_today']), 'success'],
             ];
         @endphp
         @foreach($kpis as [$icon, $label, $value, $color])
@@ -34,7 +36,7 @@
                 <div class="card h-100 border-{{ $color }}">
                     <div class="card-body">
                         <h6 class="card-subtitle mb-2">{{ $icon }} {{ $label }}</h6>
-                        <span class="h2 text-{{ $color }}">{{ $value }}</span>
+                        <span class="h2 text-break text-{{ $color }}">{{ $value }}</span>
                     </div>
                 </div>
             </div>
@@ -45,10 +47,10 @@
     <div class="row">
         @php
             $kpis2 = [
-                ['👥', translate('Active users today'), number_format($data['active_users_today']), 'dark'],
-                ['🆕', translate('New users today'), number_format($data['new_users_today']), 'success'],
-                ['⚠️', translate('Security alerts today'), number_format($data['security_alerts_today']['total']), 'warning'],
-                ['🚫', translate('Suspended accounts'), number_format($data['suspended_accounts']), 'danger'],
+                ['👥', translate('Active users today'), in_array('active_users_today', $data['unavailable'] ?? [], true) ? 'البيانات غير متاحة' : number_format($data['active_users_today']), 'dark'],
+                ['🆕', translate('New users today'), in_array('new_users_today', $data['unavailable'] ?? [], true) ? 'البيانات غير متاحة' : number_format($data['new_users_today']), 'success'],
+                ['⚠️', translate('Security alerts today'), in_array('security_alerts_today', $data['unavailable'] ?? [], true) ? 'البيانات غير متاحة' : number_format($data['security_alerts_today']['total']), 'warning'],
+                ['🚫', translate('Suspended accounts'), in_array('suspended_accounts', $data['unavailable'] ?? [], true) ? 'البيانات غير متاحة' : number_format($data['suspended_accounts']), 'danger'],
             ];
         @endphp
         @foreach($kpis2 as [$icon, $label, $value, $color])
@@ -56,7 +58,7 @@
                 <div class="card h-100 border-{{ $color }}">
                     <div class="card-body">
                         <h6 class="card-subtitle mb-2">{{ $icon }} {{ $label }}</h6>
-                        <span class="h2 text-{{ $color }}">{{ $value }}</span>
+                        <span class="h2 text-break text-{{ $color }}">{{ $value }}</span>
                     </div>
                 </div>
             </div>
@@ -71,11 +73,11 @@
                 <div class="card-body">
                     <div class="d-flex justify-content-between mb-2">
                         <span>{{ translate('Fees today') }}</span>
-                        <strong>{{ number_format((float)$data['revenue']['fees_today'], 2) }}</strong>
+                        <strong>{{ in_array('fees_today', $data['unavailable'] ?? [], true) ? 'غير متاح' : number_format((float)$data['revenue']['fees_today'], 2) }}</strong>
                     </div>
                     <div class="d-flex justify-content-between mb-3">
                         <span>{{ translate('Total charge earned') }}</span>
-                        <strong>{{ number_format((float)$data['revenue']['charge_earned_total'], 2) }}</strong>
+                        <strong>{{ in_array('charge_earned_total', $data['unavailable'] ?? [], true) ? 'غير متاح' : number_format((float)$data['revenue']['charge_earned_total'], 2) }}</strong>
                     </div>
                     <h6 class="text-muted">{{ translate('Active subscriptions') }}</h6>
                     @forelse($data['revenue']['active_subscriptions'] as $plan => $count)

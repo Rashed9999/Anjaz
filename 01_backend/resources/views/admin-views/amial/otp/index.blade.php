@@ -90,6 +90,8 @@
 @endpush
 
 @section('content')
+@include('admin-views.amial.partials.review-link',['reviewArea'=>'delivery'])
+
 <div class="content container-fluid otp-center" dir="rtl">
     <nav aria-label="breadcrumb" class="mb-2">
         <ol class="breadcrumb small mb-0">
@@ -707,7 +709,7 @@
         setBusy(this,true,'جارٍ الإرسال');
         try {
             const data=await request('/test-send',{method:'POST',body:{channel,phone}});
-            $('md-test-out').innerHTML=`<div class="alert alert-success small py-2 mb-0">تم إرسال رسالة الفحص عبر ${channel==='whatsapp'?'واتساب':'SMS'} بنجاح.</div>`;
+            $('md-test-out').innerHTML=`<div class="alert alert-success small py-2 mb-0">قُبل طلب إرسال رسالة الفحص عبر ${channel==='whatsapp'?'واتساب':'SMS'}. لا يوجد تأكيد وصول من جهاز المستلم.</div>`;
         } catch(error) { $('md-test-out').innerHTML=`<div class="alert alert-danger small py-2 mb-0">${esc(error.message)}</div>`; }
         finally { setBusy(this,false); }
     };

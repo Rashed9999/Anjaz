@@ -104,7 +104,9 @@ class CharityService
 
     public function suspendOrganization(CharityOrganization $org, User $admin, string $reason): CharityOrganization
     {
-        $org->update([
+        $updated = DB::transaction(function () use ($org, $admin, $reason) {
+            $org = CharityOrganization::whereKey($org->id)->lockForUpdate()->firstOrFail();
+            $org->update([
             'verification_status' => 'suspended',
             'suspension_reason' => mb_substr($reason, 0, 500),
             'is_active' => false,
@@ -115,7 +117,7 @@ class CharityService
             ->whereIn('status', ['active', 'pending_approval'])
             ->update(['status' => 'paused']);
 
-        $this->audit->record([
+        $this->audit->recordCritical([
             'actor_type' => 'admin',
             'actor_user_id' => $admin->id,
             'subject_type' => 'charity_organization',
@@ -126,6 +128,9 @@ class CharityService
             'severity' => 'critical',
         ]);
 
+            return $org;
+        }, 3);
+        $org->setRawAttributes($updated->getAttributes(), true);
         return $org;
     }
 

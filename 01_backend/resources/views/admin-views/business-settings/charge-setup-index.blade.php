@@ -2,6 +2,9 @@
 {{-- AMIAL-BIZ-SETUP-001: الرسوم والعمولات (أعيد بناؤها بعد فقدان واجهة 6cash) --}}
 @section('title', translate('الرسوم والعمولات'))
 @section('content')
+@include('admin-views.amial.partials.review-link',['reviewArea'=>'pricing'])
+<a class="btn btn-outline-primary" href="{{ route('admin.amial.fees.history') }}">مراجعة إصدارات التعرفة وتاريخ التعديلات</a>
+
 <div class="content container-fluid" dir="rtl">
     <h4 class="fw-bold mb-3" style="color:var(--amial-primary)">💰 {{ translate('الرسوم والعمولات') }}</h4>
     @include('admin-views.business-settings.partials._tabs', ['tab' => 'charge'])

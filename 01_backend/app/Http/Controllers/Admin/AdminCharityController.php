@@ -119,11 +119,35 @@ class AdminCharityController extends Controller
 
     // ============== Campaigns ==============
 
+    public function dashboard(): JsonResponse
+    {
+        $donations = \App\Models\Donation::query()->completed();
+        return $this->ok([
+            'accepting_campaigns' => CharityCampaign::query()->acceptingDonations()->count(),
+            'campaigns' => CharityCampaign::query()->count(),
+            'organizations' => CharityOrganization::query()->count(),
+            'donors' => (clone $donations)->distinct()->count('donor_user_id'),
+            'totals_by_zone' => (clone $donations)->selectRaw('zone_code, SUM(amount) as gross_amount')
+                ->groupBy('zone_code')->orderBy('zone_code')->get(),
+        ]);
+    }
+
     public function indexCampaigns(Request $request): JsonResponse
     {
+        $filters = $request->validate([
+            'q' => 'nullable|string|max:200',
+            'status' => 'nullable|string|max:40',
+            'org_id' => 'nullable|integer|min:1',
+        ]);
         $query = CharityCampaign::with(['organization:id,name_ar', 'category']);
-        if ($status = $request->query('status')) $query->where('status', $status);
-        if ($orgId = $request->query('org_id')) $query->where('org_id', $orgId);
+        if ($status = $filters['status'] ?? null) $query->where('status', $status);
+        if ($orgId = $filters['org_id'] ?? null) $query->where('org_id', $orgId);
+        if ($term = trim($filters['q'] ?? '')) {
+            $query->where(function ($q) use ($term) {
+                $q->where('title_ar', 'like', '%' . $term . '%')
+                    ->orWhere('campaign_ulid', $term);
+            });
+        }
         $items = $query->orderByDesc('id')->paginate(20);
         return $this->ok([
             'pagination' => $this->pag($items),

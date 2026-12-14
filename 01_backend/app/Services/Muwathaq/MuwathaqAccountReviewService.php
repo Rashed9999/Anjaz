@@ -190,7 +190,7 @@ class MuwathaqAccountReviewService
             $bridge = app(MuwathaqBridgeReviewer::class)->resolve();
             try {
                 if ($r->kind === self::PROFILE) {
-                    app(ProfileChangeRequestService::class)->decide((int) $r->subject_id, $bridge, $decision === 'approved', $reason);
+                    app(ProfileChangeRequestService::class)->decide((int) $r->subject_id, $bridge, $decision === 'approved', $reason, trustedMuwathaqDecision: true);
                 } else {
                     $mvr = MerchantVerificationRequest::query()->findOrFail((int) $r->subject_id);
                     $svc = app(MerchantVerificationService::class);

@@ -113,6 +113,36 @@ class CharityPayoutAndFundTraceGuardTest extends TestCase
         );
     }
 
+    public function test_dashboard_and_campaign_search_read_real_donation_records(): void
+    {
+        $this->pendingSettlement('500.0000');
+        $this->actingAs($this->admin->fresh(), 'user')
+            ->getJson(route('admin.amial.charity.dashboard'))
+            ->assertOk()
+            ->assertJsonPath('meta.campaigns', 1)
+            ->assertJsonPath('meta.accepting_campaigns', 1)
+            ->assertJsonPath('meta.donors', 1)
+            ->assertJsonPath('meta.totals_by_zone.0.zone_code', 'SOUTH');
+        $this->getJson(route('admin.amial.charity.campaigns.index', ['q' => 'حملة']))
+            ->assertOk()->assertJsonCount(1, 'meta.items');
+        $this->getJson(route('admin.amial.charity.campaigns.index', ['q' => 'no-match-123']))
+            ->assertOk()->assertJsonCount(0, 'meta.items');
+    }
+
+    public function test_suspending_an_organization_pauses_campaigns_and_removes_them_from_accepting_queries(): void
+    {
+        $this->pendingSettlement();
+        $campaign = $this->org->campaigns()->firstOrFail();
+        $this->assertTrue(CharityCampaign::acceptingDonations()->whereKey($campaign->id)->exists());
+        $this->org->update(['is_active' => false]);
+        $this->assertFalse(CharityCampaign::acceptingDonations()->whereKey($campaign->id)->exists());
+        $this->org->update(['is_active' => true]);
+        $this->charity->suspendOrganization($this->org, $this->admin, 'سبب تعليق الجمعية للاختبار');
+        $this->assertSame('suspended', $this->org->fresh()->verification_status);
+        $this->assertSame('paused', $campaign->fresh()->status);
+        $this->assertFalse(CharityCampaign::acceptingDonations()->whereKey($campaign->id)->exists());
+    }
+
     private function escrowBalance(): string
     {
         $account = LedgerAccount::where('account_code', 'like', '%CHARITY_ESCROW%')->first()

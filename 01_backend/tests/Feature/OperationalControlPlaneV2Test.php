@@ -432,12 +432,26 @@ class OperationalControlPlaneV2Test extends TestCase
             'activation_invitation_expires_at' => now()->subHours(12),
         ]);
 
+        $url = "/admin/amial/customer/{$customer->id}/action";
+        $payload = [
+            'action' => 'reissue_activation',
+            'reason' => 'انتهت مهلة التفعيل للعميل وطلب تمديد الدعوة هاتفياً مع الدعم',
+        ];
+
         $this->actingAs($admin, 'user')
-            ->postJson("/admin/amial/customer/{$customer->id}/action", [
-                'action' => 'reissue_activation',
-                'reason' => 'انتهت مهلة التفعيل للعميل وطلب تمديد الدعوة هاتفياً مع الدعم',
-            ])
-            ->assertOk();
+            ->postJson($url, $payload)
+            ->assertStatus(400)
+            ->assertJsonPath('code', 'IDEMPOTENCY_KEY_REQUIRED');
+
+        $this->assertDatabaseMissing('audit_decisions', [
+            'subject_type' => 'user',
+            'subject_id' => (string) $customer->id,
+            'action' => 'CUSTOMER_REISSUE_ACTIVATION',
+        ]);
+
+        $this->postJson($url, $payload, [
+            'Idempotency-Key' => (string) \Illuminate\Support\Str::ulid(),
+        ])->assertOk();
 
         $customer->refresh();
         $this->assertNotNull($customer->activation_invitation_expires_at);

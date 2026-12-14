@@ -3,6 +3,8 @@
 @section('title', 'أدوار الموظفين')
 
 @section('content')
+@include('admin-views.amial.partials.review-link',['reviewArea'=>'access'])
+
 <div class="content container-fluid">
 
     <div class="d-flex align-items-center gap-3 mb-4">
@@ -300,4 +302,14 @@
     </small>
 
 </div>
+<script nonce="{{ request()->attributes->get('csp_nonce') }}">
+document.querySelectorAll('form[id^="tabs-form-"]').forEach(form => {
+    form.addEventListener('submit', event => {
+        const changes = [...form.elements].filter(el => el.name==='permissions[]' && el.defaultChecked!==el.checked)
+            .map(el => (el.checked ? 'منح ' : 'سحب ') + el.closest('label').textContent.trim() + ' (' + el.value + ')');
+        const scope = 'الموظف #' + form.id.slice('tabs-form-'.length);
+        if (!window.confirm(scope + '\n' + (changes.join('\n') || 'لم يتغير اختيار التبويبات') + '\nتأكيد الحفظ؟')) event.preventDefault();
+    });
+});
+</script>
 @endsection

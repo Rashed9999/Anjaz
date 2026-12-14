@@ -22,9 +22,11 @@ use Illuminate\Support\Facades\DB;
  */
 class ExecutiveDashboardService
 {
-    /** @return array<string, mixed> */
+    private array $unavailable = [];
+
     public function summary(): array
     {
+        $this->unavailable = [];
         $today = Carbon::today();
 
         return [
@@ -40,13 +42,14 @@ class ExecutiveDashboardService
             'top_merchants' => $this->topMerchants($today),
             'top_fuel_stations' => $this->topFuelStations($today),
             'system_status' => $this->systemStatus(),
+            'unavailable' => array_values(array_unique($this->unavailable)),
         ];
     }
 
     /** 💰 إجمالي أرصدة المحافظ. */
     private function walletsTotal(): string
     {
-        return $this->safe(fn () => (string) (EMoney::sum('current_balance') ?? 0), '0');
+        return $this->safe(fn () => (string) (EMoney::sum('current_balance') ?? 0), '0', 'wallets_total');
     }
 
     /** 💳 حجم المدفوعات اليوم (عدد + قيمة). */
@@ -59,7 +62,7 @@ class ExecutiveDashboardService
                 'count' => (int) (clone $q)->count(),
                 'volume' => (string) ((clone $q)->sum('amount') ?? 0),
             ];
-        }, ['count' => 0, 'volume' => '0']);
+        }, ['count' => 0, 'volume' => '0'], 'payments_today');
     }
 
     /** 🛒 عدد عمليات الشراء اليوم (POS: تاجر/وقود/صيدلية/جملة). */
@@ -69,8 +72,7 @@ class ExecutiveDashboardService
         foreach (['merchant_sales', 'fuel_sales', 'pharmacy_sales', 'wholesale_invoices'] as $table) {
             $total += $this->safe(
                 fn () => (int) DB::table($table)->where('created_at', '>=', $today)->count(),
-                0
-            );
+                0, 'purchases_today');
         }
 
         return $total;
@@ -79,13 +81,13 @@ class ExecutiveDashboardService
     /** 👥 المستخدمون النشطون اليوم. */
     private function activeUsersToday(Carbon $today): int
     {
-        return $this->safe(fn () => (int) User::where('last_active_at', '>=', $today)->count(), 0);
+        return $this->safe(fn () => (int) User::where('last_active_at', '>=', $today)->count(), 0, 'active_users_today');
     }
 
     /** 🆕 المستخدمون الجدد اليوم. */
     private function newUsersToday(Carbon $today): int
     {
-        return $this->safe(fn () => (int) User::where('created_at', '>=', $today)->count(), 0);
+        return $this->safe(fn () => (int) User::where('created_at', '>=', $today)->count(), 0, 'new_users_today');
     }
 
     /** ⚠️ التنبيهات الأمنية اليوم (Sentinel + أحداث أمن الحساب الحرجة). */
@@ -98,13 +100,13 @@ class ExecutiveDashboardService
                 ->where('severity', 'critical')->count();
 
             return ['sentinel' => (int) $sentinel, 'account' => (int) $account, 'total' => (int) ($sentinel + $account)];
-        }, ['sentinel' => 0, 'account' => 0, 'total' => 0]);
+        }, ['sentinel' => 0, 'account' => 0, 'total' => 0], 'security_alerts_today');
     }
 
     /** 🚫 الحسابات الموقوفة (security hold فعّال). */
     private function suspendedAccounts(): int
     {
-        return $this->safe(fn () => (int) User::where('security_hold_until', '>', now())->count(), 0);
+        return $this->safe(fn () => (int) User::where('security_hold_until', '>', now())->count(), 0, 'suspended_accounts');
     }
 
     /** 📈 الإيرادات (رسوم اليوم + اشتراكات نشطة حسب الباقة). */
@@ -112,12 +114,12 @@ class ExecutiveDashboardService
     {
         $feesToday = $this->safe(
             fn () => (string) (PlatformFeeEntry::where('created_at', '>=', $today)->sum('amount') ?? 0),
-            '0'
+            '0', 'fees_today'
         );
 
         $chargeEarned = $this->safe(
             fn () => (string) (EMoney::where('user_id', 1)->value('charge_earned') ?? 0),
-            '0'
+            '0', 'charge_earned_total'
         );
 
         $subscriptions = $this->safe(function () {
@@ -216,11 +218,12 @@ class ExecutiveDashboardService
      * @param T $fallback
      * @return T
      */
-    private function safe(callable $fn, mixed $fallback): mixed
+    private function safe(callable $fn, mixed $fallback, ?string $key = null): mixed
     {
         try {
             return $fn();
         } catch (\Throwable) {
+            if ($key !== null) $this->unavailable[] = $key;
             return $fallback;
         }
     }

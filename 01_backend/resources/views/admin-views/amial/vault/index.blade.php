@@ -3,6 +3,13 @@
 @section('title', 'الأرشيف المصرفي والخزنة الرقمية — AMIAL VAULT')
 
 @section('content')
+@include('admin-views.amial.partials.review-link',['reviewArea'=>'archive'])
+<div class="alert alert-info">استعراض الحالة التاريخية للقراءة فقط. لا يغيّر الأرصدة أو يعكس قيودًا.
+    @if(auth('user')->user()?->hasPlatformPermission('platform.audit.view'))
+        <a href="{{ route('admin.amial.audit.index') }}">فتح سجل القرارات</a>
+    @endif
+</div>
+
 <div class="content container-fluid" id="amial-vault-center" data-testid="amial-vault-center">
 
     {{-- الرأس ومؤشرات الذاكرة المؤسسية --}}

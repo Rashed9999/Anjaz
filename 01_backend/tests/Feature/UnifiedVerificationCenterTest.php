@@ -44,9 +44,20 @@ class UnifiedVerificationCenterTest extends TestCase
             ->assertSee('unified-verification-center');
         $queue = $this->getJson(route('admin.amial.kyc.center.queue'))->assertOk();
         $this->assertContains($customer->id, array_column($queue->json('data'), 'id'));
+        $queueRow = collect($queue->json('data'))->firstWhere('id', $customer->id);
+        $this->assertNotSame($customer->phone, $queueRow['phone']);
+        $this->assertStringContainsString('*', $queueRow['phone']);
+        $this->assertDatabaseHas('pii_access_logs', [
+            'actor_user_id' => $staff->id,
+            'subject_type' => 'user',
+            'subject_id' => $customer->id,
+            'field_name' => 'kyc_unified_queue',
+            'access_type' => 'view',
+        ]);
 
         $case = $this->getJson(route('admin.amial.kyc.center.account', $customer->id))->assertOk();
         $this->assertSame($customer->id, $case->json('data.account.id'));
+        $this->assertNotSame($customer->phone, $case->json('data.account.phone'));
         $this->assertFalse($case->json('data.permissions.review_documents'));
         $this->assertFalse($case->json('data.permissions.decide_account'));
         $this->assertArrayHasKey('residence', $case->json('data'));
@@ -70,8 +81,35 @@ class UnifiedVerificationCenterTest extends TestCase
         $this->actingAs($staff, 'user');
         $queue = $this->getJson(route('admin.amial.kyc.center.queue'))->assertOk();
         $this->assertNotContains($customer->id, array_column($queue->json('data'), 'id'));
+        $this->assertDatabaseMissing('pii_access_logs', [
+            'actor_user_id' => $staff->id,
+            'subject_type' => 'user',
+            'subject_id' => $customer->id,
+            'field_name' => 'kyc_unified_queue',
+        ]);
         $this->getJson(route('admin.amial.kyc.center.account', $customer->id))
             ->assertForbidden();
+    }
+
+    public function test_pii_reveal_permission_restores_full_phone_in_queue_and_account(): void
+    {
+        $staff = $this->reviewer([
+            'platform.customers.kyc.view',
+            'platform.customers.pii.reveal',
+        ]);
+        $customer = User::factory()->create([
+            'type' => CUSTOMER_TYPE,
+            'is_kyc_verified' => 0,
+            'kyc_tier' => 0,
+        ]);
+
+        $this->actingAs($staff, 'user');
+        $queue = $this->getJson(route('admin.amial.kyc.center.queue'))->assertOk();
+        $queueRow = collect($queue->json('data'))->firstWhere('id', $customer->id);
+        $this->assertSame($customer->phone, $queueRow['phone']);
+
+        $account = $this->getJson(route('admin.amial.kyc.center.account', $customer->id))->assertOk();
+        $this->assertSame($customer->phone, $account->json('data.account.phone'));
     }
 
     public function test_tier_three_cannot_look_ready_without_verified_residence(): void

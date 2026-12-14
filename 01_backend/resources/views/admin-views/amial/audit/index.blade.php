@@ -5,6 +5,8 @@
 @php use App\Support\AuditVocabulary as V; @endphp
 
 @section('content')
+@include('admin-views.amial.partials.review-link',['reviewArea'=>'integrity'])
+
 <div class="content container-fluid">
 
     <div class="d-flex align-items-center gap-3 mb-4">
@@ -288,6 +290,10 @@
         <div class="card-header d-flex flex-wrap align-items-center gap-2">
             <h5 class="card-header-title mb-0">القرارات</h5>
             <span class="badge badge-soft-secondary text-dark">{{ number_format($decisions->total()) }}</span>
+            <span class="small">الملف يشمل {{ number_format(min($decisions->total(), $exportLimit)) }} من {{ number_format($decisions->total()) }} نتيجة.</span>
+            @if($decisions->total() > $exportLimit)
+                <strong class="text-danger">التصدير جزئي. ضيّق الفترة قبل التصدير.</strong>
+            @endif
 
             @if(($filters['integrity'] ?? '') !== '')
                 <span class="badge bg-warning text-dark">
