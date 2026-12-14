@@ -82,8 +82,7 @@ final class ControlCenterService
 
     public function isControlOwner(User $actor): bool
     {
-        return (string) config('amial.control_owner_id') === (string) $actor->getKey()
-            && $actor->exists && $actor->hasPlatformPermission('platform.settings.update');
+        return $actor->isPlatformOwner() && $actor->hasPlatformPermission('platform.settings.update');
     }
 
     public function quickControls(): array
