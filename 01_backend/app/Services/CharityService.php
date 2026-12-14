@@ -138,18 +138,20 @@ class CharityService
     // الحملات
     // ============================================================
 
-    public function createCampaign(CharityOrganization $org, array $data, User $admin): CharityCampaign
+    public function createCampaign(CharityOrganization $org, array $data, User $admin, bool $draft = false): CharityCampaign
     {
         if (!$org->isVerified()) {
             throw new \RuntimeException('Organization must be verified before creating campaigns');
         }
 
-        return DB::transaction(function () use ($org, $data, $admin) {
+        return DB::transaction(function () use ($org, $data, $admin, $draft) {
+            $org = CharityOrganization::whereKey($org->id)->lockForUpdate()->firstOrFail();
+            if (!$org->isVerified()) throw new \RuntimeException('Organization must be verified before creating campaigns');
             $campaign = CharityCampaign::create(array_merge($data, [
                 'campaign_ulid' => (string) Str::ulid(),
                 'created_by_admin_id' => $admin->id,
                 'org_id' => $org->id,
-                'status' => 'pending_approval',
+                'status' => $draft ? 'draft' : 'pending_approval',
                 'current_amount' => '0',
                 'platform_fee_collected' => '0',
                 'view_count' => 0,
@@ -170,6 +172,25 @@ class CharityService
             ]);
 
             return $campaign;
+        });
+    }
+
+    public function submitCampaignDraft(CharityCampaign $campaign, User $admin): CharityCampaign
+    {
+        return DB::transaction(function () use ($campaign, $admin) {
+            $locked = CharityCampaign::whereKey($campaign->id)->lockForUpdate()->firstOrFail();
+            if ($locked->status !== 'draft') throw new \RuntimeException('الحملة ليست مسودة');
+            $org = CharityOrganization::whereKey($locked->org_id)->lockForUpdate()->firstOrFail();
+            if (!$org->isVerified()) throw new \RuntimeException('الجمعية غير موثقة');
+            if ($locked->deadline_at && $locked->deadline_at->isPast()) throw new \RuntimeException('انتهت فترة الحملة');
+            $locked->update(['status' => 'pending_approval', 'created_by_admin_id' => $admin->id]);
+            $this->audit->recordCritical([
+                'actor_type' => 'admin', 'actor_user_id' => $admin->id,
+                'subject_type' => 'charity_campaign', 'subject_id' => (string) $locked->id,
+                'action' => 'CHARITY_CAMPAIGN_SUBMITTED', 'decision_code' => 'PENDING_APPROVAL',
+                'severity' => 'info',
+            ]);
+            return $locked;
         });
     }
 

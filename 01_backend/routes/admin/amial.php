@@ -232,6 +232,8 @@ Route::prefix('charity')->name('charity.')
     Route::get('/campaigns', [AdminCharityController::class, 'indexCampaigns'])->name('campaigns.index');
     Route::post('/organizations/{orgUlid}/campaigns', [AdminCharityController::class, 'createCampaign'])
         ->where('orgUlid', '[A-Z0-9]{26}')->middleware('platform:platform.approvals.decide')->name('campaigns.create');
+    Route::post('/campaigns/{ulid}/submit', [AdminCharityController::class, 'submitCampaignDraft'])
+        ->where('ulid', '[A-Z0-9]{26}')->middleware('platform:platform.approvals.decide')->name('campaigns.submit');
     Route::post('/campaigns/{ulid}/approve', [AdminCharityController::class, 'approveCampaign'])
         ->where('ulid', '[A-Z0-9]{26}')->middleware('platform:platform.approvals.decide')->name('campaigns.approve');
     Route::post('/campaigns/{ulid}/pause', [AdminCharityController::class, 'pauseCampaign'])

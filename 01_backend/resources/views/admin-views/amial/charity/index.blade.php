@@ -170,7 +170,10 @@
                             </div>
                         </div>
                         <button class="btn btn-primary mt-3" type="submit"
-                                data-testid="campaign-submit">إنشاء الحملة</button>
+                                data-testid="campaign-submit">إرسال للاعتماد</button>
+                        <button class="btn btn-outline-primary mt-3" type="submit" name="save_as_draft" value="1">حفظ كمسودة</button>
+                        <button class="btn btn-outline-secondary mt-3" type="button" id="campaign-preview">معاينة الحملة</button>
+                        <button class="btn btn-outline-secondary mt-3" type="reset">إلغاء</button>
                     </form>
                 </div>
             </div>
@@ -490,6 +493,7 @@
                     <td><span class="badge badge-soft-secondary">${esc(c.status ?? '')}</span></td>
                     <td>
                         <button class="btn btn-sm btn-outline-primary" data-donors="${esc(c.campaign_ulid)}">المتبرّعون</button>
+                        ${c.status === 'draft' ? `<button class="btn btn-sm btn-primary" data-camp-act="submit" data-ulid="${esc(c.campaign_ulid)}">إرسال للاعتماد</button>` : ''}
                         ${c.status === 'pending_approval' ? `<button class="btn btn-sm btn-success" data-camp-act="approve" data-ulid="${esc(c.campaign_ulid)}">اعتماد</button>` : ''}
 
                         ${c.status === 'paused' ? `<button class="btn btn-sm btn-outline-danger" data-camp-act="delete" data-ulid="${esc(c.campaign_ulid)}">حذف</button>` : ''}
@@ -811,10 +815,23 @@
         e.target.value = '';
     });
 
+    document.getElementById('campaign-preview').addEventListener('click', async () => {
+        const form = document.getElementById('camp-form');
+        if (!form.reportValidity()) return;
+        const d = formData(form);
+        await amialDialog.show('معاينة غير منشورة: ' + d.title_ar + ' | الهدف: ' + d.target_amount + ' | ' + d.description_ar);
+    });
+    document.getElementById('camp-form').addEventListener('reset', () => {
+        galleryUrls = [];
+        document.getElementById('camp-cover-url').value = '';
+        document.getElementById('camp-cover-preview').textContent = '';
+        document.getElementById('camp-gallery-preview').textContent = '';
+    });
     document.getElementById('camp-form').addEventListener('submit', async (e) => {
         e.preventDefault();
         const d = formData(e.target);
         const orgUlid = d.org_ulid; delete d.org_ulid;
+        d.save_as_draft = e.submitter?.name === 'save_as_draft';
 
         // **الروابطُ تأتي من الرفع لا من حقلٍ نصّيّ.**
         if (galleryUrls.length) d.gallery_images = galleryUrls;
@@ -828,7 +845,7 @@
 
         try {
             await api(`${base}/organizations/${orgUlid}/campaigns`, {method: 'POST', body: JSON.stringify(d)});
-            await amialDialog.show('أُنشئت الحملة — اعتمدها لتظهر في التطبيق');
+            await amialDialog.show(d.save_as_draft ? 'حُفظت المسودة على الخادم' : 'أُنشئت الحملة — اعتمدها لتظهر في التطبيق');
             e.target.reset();
             galleryUrls = [];
             document.getElementById('camp-cover-url').value = '';
