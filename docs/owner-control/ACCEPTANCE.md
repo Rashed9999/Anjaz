@@ -69,6 +69,28 @@ covered=156    MISSING = (لا شيء)
 Tests: 58 passed (427 assertions)
 ```
 
+### السبب الجذري لفشل ReviewQueueTest (ظهر في CI)
+
+لم يكن حدّ المعدّل — بل **تلوّث قاعدة الاختبار**:
+
+- `ReceiptDocumentAfterCommitTest` و`SmsOperationsJournalTest` يستخدمان `DatabaseTruncation`
+  الذي يفرّغ الجداول بعد كل اختبار ولا يعيد البذر.
+- قائمة الاستثناء عندهما كانت تحمي `roles` و`permissions` و`zones`… **وليس
+  `operational_settings`**.
+- فيُمحى صفّ `governance.owner_mode = solo`، ويعود `state()` إلى الافتراض الآمن `team`،
+  فتُرفض كلُّ القرارات المباشرة في اختباراتٍ لاحقة — ويعود الطلب بتحويلٍ صامت إلى الخلف،
+  فيظهر العطل كـ«الصفّ لم يتغيّر» لا كـ«الحوكمة ليست SOLO».
+
+**الإصلاح:** استثناء `operational_settings` و`feature_flags` و`runtime_settings` من التفريغ،
+وتشخيصٌ صريح في `ReviewQueueTest` (يؤكد `solo` ويرفض التحويل الصامت).
+
+**الدليل على استقلال الترتيب** (في عمليّة واحدة):
+
+```
+ReceiptDocumentAfterCommitTest + SmsOperationsJournalTest + ReviewQueueTest
+→ 15 passed (269 assertions)
+```
+
 **بوابة تحكّم المالك (13 حزمة):**
 
 ```
