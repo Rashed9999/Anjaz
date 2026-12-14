@@ -113,6 +113,61 @@ class CharityPayoutAndFundTraceGuardTest extends TestCase
         );
     }
 
+    public function test_settlement_preview_excludes_settled_donations_and_does_not_move_money(): void
+    {
+        $this->pendingSettlement('500.0000');
+        $campaign = $this->org->campaigns()->firstOrFail();
+        $donor = User::factory()->create(['zone_code' => 'SOUTH', 'is_kyc_verified' => 1]);
+        EMoney::create(['user_id' => $donor->id, 'current_balance' => '100000.0000']);
+        $this->donations->donate($donor, $campaign, '200.0000');
+        $before = $this->escrowBalance();
+        $count = \App\Models\CharitySettlement::count();
+        $query = ['org_ulid' => $this->org->org_ulid,
+            'period_start' => now()->subDay()->toDateString(), 'period_end' => now()->addDay()->toDateString()];
+        $response = $this->actingAs($this->admin->fresh(), 'user')
+            ->getJson(route('admin.amial.charity.settlements.preview', $query))
+            ->assertOk()->assertJsonPath('meta.preview.donation_count', 1);
+        $this->assertSame(0, bccomp($response->json('meta.preview.payable_amount'), '196.0000', 4));
+        $this->assertSame($count, \App\Models\CharitySettlement::count());
+        $this->assertSame($before, $this->escrowBalance());
+        $this->assertDatabaseHas('donations', ['donor_user_id' => $donor->id, 'status' => 'completed', 'settlement_id' => null]);
+    }
+
+    public function test_configured_owner_can_approve_own_charity_with_verified_directive_only(): void
+    {
+        config()->set('amial.control_owner_id', $this->admin->id);
+        $this->admin->forceFill(['two_factor_enabled' => true, 'two_factor_confirmed_at' => now(), 'two_factor_secret' => 'test-encrypted-secret'])->save();
+        $this->org->update(['created_by_admin_id' => $this->admin->id]);
+        $this->mock(\App\Services\TwoFactorAuthService::class, function ($mock) {
+            $mock->shouldReceive('verify')->withArgs(fn ($actor, $code) => $actor->id === $this->admin->id && $code === '123456')->twice()->andReturn(true);
+            $mock->shouldReceive('verify')->withArgs(fn ($actor, $code) => $actor->id === $this->admin->id && $code === '000000')->once()->andReturn(false);
+        });
+        $this->actingAs($this->admin->fresh(), 'user');
+        $orgUrl = route('admin.amial.charity.orgs.verify', $this->org->org_ulid);
+        $this->postJson($orgUrl)->assertStatus(422);
+        $this->postJson($orgUrl, ['owner_code' => '000000', 'owner_reason' => 'Owner verifies charity'])->assertStatus(422);
+        $this->assertSame('pending_verification', $this->org->fresh()->verification_status);
+        $this->postJson($orgUrl, ['owner_code' => '123456', 'owner_reason' => 'Owner verifies charity'])->assertOk();
+        $campaign = $this->charity->createCampaign($this->org->fresh(), [
+            'category_id' => $this->category->id, 'title_ar' => 'Owner campaign',
+            'description_ar' => 'Description', 'target_amount' => '1000.0000',
+        ], $this->admin);
+        $url = route('admin.amial.charity.campaigns.approve', $campaign->campaign_ulid);
+        $this->postJson($url)->assertStatus(422);
+        $this->actingAs($this->payoutAdmin->fresh(), 'user')->postJson($url, [
+            'owner_code' => '123456', 'owner_reason' => 'Not the owner',
+        ])->assertStatus(422);
+        $this->assertSame('pending_approval', $campaign->fresh()->status);
+        $this->actingAs($this->admin->fresh(), 'user')->postJson($url, [
+            'owner_code' => '123456', 'owner_reason' => 'Owner approves campaign',
+        ])->assertOk();
+        $this->assertSame('active', $campaign->fresh()->status);
+        $this->assertDatabaseHas('audit_decisions', [
+            'action' => 'CHARITY_CAMPAIGN_APPROVED', 'actor_user_id' => $this->admin->id,
+            'reason' => 'Owner approves campaign',
+        ]);
+    }
+
     public function test_dashboard_and_campaign_search_read_real_donation_records(): void
     {
         $this->pendingSettlement('500.0000');
@@ -427,8 +482,11 @@ class CharityPayoutAndFundTraceGuardTest extends TestCase
         $this->assertStringContainsString('amial-idempotency.js', $layout);
         $this->assertStringContainsString("typeof window.crypto.randomUUID === 'function'", $idempotency);
         $this->assertStringContainsString('Math.random()', $idempotency);
-        $this->assertStringContainsString('col-12 col-xl-1', $page,
-            'زر توليد التسوية يجب ألا ينضغط إلى زر ضيق في عرض الهاتف');
+        $this->assertMatchesRegularExpression(
+            '/<div class="col-12 d-flex flex-wrap gap-2">\s*<button[^>]*id="settlement-preview-button"[^>]*>[^<]*<\/button>\s*<button[^>]*type="submit"[^>]*>[^<]*<\/button>/u',
+            $page,
+            'أزرار المعاينة والإنشاء في صف كامل قابل للالتفاف على الهاتف'
+        );
     }
 
     public function test_the_donations_page_can_create_organizations_and_campaigns(): void

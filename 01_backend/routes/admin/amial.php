@@ -232,6 +232,8 @@ Route::prefix('charity')->name('charity.')
     Route::get('/campaigns', [AdminCharityController::class, 'indexCampaigns'])->name('campaigns.index');
     Route::post('/organizations/{orgUlid}/campaigns', [AdminCharityController::class, 'createCampaign'])
         ->where('orgUlid', '[A-Z0-9]{26}')->middleware('platform:platform.approvals.decide')->name('campaigns.create');
+    Route::post('/campaigns/{ulid}/submit', [AdminCharityController::class, 'submitCampaignDraft'])
+        ->where('ulid', '[A-Z0-9]{26}')->middleware('platform:platform.approvals.decide')->name('campaigns.submit');
     Route::post('/campaigns/{ulid}/approve', [AdminCharityController::class, 'approveCampaign'])
         ->where('ulid', '[A-Z0-9]{26}')->middleware('platform:platform.approvals.decide')->name('campaigns.approve');
     Route::post('/campaigns/{ulid}/pause', [AdminCharityController::class, 'pauseCampaign'])
@@ -246,6 +248,8 @@ Route::prefix('charity')->name('charity.')
         ->middleware('platform:platform.money.move')->name('donations.refund');
 
     Route::get('/settlements', [AdminCharityController::class, 'indexSettlements'])->name('settlements.index');
+    Route::get('/settlements/preview', [AdminCharityController::class, 'previewSettlement'])
+        ->middleware('platform:platform.money.move')->name('settlements.preview');
     Route::post('/settlements/generate', [AdminCharityController::class, 'generateSettlement'])
         ->middleware('platform:platform.money.move')->name('settlements.generate');
     Route::post('/settlements/{ulid}/transferred', [AdminCharityController::class, 'markTransferred'])

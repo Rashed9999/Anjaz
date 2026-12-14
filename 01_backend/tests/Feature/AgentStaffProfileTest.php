@@ -35,6 +35,7 @@ class AgentStaffProfileTest extends TestCase
     private AgentStaff $hq;
     private AgentBranch $branch;
     private AgentStaff $teller;
+    private int $fixturePhoneSequence = 0;
 
     protected function setUp(): void
     {
@@ -64,7 +65,7 @@ class AgentStaffProfileTest extends TestCase
         $bu->email = 'fixture-' . bin2hex(random_bytes(8)) . '@example.test';
         $bu->forceFill([
             'f_name' => $name, 'l_name' => 'فرع', 'type' => AGENT_TYPE,
-            'phone' => '9677716' . random_int(10000, 99999),
+            'phone' => '9677716' . (10000 + ++$this->fixturePhoneSequence),
             'password' => Hash::make('secret123'), 'is_active' => 1, 'is_kyc_verified' => 1,
             'zone_code' => 'SOUTH',
         ])->save();
@@ -108,7 +109,7 @@ class AgentStaffProfileTest extends TestCase
             // الفاعل حسابُ الفرع، والورديّة تُمرَّر — فالنقد يقع في **درج
             // الصرّاف** لا في خزنة الفرع، وهو ما ينسب العملية إلى صاحبها.
             app(AgentCounterService::class)->deposit(
-                $this->branch, $this->makeCustomer('9677725' . random_int(10000, 99999)),
+                $this->branch, $this->makeCustomer('9677725' . (10000 + ++$this->fixturePhoneSequence)),
                 $deposit, $this->branch->account, 'إيداع', $shift,
             );
         }

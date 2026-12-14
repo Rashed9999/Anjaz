@@ -77,11 +77,15 @@ class AdminCharityController extends Controller
 
     public function verifyOrg(Request $request, string $ulid): JsonResponse
     {
+        $data = $request->validate([
+            'owner_code' => ['sometimes', 'required', 'string', 'regex:/^[0-9]{6}$/D'],
+            'owner_reason' => 'required_with:owner_code|string|min:10|max:255',
+        ]);
         $org = CharityOrganization::where('org_ulid', $ulid)->first();
         if (!$org) return $this->error('NOT_FOUND', 'الجمعية غير موجودة', 404);
 
         try {
-            $org = $this->service->verifyOrganization($org, $request->user());
+            $org = $this->service->verifyOrganization($org, $request->user(), $data['owner_code'] ?? null, $data['owner_reason'] ?? null);
         } catch (\RuntimeException $e) {
             return $this->error('VERIFY_FAILED', $e->getMessage() ?: 'تعذّر توثيق الجمعية', 422);
         }
@@ -229,6 +233,7 @@ class AdminCharityController extends Controller
         }
 
         $v = Validator::make($request->all(), [
+            'save_as_draft' => 'sometimes|boolean',
             'category_id' => 'required|integer|exists:charity_categories,id',
             'title_ar' => 'required|string|max:200',
             'description_ar' => 'required|string|max:5000',
@@ -253,7 +258,10 @@ class AdminCharityController extends Controller
         if ($v->fails()) return $this->validationError($v);
 
         try {
-            $campaign = $this->service->createCampaign($org, $v->validated(), $request->user());
+            $data = $v->validated();
+            $draft = (bool) ($data['save_as_draft'] ?? false);
+            unset($data['save_as_draft']);
+            $campaign = $this->service->createCampaign($org, $data, $request->user(), $draft);
         } catch (\RuntimeException $e) {
             return $this->error('CREATE_FAILED', $e->getMessage(), 422);
         }
@@ -261,13 +269,29 @@ class AdminCharityController extends Controller
         return $this->ok(['campaign' => $campaign], 'CREATED', 'تم إنشاء الحملة', 201);
     }
 
+    public function submitCampaignDraft(Request $request, string $ulid): JsonResponse
+    {
+        $campaign = CharityCampaign::where('campaign_ulid', $ulid)->first();
+        if (!$campaign) return $this->error('NOT_FOUND', 'الحملة غير موجودة', 404);
+        try {
+            $campaign = $this->service->submitCampaignDraft($campaign, $request->user());
+        } catch (\RuntimeException $e) {
+            return $this->error('SUBMIT_FAILED', $e->getMessage(), 422);
+        }
+        return $this->ok(['campaign' => $campaign], 'SUBMITTED', 'أرسلت الحملة للاعتماد');
+    }
+
     public function approveCampaign(Request $request, string $ulid): JsonResponse
     {
+        $data = $request->validate([
+            'owner_code' => ['sometimes', 'required', 'string', 'regex:/^[0-9]{6}$/D'],
+            'owner_reason' => 'required_with:owner_code|string|min:10|max:255',
+        ]);
         $campaign = CharityCampaign::where('campaign_ulid', $ulid)->first();
         if (!$campaign) return $this->error('NOT_FOUND', 'Not found', 404);
 
         try {
-            $campaign = $this->service->approveCampaign($campaign, $request->user());
+            $campaign = $this->service->approveCampaign($campaign, $request->user(), $data['owner_code'] ?? null, $data['owner_reason'] ?? null);
         } catch (\RuntimeException $e) {
             return $this->error('APPROVE_FAILED', $e->getMessage(), 422);
         }
@@ -422,6 +446,22 @@ class AdminCharityController extends Controller
         }
 
         return $this->ok(['donation' => $refunded], 'REFUNDED', 'تم استرداد التبرع بنجاح');
+    }
+
+    public function previewSettlement(Request $request): JsonResponse
+    {
+        $v = Validator::make($request->all(), [
+            'org_ulid' => 'required|string|size:26',
+            'period_start' => 'required|date_format:Y-m-d',
+            'period_end' => 'required|date_format:Y-m-d|after_or_equal:period_start',
+        ]);
+        if ($v->fails()) return $this->validationError($v);
+        $org = CharityOrganization::where('org_ulid', $request->input('org_ulid'))->first();
+        if (!$org) return $this->error('ORG_NOT_FOUND', 'الجمعية غير موجودة', 404);
+        return $this->ok(['preview' => $this->service->previewSettlement(
+            $org, Carbon::parse($request->input('period_start'))->startOfDay(),
+            Carbon::parse($request->input('period_end'))->endOfDay()
+        )]);
     }
 
     public function generateSettlement(Request $request): JsonResponse
