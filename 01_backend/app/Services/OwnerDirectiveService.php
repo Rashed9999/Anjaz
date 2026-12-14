@@ -38,8 +38,9 @@ final class OwnerDirectiveService
     public function verifyAction(User $actor, string $action, string $code, string $reason, array $subject): string
     {
         OwnerActionPolicy::assertSolo($action);
+        $revision = app(OwnerGovernanceService::class)->assertDirective($action);
         $fingerprint = $this->verify($actor, OwnerActionPolicy::permission($action), $code, $reason);
-        return $this->actionProof($fingerprint, $actor, $action, $reason, $subject);
+        return $this->actionProof($fingerprint, $actor, $action, $reason, $subject, $revision);
     }
 
     /** Recheck against the locked subject and current owner inside the transaction. */
@@ -51,14 +52,15 @@ final class OwnerDirectiveService
         }
         $owner = User::whereKey($actor->id)->lockForUpdate()->firstOrFail();
         $fingerprint = $this->currentFingerprint($owner, OwnerActionPolicy::permission($action));
-        if (!hash_equals($this->actionProof($fingerprint, $actor, $action, $reason, $subject), $proof)) {
+        $revision = app(OwnerGovernanceService::class)->assertDirective($action, true);
+        if (!hash_equals($this->actionProof($fingerprint, $actor, $action, $reason, $subject, $revision), $proof)) {
             throw new DomainException('OWNER_FORBIDDEN');
         }
     }
 
-    private function actionProof(string $fingerprint, User $actor, string $action, string $reason, array $subject): string
+    private function actionProof(string $fingerprint, User $actor, string $action, string $reason, array $subject, int $revision): string
     {
-        return hash_hmac('sha256', json_encode([(int) $actor->id, $action, $reason, $subject], JSON_THROW_ON_ERROR), $fingerprint);
+        return hash_hmac('sha256', json_encode([(int) $actor->id, $action, $reason, $subject, $revision], JSON_THROW_ON_ERROR), $fingerprint);
     }
 
     /** Call inside the transaction before executing the locked decision. */

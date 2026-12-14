@@ -99,10 +99,10 @@ final class ReviewQueueController extends Controller
         // Missing origin evidence fails closed: no one may decide an unproven case.
         $isMaker = $selected && (! $makerId || (int)$makerId === (int)$actor->id);
         $isActive = $selected && in_array($selected->state, self::ACTIVE_STATES, true);
-        $canOwnerDecide = (bool)($isActive && $makerId && $actor->isPlatformOwner()
+        $canOwnerDecide = (bool)($isActive && $makerId && $actor->isPlatformOwner() && app(\App\Services\OwnerGovernanceService::class)->allowsDirect()
             && self::canDecide($actor,$area) && OwnerActionPolicy::permitsSolo('review.approve.'.$area));
         $canDecide = (bool)($isActive && $makerId && (!$isMaker || $canOwnerDecide) && self::canDecide($actor,$area));
-        $canOwnerLifecycle = (bool)($isActive && $makerId && $canWrite && $actor->isPlatformOwner()
+        $canOwnerLifecycle = (bool)($isActive && $makerId && $canWrite && $actor->isPlatformOwner() && app(\App\Services\OwnerGovernanceService::class)->allowsDirect()
             && $actor->hasPlatformPermission('platform.approvals.decide'));
         $canCancel = (bool)($isActive && $makerId && ($isMaker || $canOwnerLifecycle) && $canWrite);
         $canClose = (bool)($isActive && ((int)$selected->owner_id === (int)$actor->id || $canOwnerLifecycle) && $canWrite);

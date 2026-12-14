@@ -36,6 +36,7 @@ final class OwnerActionPolicy
 
     public static function level(string $action): ?string
     {
+        if ($action === OwnerGovernanceService::CHANGE) return self::OWNER_DIRECT;
         $parts = explode('.', $action);
         if (count($parts) !== 3) {
             return null;
@@ -73,7 +74,7 @@ final class OwnerActionPolicy
     {
         self::assertSolo($action);
         return match (true) {
-            str_starts_with($action, 'service.') => 'platform.settings.update',
+            str_starts_with($action, 'service.'), $action === OwnerGovernanceService::CHANGE => 'platform.settings.update',
             $action === 'security.unblock.device' => 'platform.customers.sessions',
             default => 'platform.approvals.decide',
         };

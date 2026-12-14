@@ -166,7 +166,7 @@ final class ControlCenterService
 
         $ownerProof = null;
         $actionKey = 'service.'.strtolower($desiredMode).'.'.$key;
-        if ($this->isControlOwner($actor) && $ownerCode === null) {
+        if ($this->isControlOwner($actor) && app(OwnerGovernanceService::class)->allowsDirect() && $ownerCode === null) {
             throw new \DomainException('OWNER_CODE_INVALID');
         }
         if ($ownerCode !== null) {

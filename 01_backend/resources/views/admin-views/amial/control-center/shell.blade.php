@@ -95,6 +95,24 @@
     @if($canRequest && !config('amial.control_owner_id'))
         <div class="acc-notice mb-3">لم يُربط حساب المالك بعد. رقم حسابك الإداري #{{ auth('user')->id() }}. تبقى الموافقات المعتادة سارية حتى الربط.</div>
     @endif
+    @if($ownerIdentity)
+        <section class="acc-panel">
+            <div class="acc-panel-title">حوكمة المالك <span class="acc-tag muted">{{ $governance['mode'] === 'solo' ? 'إدارة فردية' : 'إدارة جماعية' }}</span></div>
+            <p>الإدارة الفردية تتيح القرارات المباشرة المسجلة بعد المصادقة. الإدارة الجماعية توقف استثناء المالك وتعيد تطبيق الفصل بين طالب القرار ومعتمده. لا يرفع أي وضع الضوابط المالية والقانونية الإلزامية.</p>
+            @if($hasAuthenticator && $governance['revision'])
+                <form id="owner-governance-form">
+                    <input type="hidden" name="revision" value="{{ $governance['revision'] }}">
+                    <label>الوضع المطلوب <select class="acc-field" name="mode"><option value="solo" @selected($governance['mode']==='solo')>فردية</option><option value="team" @selected($governance['mode']==='team')>جماعية</option></select></label>
+                    <label>سبب التغيير <input class="acc-field" name="reason" required minlength="20" maxlength="500"></label>
+                    <label>رمز المصادقة <input class="acc-field" name="owner_code" type="password" required pattern="[0-9]{6}" maxlength="6" inputmode="numeric" autocomplete="one-time-code"></label>
+                    <button class="acc-btn" type="submit">حفظ وضع الإدارة</button>
+                    <p id="owner-governance-result" role="status"></p>
+                </form>
+            @else
+                <p>يلزم تفعيل المصادقة الثنائية وتهيئة سجل الحوكمة.</p>
+            @endif
+        </section>
+    @endif
     @if($owner && $hasAuthenticator)
         <div class="acc-notice mb-3">تحكم المالك المباشر · يسري قرار التشغيل والإيقاف والصيانة والقفل فور التحقق برمز جديد.</div>
     @elseif($owner)
@@ -381,6 +399,23 @@
     const submit = document.getElementById('acc-confirm');
     const base = @json(url('admin/amial/control-center'));
     const token = @json(csrf_token());
+    const governanceForm = document.getElementById('owner-governance-form');
+    governanceForm?.addEventListener('submit', async event => {
+        event.preventDefault();
+        const fields = governanceForm.elements;
+        const payload = {mode:fields.mode.value,revision:Number(fields.revision.value),reason:fields.reason.value.trim(),owner_code:fields.owner_code.value};
+        fields.owner_code.value = '';
+        const button = governanceForm.querySelector('button[type=submit]');
+        const status = document.getElementById('owner-governance-result');
+        button.disabled = true;
+        try {
+            const response = await fetch(base+'/governance',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json','X-CSRF-TOKEN':token},body:JSON.stringify(payload)});
+            const body = await response.json();
+            if (!response.ok || !body.success) throw new Error(body.message || 'تعذر تغيير الوضع');
+            status.textContent = body.message;
+            window.location.reload();
+        } catch (error) { status.textContent = error.message; button.disabled = false; }
+    });
     const features = @json($features);
     const modeLabels = @json($modeLabels);
     const owner = @json($owner);

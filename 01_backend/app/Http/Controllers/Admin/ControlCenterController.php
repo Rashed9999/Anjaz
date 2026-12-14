@@ -6,6 +6,7 @@ use App\Exceptions\FeatureBalanceUnknownException;
 use App\Exceptions\FeatureHasFundsException;
 use App\Http\Controllers\Controller;
 use App\Services\ControlCenterService;
+use App\Services\OwnerGovernanceService;
 use App\Services\ServiceControlRegistry;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -52,7 +53,7 @@ final class ControlCenterController extends Controller
 
         return response()->json([
             'services' => $services,
-            'owner' => $this->controls->isControlOwner($actor),
+            'owner' => $this->controls->isControlOwner($actor) && app(OwnerGovernanceService::class)->allowsDirect(),
             'verifiedDevice' => (bool) ($actor->two_factor_enabled && $actor->two_factor_confirmed_at),
             'canRequest' => $request->user()->hasPlatformPermission('platform.settings.update'),
         ])->header('Cache-Control', 'private, no-store');
@@ -90,7 +91,9 @@ final class ControlCenterController extends Controller
             'ready' => $ready,
             'requests' => $requests,
             'requesterNames' => $this->requesterNames($requests->pluck('requested_by')->all()),
-            'owner' => $this->controls->isControlOwner($request->user()),
+            'owner' => $this->controls->isControlOwner($request->user()) && app(OwnerGovernanceService::class)->allowsDirect(),
+            'ownerIdentity' => $this->controls->isControlOwner($request->user()),
+            'governance' => app(OwnerGovernanceService::class)->state(),
             'hasAuthenticator' => (bool) ($request->user()->two_factor_enabled && $request->user()->two_factor_confirmed_at),
             'events' => $events,
             'connectedCount' => count(array_filter($flags, fn ($f) => $f['connected'])),
@@ -100,6 +103,22 @@ final class ControlCenterController extends Controller
             'canRequest' => (bool) $request->user()?->hasPlatformPermission('platform.settings.update'),
             'canApprove' => (bool) $request->user()?->hasPlatformPermission('platform.control.approve'),
         ]);
+    }
+
+    public function changeGovernance(Request $request): JsonResponse
+    {
+        abort_unless($this->controls->isControlOwner($request->user()),403);
+        $data = $request->validate([
+            'mode'=>'required|in:solo,team','revision'=>'required|integer|min:1',
+            'reason'=>'required|string|min:20|max:500',
+            'owner_code'=>['required','string','regex:/^[0-9]{6}$/D'],
+        ]);
+        try {
+            $state = app(OwnerGovernanceService::class)->change($request->user(),$data['mode'],(int)$data['revision'],$data['reason'],$data['owner_code']);
+        } catch (\DomainException $e) {
+            return $this->error($e->getMessage(),'تعذر تغيير وضع الإدارة. تحقق من الرمز وحدّث الحالة.',409);
+        }
+        return response()->json(['success'=>true,'governance'=>$state,'message'=>'حُفظ وضع الإدارة وسرى على القرارات المسجلة.']);
     }
 
     public function change(Request $request, string $key): JsonResponse

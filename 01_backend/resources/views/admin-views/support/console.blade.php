@@ -143,7 +143,7 @@
     const CAN_ACK_INSIDER = @json($capabilities['approvals']);
     const CAN_DEVICES_VIEW = @json($capabilities['devices_view']);
     const CAN_DEVICE_CONTROL = @json($capabilities['device_control']);
-    const IS_PLATFORM_OWNER = @json((bool) auth('user')->user()?->isPlatformOwner());
+    const IS_PLATFORM_OWNER = @json((bool) auth('user')->user()?->isPlatformOwner() && app(\App\Services\OwnerGovernanceService::class)->allowsDirect());
     const CAN_WRONG_TRANSFER_OPEN = @json($capabilities['wrong_transfer_open']);
     const CAN_WRONG_TRANSFER_DECIDE = @json($capabilities['wrong_transfer_decide']);
     const CAN_RECOVERY_VIEW = @json($capabilities['recovery_view']);

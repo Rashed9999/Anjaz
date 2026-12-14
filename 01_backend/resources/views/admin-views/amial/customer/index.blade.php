@@ -147,7 +147,7 @@
     const CAN_KYC_DECIDE = @json((bool) auth('user')->user()?->hasPlatformPermission('platform.customers.freeze'));
     const CAN_RESTRICTED_DECIDE = @json((bool) auth('user')->user()?->hasPlatformPermission('platform.customers.kyc.restricted.decide'));
     const CAN_MANAGE_DEVICE_SESSIONS = @json((bool) auth('user')->user()?->hasPlatformPermission('platform.customers.sessions'));
-    const IS_DEVICE_OWNER_OPERATOR = @json((bool) auth('user')->user()?->isPlatformOwner());
+    const IS_DEVICE_OWNER_OPERATOR = @json((bool) auth('user')->user()?->isPlatformOwner() && app(\App\Services\OwnerGovernanceService::class)->allowsDirect());
     const DEVICE_BLOCK_URL = @json(route('admin.support-center.devices.block', ['deviceRowId' => '__DEVICE__']));
     const DEVICE_UNBLOCK_URL = @json(route('admin.support-center.devices.unblock', ['deviceRowId' => '__DEVICE__']));
     const CAN_MANAGE_TICKETS = @json((bool) auth('user')->user()?->hasPlatformPermission('platform.tickets.manage'));

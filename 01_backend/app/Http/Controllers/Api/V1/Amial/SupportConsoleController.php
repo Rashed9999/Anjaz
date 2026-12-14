@@ -671,7 +671,7 @@ class SupportConsoleController extends Controller
 
         return $this->ok([
             'approvals' => $page->items(),
-            'owner_directive' => $request->user()->isPlatformOwner(),
+            'owner_directive' => $request->user()->isPlatformOwner() && app(\App\Services\OwnerGovernanceService::class)->allowsDirect(),
             'owner_id' => $request->user()->isPlatformOwner() ? $request->user()->id : null,
             'owner_approval_policy' => \App\Services\OwnerActionPolicy::legacyApprovalPolicy(),
             'pagination' => [

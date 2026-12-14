@@ -73,6 +73,8 @@ Route::prefix('control-center')->name('control-center.')->group(function () {
         ->middleware('platform:platform.settings.manage')->name('services');
     Route::get('/emergency', [$control, 'emergency'])
         ->middleware('platform:platform.settings.manage')->name('emergency');
+    Route::post('/governance', [$control, 'changeGovernance'])
+        ->middleware(['platform:platform.settings.update', 'throttle:6,1'])->name('governance.change');
     Route::post('/features/{key}', [$control, 'change'])
         ->where('key', '[a-z0-9_]+')
         ->middleware(['platform:platform.settings.update', 'throttle:12,1'])->name('features.change');
