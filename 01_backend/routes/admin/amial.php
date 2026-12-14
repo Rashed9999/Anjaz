@@ -241,6 +241,8 @@ Route::prefix('charity')->name('charity.')
     Route::post('/campaigns/{ulid}/pause', [AdminCharityController::class, 'pauseCampaign'])
         ->where('ulid', '[A-Z0-9]{26}')->middleware('platform:platform.approvals.decide')->name('campaigns.pause');
     // AMIAL-OWNER-CONTROL-360 — دورة حياة كاملة: رفضٌ وإلغاءٌ وإغلاقٌ وأرشفة.
+    Route::put('/campaigns/{ulid}', [AdminCharityController::class, 'updateCampaign'])
+        ->where('ulid', '[A-Z0-9]{26}')->middleware('platform:platform.approvals.decide')->name('campaigns.update');
     Route::post('/campaigns/{ulid}/reject', [AdminCharityController::class, 'rejectCampaign'])
         ->where('ulid', '[A-Z0-9]{26}')->middleware('platform:platform.approvals.decide')->name('campaigns.reject');
     Route::post('/campaigns/{ulid}/cancel', [AdminCharityController::class, 'cancelCampaign'])

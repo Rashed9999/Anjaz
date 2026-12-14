@@ -458,12 +458,14 @@
     }
 
     // ── الحملات ────────────────────────────────────────────────────
+    let campsCache = [];
     async function loadCamps(page = campsPage) {
         campsPage = page;
         const tb = document.querySelector('#campsTable tbody');
         try {
             const j = await api(`${base}/campaigns?${new URLSearchParams({page, q: campaignSearch, status: campaignStatus})}`);
             const camps = pick(j, 'campaigns', 'items');
+            campsCache = camps;   // AMIAL-OWNER-CONTROL-360: التعديل يحتاج قيم الصفّ كاملة
 
             tb.innerHTML = camps.length ? camps.map(c => {
                 const target = Number(c.target_amount || 0);
@@ -513,6 +515,7 @@
                     <td><span class="badge badge-soft-secondary">${esc(c.status ?? '')}</span></td>
                     <td>
                         <button class="btn btn-sm btn-outline-primary" data-donors="${esc(c.campaign_ulid)}">المتبرّعون</button>
+                        ${c.status === 'draft' ? `<button class="btn btn-sm btn-outline-primary" data-camp-act="edit" data-ulid="${esc(c.campaign_ulid)}">تعديل المسودة</button>` : ''}
                         ${c.status === 'draft' ? `<button class="btn btn-sm btn-primary" data-camp-act="submit" data-ulid="${esc(c.campaign_ulid)}">إرسال للاعتماد</button>` : ''}
                         ${c.status === 'pending_approval' ? `<button class="btn btn-sm btn-success" data-camp-act="approve" data-ulid="${esc(c.campaign_ulid)}">اعتماد</button>` : ''}
                         {{-- AMIAL-OWNER-CONTROL-360 — رفضٌ يبقى في السجلّ، لا حذفٌ يمحو السبب --}}
@@ -662,6 +665,29 @@
             try { await api(`${base}/organizations/${org.dataset.ulid}/${org.dataset.orgAct}`, {method: 'POST', body: JSON.stringify({...directive, ...(reason ? {reason: reason.trim()} : {})})});
                   await amialDialog.show('تمّ'); loadOrgs(); loadCamps(); loadDashboard(); }
             catch (err) { await amialDialog.show(err.message); }
+        }
+
+        if (camp && camp.dataset.campAct === 'edit') {
+            // AMIAL-OWNER-CONTROL-360 · F — **مسودةٌ قابلةٌ للتعديل.**
+            // كان الطريقُ الوحيد لتصحيح مسودةٍ حذفُها وإعادةُ إنشائها،
+            // فيضيع رقمُها ورابطُها. والنموذجُ نفسُه يُعاد استعمالُه.
+            const row = campsCache.find(x => x.campaign_ulid === camp.dataset.ulid);
+            if (!row) { await amialDialog.show('لم أجد الحملة في الصفحة الحالية — حدّث القائمة.'); return; }
+            const form = document.getElementById('camp-form');
+            form.dataset.editing = row.campaign_ulid;
+            const set = (name, value) => { const el = form.elements[name]; if (el) el.value = value ?? ''; };
+            set('title_ar', row.title_ar);
+            set('description_ar', row.description_ar);
+            set('target_amount', row.target_amount);
+            set('location_ar', row.location_ar);
+            set('beneficiary_count', row.beneficiary_count);
+            set('category_id', row.category_id);
+            set('start_at', String(row.start_at ?? '').slice(0, 10));
+            set('deadline_at', String(row.deadline_at ?? '').slice(0, 10));
+            if (form.elements['is_urgent']) form.elements['is_urgent'].checked = !!row.is_urgent;
+            form.querySelector('[type=submit]').textContent = 'حفظ التعديل';
+            form.scrollIntoView({behavior: 'smooth', block: 'center'});
+            return;
         }
 
         if (camp) {
@@ -856,6 +882,8 @@
         await amialDialog.show('معاينة غير منشورة: ' + d.title_ar + ' | الهدف: ' + d.target_amount + ' | ' + d.description_ar);
     });
     document.getElementById('camp-form').addEventListener('reset', () => {
+        delete document.getElementById('camp-form').dataset.editing;
+        document.getElementById('camp-form').querySelector('[type=submit]').textContent = 'إنشاء الحملة';
         galleryUrls = [];
         document.getElementById('camp-cover-url').value = '';
         document.getElementById('camp-cover-preview').textContent = '';
@@ -864,6 +892,7 @@
     document.getElementById('camp-form').addEventListener('submit', async (e) => {
         e.preventDefault();
         const d = formData(e.target);
+        const editing = e.target.dataset.editing || '';
         const orgUlid = d.org_ulid; delete d.org_ulid;
         d.save_as_draft = e.submitter?.name === 'save_as_draft';
 
@@ -878,8 +907,18 @@
         Object.keys(d).forEach(k => { if (d[k] === '') delete d[k]; });
 
         try {
-            await api(`${base}/organizations/${orgUlid}/campaigns`, {method: 'POST', body: JSON.stringify(d)});
-            await amialDialog.show(d.save_as_draft ? 'حُفظت المسودة على الخادم' : 'أُنشئت الحملة — اعتمدها لتظهر في التطبيق');
+            if (editing) {
+                // **التعديلُ لا ينشئ حملةً ثانية**: مسارٌ مختلفٌ لمسودةٍ قائمة.
+                delete d.org_ulid;
+                d.reason = 'تعديل مسودةٍ من شاشة الحملات';
+                await api(`${base}/campaigns/${editing}`, {method: 'PUT', body: JSON.stringify(d)});
+                await amialDialog.show('حُفظ تعديل المسودة');
+                delete e.target.dataset.editing;
+                e.target.querySelector('[type=submit]').textContent = 'إنشاء الحملة';
+            } else {
+                await api(`${base}/organizations/${orgUlid}/campaigns`, {method: 'POST', body: JSON.stringify(d)});
+                await amialDialog.show(d.save_as_draft ? 'حُفظت المسودة على الخادم' : 'أُنشئت الحملة — اعتمدها لتظهر في التطبيق');
+            }
             e.target.reset();
             galleryUrls = [];
             document.getElementById('camp-cover-url').value = '';

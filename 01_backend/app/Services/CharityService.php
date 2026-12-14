@@ -365,6 +365,102 @@ class CharityService
     // ============================================================
 
     /**
+     * تعديل حملةٍ قائمة — **مسودةً وحدها.**
+     *
+     * AMIAL-OWNER-CONTROL-360 · F: لم يكن في المشروع إجراءُ تعديلٍ لحملةٍ
+     * قائمة إطلاقًا؛ فمن أخطأ في مبلغٍ أو عنوانٍ قبل الإرسال لا يملك إلّا
+     * حذفَ المسودة وإعادةَ إنشائها — فيضيع رقمُها ورابطُها وسجلُّها.
+     *
+     * والمسودةُ وحدها تُعدَّل: بعد الإرسال للاعتماد صار للمبلغ والجهة
+     * أثرٌ يُراجَع، وتعديلُه صامتًا يهدم معنى الاعتماد. ومن أراد تغييرًا
+     * بعد الإرسال أعاده للتصحيح ثم عدّل.
+     *
+     * وكلُّ تغييرٍ يُكتب في التدقيق **قبل/بعد** للحقول التي مُسّت — لا
+     * «عُدّلت الحملة».
+     */
+    public function updateCampaign(CharityCampaign $campaign, array $data, User $admin, ?string $ownerCode = null): CharityCampaign
+    {
+        $action = 'charity.edit.campaign';
+        $editable = [
+            'category_id', 'title_ar', 'description_ar', 'story_md', 'location_ar',
+            'target_amount', 'beneficiary_count', 'beneficiary_description_ar',
+            'cover_image_url', 'start_at', 'deadline_at', 'is_urgent',
+        ];
+
+        $changes = array_intersect_key($data, array_flip($editable));
+        if ($changes === []) {
+            throw new \RuntimeException('لا حقولَ قابلةً للتعديل في الطلب');
+        }
+
+        $reason = trim((string) ($data['reason'] ?? 'تعديل مسودة الحملة'));
+        $fingerprint = $this->ownerApprovalFingerprint($admin, $action, $campaign, $ownerCode, $reason);
+
+        $updated = DB::transaction(function () use ($campaign, $admin, $changes, $reason, $action, $fingerprint) {
+            $locked = CharityCampaign::whereKey($campaign->id)->lockForUpdate()->firstOrFail();
+
+            if ($locked->status !== 'draft') {
+                throw new \RuntimeException('تُعدَّل المسودة وحدها؛ أعِد الحملة للتصحيح أو أنشئ نسخةً جديدة');
+            }
+
+            $org = CharityOrganization::whereKey($locked->org_id)->lockForUpdate()->firstOrFail();
+            if (! $org->isVerified()) {
+                throw new \RuntimeException('الجمعية غير موثقة — لا تعديل');
+            }
+
+            if (array_key_exists('target_amount', $changes)
+                && bccomp((string) $changes['target_amount'], '0', 4) <= 0) {
+                throw new \RuntimeException('الهدف يجب أن يكون أكبر من صفر');
+            }
+            if (array_key_exists('deadline_at', $changes) && $changes['deadline_at'] !== null
+                && \Illuminate\Support\Carbon::parse($changes['deadline_at'])->isPast()) {
+                throw new \RuntimeException('أجلُ الحملة في الماضي — اختر تاريخًا قادمًا');
+            }
+
+            $owner = $this->assertOwnerApproval($admin, $action, $locked, $reason, $fingerprint);
+
+            $before = [];
+            $after = [];
+            foreach ($changes as $field => $value) {
+                $old = $locked->getAttribute($field);
+                if ((string) $old === (string) $value) {
+                    continue;
+                }
+                $before[$field] = is_scalar($old) || $old === null ? $old : (string) $old;
+                $after[$field] = $value;
+            }
+
+            if ($after === []) {
+                return $locked; // لا شيءَ تغيّر — ولا سطرَ تدقيقٍ لضجيج.
+            }
+
+            $locked->update($after);
+
+            $this->audit->recordCritical([
+                'actor_type' => 'admin',
+                'actor_user_id' => $admin->id,
+                'subject_type' => 'charity_campaign',
+                'subject_id' => (string) $locked->id,
+                'action' => 'CHARITY_CAMPAIGN_EDITED',
+                'decision_code' => 'DRAFT_EDITED',
+                'reason' => mb_substr($reason, 0, 255),
+                'context' => [
+                    'action_key' => $action,
+                    'execution_mode' => $owner ? 'owner_direct' : 'independent',
+                    'before' => $before,
+                    'after' => $after,
+                ],
+                'severity' => 'info',
+            ]);
+
+            return $locked;
+        }, 3);
+
+        $campaign->setRawAttributes($updated->getAttributes(), true);
+
+        return $campaign;
+    }
+
+    /**
      * رفض حملةٍ معلّقة قبل اعتمادها.
      *
      * الرفضُ لا يمنح صلاحيةً ولا يمسّ مالًا: يُغلق المسار بسببٍ مكتوب،

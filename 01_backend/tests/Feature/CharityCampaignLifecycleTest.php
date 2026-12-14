@@ -217,4 +217,54 @@ class CharityCampaignLifecycleTest extends TestCase
             );
         }
     }
+
+    public function test_draft_campaign_can_be_edited_with_before_after_audit(): void
+    {
+        $draft = $this->campaign('draft', ['title_ar' => 'العنوان القديم', 'target_amount' => '1000.0000']);
+
+        $this->service->updateCampaign($draft, [
+            'title_ar' => 'العنوان الجديد',
+            'target_amount' => '2500.0000',
+            'reason' => 'تصحيح الهدف قبل الإرسال للاعتماد',
+        ], $this->admin);
+
+        $fresh = $draft->fresh();
+        $this->assertSame('العنوان الجديد', $fresh->title_ar);
+        $this->assertSame('2500.0000', (string) $fresh->target_amount);
+
+        $row = \DB::table('audit_decisions')
+            ->where('subject_type', 'charity_campaign')
+            ->where('subject_id', (string) $draft->id)
+            ->where('action', 'CHARITY_CAMPAIGN_EDITED')
+            ->first();
+
+        $this->assertNotNull($row);
+        $context = json_decode((string) $row->context, true);
+        $this->assertSame('العنوان القديم', $context['before']['title_ar']);
+        $this->assertSame('العنوان الجديد', $context['after']['title_ar']);
+        $this->assertArrayHasKey('target_amount', $context['after']);
+    }
+
+    public function test_only_drafts_can_be_edited(): void
+    {
+        $active = $this->campaign('active');
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('المسودة وحدها');
+        $this->service->updateCampaign($active, ['title_ar' => 'تغييرٌ بعد الاعتماد'], $this->admin);
+    }
+
+    public function test_edit_rejects_a_past_deadline(): void
+    {
+        $draft = $this->campaign('draft');
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('الماضي');
+        $this->service->updateCampaign($draft, ['deadline_at' => now()->subDay()->toDateString()], $this->admin);
+    }
+
+    public function test_policy_classifies_campaign_edit_as_owner_direct(): void
+    {
+        $this->assertSame(OwnerActionPolicy::OWNER_DIRECT, OwnerActionPolicy::level('charity.edit.campaign'));
+    }
 }
