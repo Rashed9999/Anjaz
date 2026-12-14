@@ -230,4 +230,35 @@ class TreasuryMakerCheckerTest extends TestCase
         $this->expectException(\RuntimeException::class);
         $this->treasury()->requestIssuance('999',$this->maker,'REC-123','Different amount');
     }
+    public function test_guarded_owner_issuance_requires_existing_limits_and_preserves_daily_cap(): void
+    {
+        config(['amial.control_owner_id'=>$this->maker->id,'amial.treasury.approval_threshold'=>'0']);
+        $this->maker->forceFill(['two_factor_enabled'=>true,'two_factor_confirmed_at'=>now(),'two_factor_secret'=>'test-encrypted-secret'])->save();
+        $this->mock(\App\Services\TwoFactorAuthService::class,fn ($mock) => $mock->shouldReceive('verify')->andReturn(true));
+        try {
+            $this->treasury()->requestIssuance('100',$this->maker,'OWNER-NO-CAP','Confirmed cash supply',ownerCode:'123456');
+            $this->fail('Missing limits must fail closed');
+        } catch (\RuntimeException $e) { $this->assertStringContainsString('سقف',$e->getMessage()); }
+        $this->assertSame(0,bccomp($this->adminBalance(),'0',4));
+        foreach (['issuance:YER'=>['cap'=>'100','daily'=>'150'],'source:treasury_supply'=>['cap'=>'100']] as $scope=>$limits) {
+            \Illuminate\Support\Facades\DB::transaction(function () use ($scope,$limits) {
+                \App\Services\OperationControl::row($scope);
+                \Illuminate\Support\Facades\DB::table('operation_controls')->where('scope',$scope)->update(['settings'=>json_encode($limits)]);
+            });
+        }
+        $first = $this->treasury()->requestIssuance('100',$this->maker,'OWNER-1','Confirmed cash supply',ownerCode:'123456');
+        $this->assertSame('issued',$first['mode']);
+        $this->assertSame(0,bccomp($this->adminBalance(),'100',4));
+        $this->assertDatabaseHas('audit_decisions',['action'=>'OWNER_FUNDED_ISSUANCE','actor_user_id'=>$this->maker->id]);
+        $retry = $this->treasury()->requestIssuance('100',$this->maker,'OWNER-1','Confirmed cash supply',ownerCode:'123456');
+        $this->assertTrue($retry['duplicate']);
+        try {
+            $this->treasury()->requestIssuance('100',$this->maker,'OWNER-2','Confirmed cash supply',ownerCode:'123456');
+            $this->fail('Daily cap must not be exceeded');
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            $this->assertArrayHasKey('operation',$e->errors());
+        }
+        $this->assertSame(0,bccomp($this->adminBalance(),'100',4));
+    }
+
 }

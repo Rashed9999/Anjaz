@@ -76,6 +76,13 @@
                             <textarea name="reason" maxlength="500" class="form-control" rows="2" required
                                       placeholder="توريد نقد موثق إلى خزينة المنصة"></textarea>
                         </div>
+                        @if(auth('user')->user()?->isPlatformOwner() && app(\App\Services\OwnerGovernanceService::class)->allowsDirect())
+                            <div class="mb-3">
+                                <label class="form-label">رمز المصادقة للإصدار الفردي المحروس (اختياري)</label>
+                                <input type="password" name="owner_code" class="form-control" pattern="[0-9]{6}" maxlength="6" inputmode="numeric" autocomplete="one-time-code">
+                                <div class="form-text">إدخال الرمز يطلب ترحيلًا مباشرًا ضمن السقوف المعتمدة للعملية واليوم والمصدر فقط. تحقق من وصول التمويل والمرجع والمعاينة قبل الإرسال. لا يشمل التصحيح المحاسبي أو تسوية الوكيل. تركه فارغًا يبقي المسار المعتاد.</div>
+                            </div>
+                        @endif
                         <output id="issuance-impact" class="alert alert-info d-block" aria-live="polite"></output>
                         <button type="submit" class="btn w-100 text-white" style="background:var(--amial-primary)">
                             <i class="tio-add-circle"></i> {{ translate('سجّل طلب الإصدار') }}

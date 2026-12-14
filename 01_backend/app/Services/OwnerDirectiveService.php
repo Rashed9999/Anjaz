@@ -58,6 +58,26 @@ final class OwnerDirectiveService
         }
     }
 
+    // Dedicated guarded proof. Never usable by the general direct-action API.
+    public function verifyFundedIssuance(User $actor, string $code, string $reason, array $subject): string
+    {
+        $action = 'treasury.issue.funded';
+        $revision = app(OwnerGovernanceService::class)->assertDirective($action);
+        $fingerprint = $this->verify($actor,'platform.treasury.issue',$code,$reason);
+        return $this->actionProof($fingerprint,$actor,$action,$reason,$subject,$revision);
+    }
+
+    public function assertFundedIssuanceCurrent(User $actor, string $reason, array $subject, string $proof): void
+    {
+        if (DB::transactionLevel() === 0) throw new DomainException('OWNER_FORBIDDEN');
+        $owner = User::whereKey($actor->id)->lockForUpdate()->firstOrFail();
+        $fingerprint = $this->currentFingerprint($owner,'platform.treasury.issue');
+        $revision = app(OwnerGovernanceService::class)->assertDirective('treasury.issue.funded',true);
+        if (!hash_equals($this->actionProof($fingerprint,$actor,'treasury.issue.funded',$reason,$subject,$revision),$proof)) {
+            throw new DomainException('OWNER_FORBIDDEN');
+        }
+    }
+
     private function actionProof(string $fingerprint, User $actor, string $action, string $reason, array $subject, int $revision): string
     {
         return hash_hmac('sha256', json_encode([(int) $actor->id, $action, $reason, $subject, $revision], JSON_THROW_ON_ERROR), $fingerprint);

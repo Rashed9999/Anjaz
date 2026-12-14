@@ -59,6 +59,7 @@ class EMoneyController extends Controller
         $request->validate([
             'amount' => ['required', 'numeric', 'regex:/^\d{1,12}(\.\d{1,2})?$/'],
             'reference' => ['required', 'string', 'max:120'],
+            'owner_code' => ['sometimes','nullable','string','regex:/^[0-9]{6}$/D'],
             'reason' => ['required', 'string', 'max:500'],
             // AMIAL-TREASURY-SOURCE-001 — الطرفُ المقابلُ في الدفتر يتبع
             // هذا الحقل. وغيابُه يعني أنّ كلَّ إصدارٍ يُقيَّد «نقدٌ في
@@ -79,6 +80,7 @@ class EMoneyController extends Controller
                 $request->input('reference'), $request->input('reason'),
                 (string) $request->input('funding_source', 'treasury_supply'),
                 $request->header('Idempotency-Key'),
+                $request->filled('owner_code') ? (string)$request->input('owner_code') : null,
             );
 
             if (($issued['mode'] ?? '') === 'pending_approval') {

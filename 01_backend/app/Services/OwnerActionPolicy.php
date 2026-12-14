@@ -37,6 +37,7 @@ final class OwnerActionPolicy
     public static function level(string $action): ?string
     {
         if ($action === OwnerGovernanceService::CHANGE) return self::OWNER_DIRECT;
+        if ($action === 'treasury.issue.funded') return self::OWNER_GUARDED;
         $parts = explode('.', $action);
         if (count($parts) !== 3) {
             return null;

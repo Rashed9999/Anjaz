@@ -923,6 +923,7 @@ class AdminHubController extends Controller
         $v = Validator::make($request->all(), [
             'amount' => ['required', 'numeric', 'gt:0', 'regex:/^\d{1,12}(\.\d{1,4})?$/'],
             'reference' => ['required', 'string', 'max:120'],
+            'owner_code' => ['sometimes','nullable','string','regex:/^[0-9]{6}$/D'],
             'reason' => ['required', 'string', 'max:500'],
             // AMIAL-TREASURY-SOURCE-001 — «أين وصل المالُ الحقيقيّ؟».
             // والافتراضُ `treasury_supply` يُبقي المستهلكَ القديمَ عاملاً
@@ -940,6 +941,7 @@ class AdminHubController extends Controller
                 (string) $request->input('reference'), (string) $request->input('reason'),
                 (string) $request->input('funding_source', 'treasury_supply'),
                 $request->header('Idempotency-Key'),
+                $request->filled('owner_code') ? (string)$request->input('owner_code') : null,
             );
         } catch (\Throwable $e) {
             return response()->json(['message' => 'فشلت التعبئة: ' . $e->getMessage()], 422);
