@@ -100,6 +100,40 @@ class InsiderDefenseTest extends TestCase
         $this->assertTrue((bool) $this->customer->fresh()->is_temp_blocked, 'لم يُنفَّذ شيء');
     }
 
+    public function test_owner_directive_policy_covers_every_general_approval_action(): void
+    {
+        $this->assertEqualsCanonicalizing(ApprovalRequest::ACTIONS, array_keys(\App\Services\ApprovalService::OWNER_APPROVAL_POLICY));
+    }
+
+    public function test_owner_directive_requires_step_up_and_executes_only_allowed_action(): void
+    {
+        config(['amial.control_owner_id' => $this->maker->id]);
+        $this->maker->forceFill(['two_factor_enabled' => true, 'two_factor_confirmed_at' => now(), 'two_factor_secret' => 'test-encrypted-secret'])->save();
+        $this->mock(\App\Services\TwoFactorAuthService::class, function ($mock) {
+            $mock->shouldReceive('verify')->withArgs(fn ($u, $code) => $u->id === $this->maker->id && $code === '123456')->twice()->andReturn(true);
+            $mock->shouldReceive('verify')->withArgs(fn ($u, $code) => $u->id === $this->maker->id && $code === '000000')->once()->andReturn(false);
+        });
+        $service = app(\App\Services\ApprovalService::class);
+        $req = $service->submit($this->maker, 'unfreeze_wallet', $this->customer->id, 'Owner reviewed account');
+        $url = "/api/v1/amial/admin/support/approvals/{$req->id}/approve";
+        Passport::actingAs($this->maker->fresh(), [], 'api');
+        $this->postJson($url, [])->assertStatus(403);
+        $this->postJson($url, ['note' => 'Owner reviewed account', 'owner_code' => '000000'])->assertStatus(422);
+        $this->assertTrue((bool) $this->customer->fresh()->is_temp_blocked);
+        Passport::actingAs($this->checker, [], 'api');
+        $this->postJson($url, ['note' => 'Employee not owner', 'owner_code' => '123456'])->assertStatus(403);
+        Passport::actingAs($this->maker->fresh(), [], 'api');
+        $this->postJson($url, ['note' => 'Owner reviewed account', 'owner_code' => '123456'])->assertOk();
+        $this->assertFalse((bool) $this->customer->fresh()->is_temp_blocked);
+        $this->assertSame('approved', $req->fresh()->status);
+        $this->assertDatabaseHas('audit_decisions', ['action' => 'APPROVAL_GRANTED', 'actor_user_id' => $this->maker->id, 'reason' => 'Owner reviewed account']);
+        $restricted = $service->submit($this->maker, 'treasury_issuance', $this->customer->id, 'Treasury review');
+        $this->postJson("/api/v1/amial/admin/support/approvals/{$restricted->id}/approve", ['note' => 'Owner treasury decision', 'owner_code' => '123456'])->assertStatus(403);
+        $this->assertSame('pending', $restricted->fresh()->status);
+        $this->postJson("/api/v1/amial/admin/support/approvals/{$restricted->id}/reject", ['note' => 'Owner cancels issuance', 'owner_code' => '123456'])->assertOk();
+        $this->assertSame('rejected', $restricted->fresh()->status);
+    }
+
     public function test_rejection_blocks_execution(): void
     {
         Passport::actingAs($this->maker, [], 'api');

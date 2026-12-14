@@ -22,3 +22,6 @@ Review inventory:
 - MuwathaqOpeningApprovalController: identity/evidence and compliance.
 
 This increment establishes central permissions, not completion of all direct decision paths. Verify production owner configuration and test each affected route before claiming full operational coverage.
+
+## General approval policy implementation
+OwnerDirectiveService verifies configured owner, fresh TOTP, reason and current locked identity. ApprovalService now explicitly classifies every existing action. Direct owner approval for unfreeze, PIN recovery (existing customer evidence/email checks retained), and closure (existing preflight retained). Owner may reject own pending requests with step-up. Issuance, profit distribution, security-hold clearance, deceased decisions and vault legal/export approvals retain independent review pending a verified replacement control. This is an explicit safety boundary, not 100% operational completion. Support console and API use the same policy. No blanket bypass.

@@ -64,13 +64,16 @@
         root.setAttribute('aria-hidden', 'true');
         const done = settle; settle = null;
         if (done) done(value);
+        inputEl.value = '';
     };
 
-    const open = ({ text, title, kind, withInput, initial, okLabel, danger }) => {
+    const open = ({ text, title, kind, withInput, initial, okLabel, danger, inputType }) => {
         message.textContent = String(text ?? '');
         titleEl.textContent = title || 'رسالة من أميال باي';
         markEl.textContent  = kind === 'ask' ? '؟' : (danger ? '!' : 'i');
 
+        inputEl.type = inputType === 'password' ? 'password' : 'text';
+        inputEl.autocomplete = inputType === 'password' ? 'off' : 'on';
         inputEl.style.display = withInput ? 'block' : 'none';
         inputEl.value = withInput ? String(initial ?? '') : '';
 
@@ -107,7 +110,7 @@
         settle = (v) => resolve(v === true ? inputEl.value : null);
         open({ text: value, title: opts.title, kind: 'ask', withInput: true,
                initial: opts.initial, okLabel: opts.okLabel || 'تأكيد',
-               danger: opts.danger });
+               danger: opts.danger, inputType: opts.inputType });
     });
 
     okEl.addEventListener('click', () => close(true));

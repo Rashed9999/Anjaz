@@ -1,0 +1,44 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\User;
+use DomainException;
+
+/** Server-configured owner step-up. Never accepts ownership from request data. */
+final class OwnerDirectiveService
+{
+    public function verify(User $actor, string $permission, string $code, string $reason): string
+    {
+        $owner = $actor->fresh();
+        if (!$owner || !$owner->isPlatformOwner() || !$owner->hasPlatformPermission($permission)) {
+            throw new DomainException('OWNER_FORBIDDEN');
+        }
+        if (mb_strlen(trim($reason)) < 10 || mb_strlen($reason) > 500) {
+            throw new DomainException('OWNER_REASON_REQUIRED');
+        }
+        if (!$owner->two_factor_enabled || !$owner->two_factor_confirmed_at
+            || !$owner->two_factor_secret || !preg_match('/^[0-9]{6}$/D', $code)) {
+            throw new DomainException('OWNER_CODE_INVALID');
+        }
+        try {
+            $valid = app(TwoFactorAuthService::class)->verify($owner, $code);
+        } catch (\RuntimeException $e) {
+            throw new DomainException('OWNER_VERIFY_UNAVAILABLE', 0, $e);
+        }
+        if (!$valid) throw new DomainException('OWNER_CODE_INVALID');
+        return hash('sha256', (string) $owner->two_factor_secret);
+    }
+
+    /** Call inside the transaction before executing the locked decision. */
+    public function assertCurrent(User $actor, string $permission, string $fingerprint): void
+    {
+        $owner = User::whereKey($actor->id)->lockForUpdate()->firstOrFail();
+        if (!$owner->isPlatformOwner() || !$owner->hasPlatformPermission($permission)
+            || !$owner->two_factor_enabled || !$owner->two_factor_confirmed_at
+            || !$owner->two_factor_secret
+            || !hash_equals($fingerprint, hash('sha256', (string) $owner->two_factor_secret))) {
+            throw new DomainException('OWNER_FORBIDDEN');
+        }
+    }
+}
