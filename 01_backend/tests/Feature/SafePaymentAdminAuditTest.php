@@ -180,6 +180,25 @@ class SafePaymentAdminAuditTest extends TestCase
         $this->assertSame('125.0000', $context['platform_fee']);
     }
 
+    /**
+     * AMIAL-OWNER-CONTROL-360 · H — **الحسم مرّةٌ واحدة.**
+     *
+     * بعد أن يقع قرارٌ (إفراج/استرداد/تسوية جزئية) ينتقل الضمان إلى
+     * `partially_refunded` أو `released_to_seller` أو `refunded_to_buyer`،
+     * فلا يقبله `assertDisputed` ثانيةً. وهذا ما يمنع دفع المبلغ مرّتين
+     * للطرفين من لوحةٍ مفتوحة.
+     */
+    public function test_a_resolved_dispute_cannot_be_resolved_a_second_time(): void
+    {
+        [$p] = $this->disputedDeal();
+        $svc = app(SafePaymentService::class);
+
+        $svc->adminResolvePartial($p->fresh(), $this->staff(), '5000', 'تسوية أولى مبرَّرة بالأدلّة');
+
+        $this->expectException(\RuntimeException::class);
+        $svc->adminResolveRefund($p->fresh(), $this->staff(), 'محاولة استرداد ثانية بعد الحسم');
+    }
+
     // ===================== القراءة تُسجَّل أيضاً =====================
 
     public function test_opening_a_dispute_file_is_recorded(): void

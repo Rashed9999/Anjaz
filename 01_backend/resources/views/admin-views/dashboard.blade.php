@@ -177,6 +177,10 @@
                 @if ($canCustomers)<a href="{{ route('admin.amial.customer.page') }}">👤 مركز العملاء</a>@endif
                 @if ($viewer?->hasPlatformPermission('saher.view'))<a href="{{ route('admin.amial.saher.index') }}">ساهر · نتائج فحوص الجودة والأمان</a>@endif
                 @if ($canAudit)<a href="{{ route('admin.amial.system.health') }}">الرصد التشغيلي · صحة النظام والأعطال</a>@endif
+                {{-- AMIAL-OWNER-CONTROL-360 · J — الحادث الأمنيّ يُفتح من أوّل شاشةٍ يراها المالك. --}}
+                @if ($viewer?->hasPlatformPermission('platform.security.act'))
+                    <a href="{{ route('admin.amial.sentinel.alerts.index') }}">🛡️ تنبيهات الأمان · افتح الحادث واغلقه</a>
+                @endif
                 @if ($canTickets)<a href="{{ route('admin.support-center.index') }}">🎧 مركز الدعم</a>@endif
                 @if ($canAudit)<a href="{{ route('admin.amial.ledger.page') }}">📚 ميزان المراجعة</a>@endif
             </div>

@@ -37,6 +37,8 @@ run "استعادة الهاتف المفقود (A)"        "AccountRecoveryTest
 run "قرار الهوية الحرج (E)"            "KycAuditCriticalityTest"
 run "منع الترقية الذاتية (I)"           "OperatorRolesAssignmentTest"
 run "الإشعارات: لا بثّ عند التحرير (K)"  "NotificationAdminDeliveryTest"
+run "دورة الحادث الأمنيّ (J)"            "SecurityAlertLifecycleTest"
+run "الدفع الآمن: الحسم مرّة واحدة (H)"   "SafePaymentAdminAuditTest"
 run "سجلّ التصنيف وحارساه"              "OwnerActionRegistryTest"
 
 echo

@@ -13,7 +13,7 @@
 | E — موثّق والتحقق والامتثال | `kyc` · `aml` · `vault` · `review` · `registration-dossiers` | 33 | غير مُوسَّع: حرّاس الملكية والاستقلال قائمة، ولم تُراجَع دورة الرفض/التصعيد كاملةً | — |
 | F — التبرعات والجمعيات | `charity` | 18 | **مكتملة الدورة**: إنشاء · مسودة · تعديل · إرسال · اعتماد · رفض · إعادة للتصحيح · إيقاف · استئناف · إغلاق · إلغاء · أرشفة · حذف آمن | `CharityCampaignLifecycleTest` (15) |
 | G — الخدمات والبوابات والسياسات | `control-center` · `runtime-settings` · `surface` · `system` · `whatsapp` | 16 | جزئيّ: سجلّ الخدمات و`PAUSE_NEW` قائمان؛ الحوكمة مصنّفة `guarded` | `PlatformActionRegistry` · `OperationalControlPlaneV2Test` |
-| H — الدفع الآمن | `safe-payments` | 4 | جزئيّ: سقف الإفراج يقابل المبلغ المحتجز (مقيس في الخدمة)، ولم تُثبَت آلة حالاته كاملةً باختبار مستقلّ في هذه الدفعة | `SafePayment*Test` |
+| H — الدفع الآمن | `safe-payments` | 4 | **مُثبَت**: حسمٌ واحد لا يتكرّر، حصّتا المشتري/البائع تساويان المحتجز، قرارٌ مقيّد بالأدلّة، وتدقيق حرج | `SafePaymentAdminAuditTest` (10 · 78) |
 | I — الموظفون والصلاحيات | `ops`(roles) · `2fa` · `pin` · `two-factor` | 14 | **مغلقة الترقية الذاتية**: لا يعدّل أحدٌ أدوار حسابه | `OperatorRolesAssignmentTest` (12) |
 | J — الأمن والمخاطر والدعم | `sentinel` · `insider` · `tickets` · `devices` · `otp` · `security` | 20 | جزئيّ: فكّ حظر الجهاز لا يمنح ثقةً ولا جلسة (مقيس)، والبقية تحتاج مراجعة دورة الحوادث | `SupportConsoleController` · `InsiderDefenseTest` |
 | K — التطبيقات والمحتوى والإشعارات | `email-center` · `language` · `category` · `store` · `update` | 20 | غير مُوسَّع | — |
