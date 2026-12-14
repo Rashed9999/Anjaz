@@ -245,6 +245,8 @@ Route::prefix('charity')->name('charity.')
         ->where('ulid', '[A-Z0-9]{26}')->middleware('platform:platform.approvals.decide')->name('campaigns.update');
     Route::post('/campaigns/{ulid}/reject', [AdminCharityController::class, 'rejectCampaign'])
         ->where('ulid', '[A-Z0-9]{26}')->middleware('platform:platform.approvals.decide')->name('campaigns.reject');
+    Route::post('/campaigns/{ulid}/reopen', [AdminCharityController::class, 'reopenCampaign'])
+        ->where('ulid', '[A-Z0-9]{26}')->middleware('platform:platform.approvals.decide')->name('campaigns.reopen');
     Route::post('/campaigns/{ulid}/cancel', [AdminCharityController::class, 'cancelCampaign'])
         ->where('ulid', '[A-Z0-9]{26}')->middleware('platform:platform.approvals.decide')->name('campaigns.cancel');
     Route::post('/campaigns/{ulid}/close', [AdminCharityController::class, 'closeCampaign'])

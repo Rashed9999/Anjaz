@@ -237,4 +237,28 @@ class OperatorRolesAssignmentTest extends TestCase
         $this->assertSame($admin->id, (int) DB::table('admin_user_roles')
             ->where('user_id', $user->id)->value('granted_by_user_id'));
     }
+
+    /**
+     * AMIAL-OWNER-CONTROL-360 · I — **لا ترقيةَ ذاتية.**
+     *
+     * كان المسموح سحبَ دور المدير عن النفس ممنوعًا، أمّا إضافةُ أيّ دورٍ
+     * آخر فمفتوحة. فمن يملك platform.staff.manage يجمع لنفسه صلاحياتٍ
+     * لم يمنحها له أحد. والامتياز يُمنح من حسابٍ آخر.
+     */
+    public function test_an_admin_cannot_grant_themselves_another_role(): void
+    {
+        $admin = $this->operator('platform_admin');
+        $before = DB::table('admin_user_roles')->where('user_id', $admin->id)->pluck('role_id')->sort()->values()->all();
+
+        $response = $this->actingAs($admin, 'user')
+            ->post("/admin/amial/ops/roles/{$admin->id}", [
+                'role_ids' => [$this->roleId('platform_admin'), $this->roleId('platform_support')],
+            ]);
+
+        $response->assertRedirect();
+        $response->assertSessionHas('error');
+
+        $after = DB::table('admin_user_roles')->where('user_id', $admin->id)->pluck('role_id')->sort()->values()->all();
+        $this->assertSame($before, $after, 'تغيّرت أدوار الموظّف عن نفسه — يجب أن يمنعها الخادم');
+    }
 }

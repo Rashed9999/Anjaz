@@ -238,6 +238,17 @@ class OperatorRolesController extends Controller
             ]);
         }
 
+        // AMIAL-OWNER-CONTROL-360 · I — **لا يُرقّي الموظّفُ نفسَه.**
+        //
+        // كان المسموح: «لا تسحب دور مدير المنصّة عن نفسك»، أمّا **الإضافة**
+        // فمفتوحة: من يملك `platform.staff.manage` كان يُسند لنفسه أيّ دورٍ
+        // آخر — فيجمع صلاحياتٍ لم تُمنَح له بقرارٍ من غيره. والامتياز يُمنَح
+        // ويُسحَب من حسابٍ آخر، لا من الحساب نفسه.
+        if ((int) $operator->id === (int) $request->user()->id) {
+            return back()->with('error',
+                'لا تُعدَّل أدوارُك من حسابك — يحتاج ذلك مديرَ منصّةٍ آخر.');
+        }
+
         if ($operator->id === $request->user()->id
             && ! $this->keepsAdminRole($after)) {
             return back()->with('error',

@@ -56,7 +56,7 @@ final class OwnerActionPolicy
             return self::OWNER_DIRECT;
         }
         if ($domain === 'charity' && in_array($operation.'.'.$subject, [
-            'verify.organization', 'approve.campaign', 'edit.campaign', 'reject.campaign',
+            'verify.organization', 'approve.campaign', 'edit.campaign', 'reject.campaign', 'reopen.campaign',
             'cancel.campaign', 'close.campaign', 'archive.campaign',
         ], true)) {
             return self::OWNER_DIRECT;

@@ -267,4 +267,39 @@ class CharityCampaignLifecycleTest extends TestCase
     {
         $this->assertSame(OwnerActionPolicy::OWNER_DIRECT, OwnerActionPolicy::level('charity.edit.campaign'));
     }
+
+    public function test_rejected_campaign_can_be_returned_to_draft_for_correction(): void
+    {
+        $campaign = $this->campaign('pending_approval');
+        $this->service->rejectCampaign($campaign, $this->admin, 'وصفٌ ناقص يحتاج تصحيحًا من الجمعية');
+
+        $this->service->reopenCampaign($campaign->fresh(), $this->admin, 'صحّحت الجمعية الوصف وأعادته للمراجعة');
+
+        $fresh = $campaign->fresh();
+        $this->assertSame('draft', $fresh->status);
+        $this->assertNull($fresh->rejection_reason);
+
+        $row = \DB::table('audit_decisions')
+            ->where('subject_id', (string) $campaign->id)
+            ->where('action', 'CHARITY_CAMPAIGN_REOPENED')
+            ->first();
+
+        $this->assertNotNull($row);
+        $context = json_decode((string) $row->context, true);
+        $this->assertStringContainsString('وصفٌ ناقص', (string) $context['previous_rejection_reason']);
+    }
+
+    public function test_only_rejected_campaigns_can_be_reopened(): void
+    {
+        $active = $this->campaign('active');
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('المرفوضة وحدها');
+        $this->service->reopenCampaign($active, $this->admin, 'إعادةٌ بلا رفضٍ سابق');
+    }
+
+    public function test_reopen_is_classified_owner_direct(): void
+    {
+        $this->assertSame(OwnerActionPolicy::OWNER_DIRECT, OwnerActionPolicy::level('charity.reopen.campaign'));
+    }
 }

@@ -461,6 +461,67 @@ class CharityService
     }
 
     /**
+     * إعادة حملةٍ مرفوضة إلى مسودةٍ للتصحيح.
+     *
+     * AMIAL-OWNER-CONTROL-360 · F: «إعادة للتصحيح» طورٌ في دورة الحياة،
+     * وليس رحمةً. فحملةٌ رُفضت لخطأٍ في وصفٍ أو أجلٍ لا تُحذف ولا تبقى
+     * مرفوضةً أبدًا: تُعاد مسودةً، فيُصحّح ما رُفض ثم تُرسَل من جديد.
+     * وتبقى في السجلّ واقعةُ الرفض الأولى — لا تُمحى بكتابةٍ فوقها.
+     */
+    public function reopenCampaign(CharityCampaign $campaign, User $admin, string $reason, ?string $ownerCode = null): CharityCampaign
+    {
+        $action = 'charity.reopen.campaign';
+        $reason = trim($reason);
+        if ($reason === '') {
+            throw new \RuntimeException('سبب إعادة الحملة للتصحيح مطلوب');
+        }
+
+        $fingerprint = $this->ownerApprovalFingerprint($admin, $action, $campaign, $ownerCode, $reason);
+
+        $updated = DB::transaction(function () use ($campaign, $admin, $reason, $action, $fingerprint) {
+            $locked = CharityCampaign::whereKey($campaign->id)->lockForUpdate()->firstOrFail();
+            if ($locked->status !== 'rejected') {
+                throw new \RuntimeException('تُعاد للتصحيح الحملةُ المرفوضة وحدها');
+            }
+
+            $org = CharityOrganization::whereKey($locked->org_id)->lockForUpdate()->firstOrFail();
+            if (! $org->isVerified()) {
+                throw new \RuntimeException('الجمعية غير موثقة — لا تُعاد حملتها للتصحيح');
+            }
+
+            $owner = $this->assertOwnerApproval($admin, $action, $locked, $reason, $fingerprint);
+            $previousReason = $locked->rejection_reason;
+
+            $locked->update([
+                'status' => 'draft',
+                'rejection_reason' => null,
+            ]);
+
+            $this->audit->recordCritical([
+                'actor_type' => 'admin',
+                'actor_user_id' => $admin->id,
+                'subject_type' => 'charity_campaign',
+                'subject_id' => (string) $locked->id,
+                'action' => 'CHARITY_CAMPAIGN_REOPENED',
+                'decision_code' => 'DRAFT',
+                'reason' => mb_substr($reason, 0, 255),
+                'context' => [
+                    'action_key' => $action,
+                    'execution_mode' => $owner ? 'owner_direct' : 'independent',
+                    'previous_rejection_reason' => $previousReason,
+                ],
+                'severity' => 'info',
+            ]);
+
+            return $locked;
+        }, 3);
+
+        $campaign->setRawAttributes($updated->getAttributes(), true);
+
+        return $campaign;
+    }
+
+    /**
      * رفض حملةٍ معلّقة قبل اعتمادها.
      *
      * الرفضُ لا يمنح صلاحيةً ولا يمسّ مالًا: يُغلق المسار بسببٍ مكتوب،

@@ -520,6 +520,7 @@
                         ${c.status === 'pending_approval' ? `<button class="btn btn-sm btn-success" data-camp-act="approve" data-ulid="${esc(c.campaign_ulid)}">اعتماد</button>` : ''}
                         {{-- AMIAL-OWNER-CONTROL-360 — رفضٌ يبقى في السجلّ، لا حذفٌ يمحو السبب --}}
                         ${c.status === 'pending_approval' ? `<button class="btn btn-sm btn-outline-danger" data-camp-act="reject" data-ulid="${esc(c.campaign_ulid)}">رفض</button>` : ''}
+                        ${c.status === 'rejected' ? `<button class="btn btn-sm btn-outline-primary" data-camp-act="reopen" data-ulid="${esc(c.campaign_ulid)}">إعادة للتصحيح</button>` : ''}
                         ${['active', 'paused'].includes(c.status) ? `<button class="btn btn-sm btn-outline-warning" data-camp-act="close" data-ulid="${esc(c.campaign_ulid)}">إغلاق (اكتمل/انتهى)</button>` : ''}
                         ${['active', 'paused'].includes(c.status) ? `<button class="btn btn-sm btn-outline-danger" data-camp-act="cancel" data-ulid="${esc(c.campaign_ulid)}">إلغاء نهائي</button>` : ''}
                         ${['completed', 'cancelled', 'rejected'].includes(c.status) ? `<button class="btn btn-sm btn-outline-secondary" data-camp-act="archive" data-ulid="${esc(c.campaign_ulid)}">أرشفة</button>` : ''}
@@ -695,7 +696,7 @@
             const destructive = ['delete', 'cancel', 'reject'].includes(camp.dataset.campAct);
             if (!await amialDialog.ask(`${label} — ${camp.closest('tr').querySelector('b')?.textContent || camp.dataset.ulid}؟`, {okLabel: label, danger: destructive})) return;
             let reason = null;
-            if (['pause', 'delete', 'reject', 'cancel', 'close', 'archive'].includes(camp.dataset.campAct)) {
+            if (['pause', 'delete', 'reject', 'cancel', 'close', 'archive', 'reopen'].includes(camp.dataset.campAct)) {
                 const questions = {
                     delete: 'اكتب سبب الحذف (10 أحرف على الأقل). لا تُحذف الحملة إن كان لها تبرعات.',
                     pause: 'اكتب سبب الإيقاف (10 أحرف على الأقل):',
@@ -703,6 +704,7 @@
                     cancel: 'اكتب سبب الإلغاء (10 أحرف على الأقل). التبرّعات والإيصالات تبقى محفوظة.',
                     close: 'اكتب سبب الإغلاق (10 أحرف على الأقل) — لا تُغلق إلا حملةٌ بلغت هدفها أو انقضى أجلها:',
                     archive: 'اكتب سبب الأرشفة (10 أحرف على الأقل):',
+                    reopen: 'اكتب سبب إعادة الحملة للتصحيح (10 أحرف على الأقل) — تعود مسودةً ويبقى سجلّ الرفض:',
                 };
                 reason = await amialDialog.request(questions[camp.dataset.campAct], {title: label, okLabel: label, danger: destructive});
                 if (!reason || reason.trim().length < 10) return;
