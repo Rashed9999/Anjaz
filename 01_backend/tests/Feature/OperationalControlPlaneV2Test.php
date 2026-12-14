@@ -592,4 +592,22 @@ class OperationalControlPlaneV2Test extends TestCase
         $this->assertTrue(app(ServiceControlRegistry::class)->intakeOpen('donations'));
     }
 
+    public function test_owner_decides_pending_service_request_with_bound_proof(): void
+    {
+        $this->openServicesForTest('donations');
+        $maker = $this->operator();
+        $owner = $this->operator();
+        config(['amial.control_owner_id'=>$owner->id]);
+        $owner->forceFill(['two_factor_enabled'=>true,'two_factor_confirmed_at'=>now(),'two_factor_secret'=>'test-encrypted-secret'])->save();
+        $this->mock(\App\Services\TwoFactorAuthService::class,fn ($mock) => $mock->shouldReceive('verify')->once()->andReturn(true));
+        $base = '/admin/amial/control-center';
+        $reason = ['reason'=>'اعتماد تغيير الخدمة بعد مراجعة المالك للطلب'];
+        $id = $this->actingAs($maker,'user')->postJson("$base/features/donations",$reason+['mode'=>'PAUSE_NEW'])
+            ->assertStatus(202)->json('request_id');
+        $this->actingAs($owner->fresh(),'user')->postJson("$base/approvals/$id",$reason+['decision'=>'approve','owner_code'=>'123456'])
+            ->assertOk()->assertJsonPath('code','APPROVED');
+        $this->assertDatabaseHas('control_center_requests',['id'=>$id,'status'=>'approved','reviewed_by'=>$owner->id]);
+        $this->assertFalse(app(ServiceControlRegistry::class)->intakeOpen('donations'));
+    }
+
 }

@@ -310,6 +310,8 @@ final class ControlCenterService
             'id'=>(int)$row->id,'feature'=>(string)$row->feature_key,
             'status'=>(string)$row->status,'requester'=>(int)$row->requested_by,
             'expected_revision'=>$row->expected_revision === null ? null : (int)$row->expected_revision,
+            'expected_enabled'=>(bool)$row->expected_enabled,'expected_mode'=>$row->expected_mode ?? null,
+            'request_reason_digest'=>hash('sha256',(string)$row->reason),
             'desired_mode'=>$row->desired_mode ?? null,'desired_enabled'=>(bool)$row->desired_enabled,
             'expires_at'=>(string)$row->expires_at,'updated_at'=>(string)$row->updated_at,
         ];
@@ -358,19 +360,23 @@ final class ControlCenterService
         ] + $context);
     }
 
-    public function decide(User $checker, int $requestId, bool $approve, string $reason): string
+    public function decide(User $checker, int $requestId, bool $approve, string $reason, ?string $ownerCode = null): string
     {
         if (mb_strlen(trim($reason)) < 20 || mb_strlen($reason) > 1000) {
             throw new \DomainException('REASON_REQUIRED');
         }
 
-        $key = DB::table('control_center_requests')->useWritePdo()
-            ->where('id', $requestId)->value('feature_key');
-        if ($key === null) {
-            throw new \DomainException('NOT_PENDING');
+        $probe = DB::table('control_center_requests')->useWritePdo()->where('id',$requestId)->first();
+        if (!$probe) throw new \DomainException('NOT_PENDING');
+        $key = (string)$probe->feature_key;
+        $action = 'service.'.($approve ? 'approve' : 'reject').'.'.$key;
+        $proof = null;
+        if ($ownerCode !== null) {
+            if (!$this->isControlOwner($checker)) throw new AuthorizationException('FORBIDDEN');
+            $proof = app(OwnerDirectiveService::class)->verifyAction($checker,$action,$ownerCode,trim($reason),$this->requestSnapshot($probe));
         }
 
-        return DB::transaction(function () use ($checker, $requestId, $approve, $reason, $key): string {
+        return DB::transaction(function () use ($checker, $requestId, $approve, $reason, $key, $action, $proof): string {
             $flag = FeatureFlag::where('key', $key)->lockForUpdate()->firstOrFail();
             $isRegistryManaged = $this->registry->isConnectedKey($key);
             $policy = $isRegistryManaged ? $this->registry->requireIntakePolicy($key) : null;
@@ -381,7 +387,9 @@ final class ControlCenterService
             if (! $request || $request->status !== 'pending') {
                 throw new \DomainException('NOT_PENDING');
             }
-            if ((int) $request->requested_by === (int) $checker->id) {
+            if ($proof !== null) {
+                app(OwnerDirectiveService::class)->assertActionCurrent($checker,$action,trim($reason),$this->requestSnapshot($request),$proof);
+            } elseif ((int) $request->requested_by === (int) $checker->id) {
                 throw new \DomainException('SELF_APPROVAL_FORBIDDEN');
             }
             if (now()->greaterThanOrEqualTo($request->expires_at)) {
@@ -435,6 +443,7 @@ final class ControlCenterService
             );
             $this->event($flag->key, strtoupper($status), $checker->id, trim($reason), $requestId, [
                 'before' => $before, 'after' => $after,
+                'action_key'=>$action,'execution_mode'=>$proof !== null ? 'owner_direct' : 'independent',
             ]);
 
             return $status;

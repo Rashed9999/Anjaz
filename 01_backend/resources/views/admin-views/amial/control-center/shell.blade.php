@@ -307,6 +307,10 @@
                             <td>{{ $req->reviewed_by ? 'الموظف #'.$req->reviewed_by : '—' }}</td>
                             <td>
                                 @if($req->status === 'pending' && now()->lessThan($req->expires_at) && $canRequest && $owner && $hasAuthenticator)
+                                    @if($canApprove && in_array($req->feature_key, \App\Services\ServiceControlRegistry::CONNECTED_KEYS,true))
+                                        <button class="acc-btn green sm js-decide" data-request="{{ $req->id }}" data-decision="approve" data-owner="1">اعتماد بقرار المالك</button>
+                                        <button class="acc-btn danger sm js-decide" data-request="{{ $req->id }}" data-decision="reject" data-owner="1">رفض بقرار المالك</button>
+                                    @endif
                                     <button class="acc-btn danger sm js-decide" data-request="{{ $req->id }}" data-decision="cancel" data-owner="1">إلغاء الطلب بقرار المالك</button>
                                 @elseif($req->status === 'pending' && now()->lessThan($req->expires_at) && $canRequest && (int)$req->requested_by === (int)auth('user')->id())
                                     <button class="acc-btn danger sm js-decide" data-request="{{ $req->id }}" data-decision="cancel">إلغاء طلبي</button>
@@ -330,7 +334,7 @@
             <section class="acc-panel">
                 <div class="acc-panel-title">🛡️ سلامة التنفيذ</div>
                 <div class="acc-detail-line"><strong>التحقق من الأرصدة</strong><span class="acc-tag {{ $unknownBalances ? 'warn' : 'ok' }}">{{ $unknownBalances ? 'يتطلب تحققًا' : 'متاح' }}</span></div>
-                <div class="acc-detail-line"><strong>توقيع القرار</strong><span class="acc-tag ok">موظفان مختلفان</span></div>
+                <div class="acc-detail-line"><strong>توقيع القرار</strong><span class="acc-tag ok">{{ $governance['mode']==='solo' ? 'قرار مالك موثّق أو موظفان' : 'موظفان مختلفان' }}</span></div>
                 <div class="acc-detail-line"><strong>فحص رقم مراجعة السياسة (Revision)</strong><span class="acc-tag ok">إلزامي لمنع القرارات المتقادمة</span></div>
                 <div class="acc-detail-line"><strong>السجلات</strong><span class="acc-tag ok">مرتبطة بالموظف والسبب</span></div>
             </section>
@@ -447,7 +451,7 @@
         if (next.type === 'approve') {
             modeWrap.style.display = 'none';
             label.textContent = (next.decision === 'cancel' ? 'إلغاء طلب التغيير #' : next.decision === 'approve' ? 'اعتماد طلب رقم #' : 'رفض طلب رقم #') + next.id;
-            desc.textContent = next.decision === 'cancel' ? 'ستبقى حالة الخدمة كما هي. اكتب سبب إلغاء الطلب.' : 'الموافق الثاني يجب أن يكون مختلفًا عن طالب التغيير.';
+            desc.textContent = next.decision === 'cancel' ? 'ستبقى حالة الخدمة كما هي. اكتب سبب إلغاء الطلب.' : next.ownerDecision ? 'قرار المالك موثّق برمز المصادقة؛ تبقى مراجعة حالة الخدمة ورقم نسختها إلزامية.' : 'الموافق الثاني يجب أن يكون مختلفًا عن طالب التغيير.';
         } else {
             modeWrap.style.display = 'block';
             const defaultTarget = next.preferredMode || (next.enabled ? 'RUNNING' : 'PAUSE_NEW');

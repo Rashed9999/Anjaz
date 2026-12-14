@@ -205,18 +205,19 @@ final class ControlCenterController extends Controller
         $data = $request->validate([
             'decision' => ['required', 'in:approve,reject'],
             'reason' => ['required', 'string', 'min:20', 'max:1000'],
+            'owner_code'=>['sometimes','required','string','regex:/^[0-9]{6}$/D'],
         ]);
 
         try {
             $state = $this->controls->decide(
-                $request->user(), $id, $data['decision'] === 'approve', trim($data['reason'])
+                $request->user(), $id, $data['decision'] === 'approve', trim($data['reason']), $data['owner_code'] ?? null
             );
 
             return response()->json([
                 'success' => true,
                 'code' => strtoupper($state),
                 'message' => $state === 'approved'
-                    ? 'اعتمد الموظف الثاني القرار ونُفذ على الخادم.'
+                    ? (isset($data['owner_code']) ? 'اعتُمد قرار المالك الموثّق ونُفذ على الخادم.' : 'اعتمد الموظف الثاني القرار ونُفذ على الخادم.')
                     : 'رُفض الطلب دون تنفيذ التغيير.',
             ]);
         } catch (FeatureBalanceUnknownException $e) {
