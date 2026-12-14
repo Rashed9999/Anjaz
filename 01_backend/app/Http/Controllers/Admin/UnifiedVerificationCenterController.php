@@ -309,6 +309,10 @@ class UnifiedVerificationCenterController extends Controller
         $pii->logAccess((int) $reviewer->id, 'user', (int) $user->id,
             'kyc_verification_dossier', 'view', 'فتح ملف التحقق والهوية الموحد', requireRecorded: true);
 
+        $displayPhone = $reviewer->hasPlatformPermission('platform.customers.pii.reveal')
+            ? (string) ($user->phone ?? '')
+            : ($encryption->maskPhone((string) ($user->phone ?? '')) ?? '—');
+
         if ((int) $user->type === ADMIN_TYPE) {
             $caseTimeline = [];
             try {
@@ -327,7 +331,7 @@ class UnifiedVerificationCenterController extends Controller
                     'account' => [
                         'id' => (int) $user->id,
                         'name' => trim((string) ($user->f_name.' '.$user->l_name)) ?: '—',
-                        'phone' => (string) ($user->phone ?? ''),
+                        'phone' => $displayPhone,
                         'type' => (int) $user->type,
                         'role' => 'موظف إدارة',
                         'tier' => 0,
@@ -476,7 +480,7 @@ class UnifiedVerificationCenterController extends Controller
                 'account' => [
                     'id' => (int) $user->id,
                     'name' => trim((string) ($user->f_name.' '.$user->l_name)) ?: '—',
-                    'phone' => (string) ($user->phone ?? ''),
+                    'phone' => $displayPhone,
                     'type' => (int) $user->type,
                     'role' => match ((int) $user->type) {
                         MERCHANT_TYPE => 'تاجر',
