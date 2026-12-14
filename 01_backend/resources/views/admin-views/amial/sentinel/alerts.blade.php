@@ -54,13 +54,13 @@
                         </td>
                         <td style="min-width:230px">
                             @if ($a->status === 'new')
-                                <form method="POST" action="{{ route('admin.amial.security-alerts.acknowledge', $a->id) }}" class="d-flex gap-1">
+                                <form method="POST" action="{{ route('admin.amial.sentinel.security-alerts.acknowledge', $a->id) }}" class="d-flex gap-1">
                                     @csrf
                                     <button class="btn btn-sm btn-outline-warning w-100">{{ translate('اطّلعت') }}</button>
                                 </form>
                             @endif
                             @if (in_array($a->status, ['new', 'acknowledged'], true))
-                                <form method="POST" action="{{ route('admin.amial.security-alerts.resolve', $a->id) }}" class="d-flex gap-1 mt-1">
+                                <form method="POST" action="{{ route('admin.amial.sentinel.security-alerts.resolve', $a->id) }}" class="d-flex gap-1 mt-1">
                                     @csrf
                                     <input name="note" class="form-control form-control-sm" required minlength="5" maxlength="500"
                                            placeholder="{{ translate('قرار الإغلاق (5 أحرف على الأقل)') }}">
@@ -68,7 +68,7 @@
                                 </form>
                             @endif
                             @if (in_array($a->status, ['resolved', 'acknowledged'], true))
-                                <form method="POST" action="{{ route('admin.amial.security-alerts.reopen', $a->id) }}" class="d-flex gap-1 mt-1">
+                                <form method="POST" action="{{ route('admin.amial.sentinel.security-alerts.reopen', $a->id) }}" class="d-flex gap-1 mt-1">
                                     @csrf
                                     <input name="note" class="form-control form-control-sm" required minlength="5" maxlength="500"
                                            placeholder="{{ translate('سبب إعادة الفتح') }}">

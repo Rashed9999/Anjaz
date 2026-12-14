@@ -40,6 +40,7 @@ run "الإشعارات: لا بثّ عند التحرير (K)"  "NotificationAd
 run "دورة الحادث الأمنيّ (J)"            "SecurityAlertLifecycleTest"
 run "الدفع الآمن: الحسم مرّة واحدة (H)"   "SafePaymentAdminAuditTest"
 run "سجلّ التصنيف وحارساه"              "OwnerActionRegistryTest"
+run "أسماء المسارات في القوالب"          "AdminRouteReferenceGuardTest"
 
 echo
 echo "النتيجة: ${PASS} حزمة ناجحة · ${FAIL} ساقطة"
