@@ -101,6 +101,7 @@ class ProfileChangeRequestController extends Controller
         $data = $request->validate([
             'decision' => ['required', 'in:approve,reject'],
             'reason' => ['nullable', 'string', 'max:500'],
+            'owner_code'=>['sometimes','nullable','string','regex:/^[0-9]{6}$/D'],
         ]);
         if (\App\Services\Muwathaq\MuwathaqAccountReviewService::owns(\App\Services\Muwathaq\MuwathaqAccountReviewService::PROFILE, $id)) {
             return back()->with('error', 'هذا الطلب قيد المراجعة في موثّق؛ القرار يُتخذ هناك.');
@@ -111,6 +112,7 @@ class ProfileChangeRequestController extends Controller
                 $id, $request->user(),
                 $data['decision'] === 'approve',
                 $data['reason'] ?? null,
+                ownerCode: $data['owner_code'] ?? null,
             );
         } catch (DomainException $e) {
             // **ورسالةُ المبدأ الرباعيّ تُترجَم** — رمزٌ إنجليزيٌّ في

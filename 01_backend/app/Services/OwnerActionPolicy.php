@@ -57,6 +57,9 @@ final class OwnerActionPolicy
         if ($domain === 'charity' && in_array($operation.'.'.$subject, ['verify.organization', 'approve.campaign'], true)) {
             return self::OWNER_DIRECT;
         }
+        // Rejecting a legacy profile request does not change the account or approve KYC.
+        if ($action === 'profile.reject.change') return self::OWNER_DIRECT;
+        if ($action === 'profile.approve.change') return self::OWNER_GUARDED;
         // Removing a device block does not grant trust or a session.
         if ($action === 'security.unblock.device') {
             return self::OWNER_DIRECT;

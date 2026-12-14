@@ -179,12 +179,15 @@ class ProfileChangeRequestService
                 'هذا الحقلُ يُعرّف الشخصَ — يلزم رفعُ وثيقةٍ داعمةٍ قبل الإرسال');
         }
 
-        DB::table('profile_change_requests')->where('id', $requestId)->update([
+        $changed = DB::table('profile_change_requests')->where('id', $requestId)
+            ->where('status',self::STATUS_PENDING_CUSTOMER)->update([
             'new_value' => mb_substr(trim($newValue), 0, 500),
             'supporting_document_id' => $supportingDocumentId,
             'status' => self::STATUS_PENDING_REVIEW,
             'updated_at' => now(),
         ]);
+
+        if ($changed !== 1) throw new DomainException('الطلبُ ليس في طور انتظار العميل');
 
         // CAP-02b: الميزة مغلقة افتراضياً؛ عند فتحها يراجع موثّق الطلب. تعذّر الإرسال لا يُسقط الطلب.
         try {
@@ -203,6 +206,7 @@ class ProfileChangeRequestService
         bool $approve,
         ?string $reason = null,
         bool $trustedMuwathaqDecision = false,
+        ?string $ownerCode = null,
     ): void
     {
         $row = $this->find($requestId);
@@ -225,8 +229,20 @@ class ProfileChangeRequestService
             throw new DomainException('FOUR_EYES_VIOLATION');
         }
 
+        $proof = null;
+        $action = 'profile.'.($approve ? 'approve' : 'reject').'.change';
+        if ($ownerCode !== null) {
+            if ($trustedMuwathaqDecision || $approve) throw new DomainException('INDEPENDENT_APPROVAL_REQUIRED');
+            if (\App\Services\Muwathaq\MuwathaqAccountReviewService::owns(\App\Services\Muwathaq\MuwathaqAccountReviewService::PROFILE,$requestId)) {
+                throw new DomainException('MUWATHAQ_REVIEW_REQUIRED');
+            }
+            $proof = app(\App\Services\OwnerDirectiveService::class)->verifyAction(
+                $reviewer,$action,$ownerCode,(string)$reason,$this->decisionSnapshot($row)
+            );
+        }
+
         // **ومن فتح لا يعتمد** — وإلّا صار «الطلبُ» زرَّ تعديلٍ بخطوتين.
-        if ($row->opened_by !== null && (int) $row->opened_by === (int) $reviewer->id) {
+        if ($proof === null && $row->opened_by !== null && (int) $row->opened_by === (int) $reviewer->id) {
             throw new DomainException('FOUR_EYES_VIOLATION');
         }
 
@@ -235,8 +251,28 @@ class ProfileChangeRequestService
             throw new DomainException('سبب الرفض مطلوب وواضح للعميل');
         }
 
-        DB::transaction(function () use ($row, $reviewer, $approve, $reason, $requestId) {
+        DB::transaction(function () use ($row, $reviewer, $approve, $reason, $requestId, $proof, $action, $trustedMuwathaqDecision) {
             $account = User::query()->lockForUpdate()->findOrFail($row->user_id);
+            $row = DB::table('profile_change_requests')->where('id',$requestId)->lockForUpdate()->first();
+            if (!$row || (int)$row->user_id !== (int)$account->id || $row->status !== self::STATUS_PENDING_REVIEW) {
+                throw new DomainException('الطلبُ ليس بانتظار المراجعة');
+            }
+            if ((int)$account->id === (int)$reviewer->id) throw new DomainException('FOUR_EYES_VIOLATION');
+            if (!$trustedMuwathaqDecision) {
+                $fresh = $reviewer->fresh();
+                if (!$fresh || !$fresh->hasPlatformPermission('platform.customers.kyc.view')) throw new DomainException('KYC_VIEW_REQUIRED');
+                app(KycPrivacyService::class)->assertReviewerAccess($account,$fresh,true);
+                if (\App\Services\Muwathaq\MuwathaqAccountReviewService::owns(\App\Services\Muwathaq\MuwathaqAccountReviewService::PROFILE,$requestId)) {
+                    throw new DomainException('MUWATHAQ_REVIEW_REQUIRED');
+                }
+            }
+            if ($proof !== null) {
+                app(\App\Services\FourEyesService::class)->assertRegisteredDecision(
+                    [$row->opened_by],$reviewer,$action,(string)$reason,$this->decisionSnapshot($row),$proof
+                );
+            } else {
+                app(\App\Services\FourEyesService::class)->assertNotAmongPreviousActors([$row->opened_by],$reviewer);
+            }
 
             if ($approve) {
                 if (Schema::hasColumn('users', $row->field)) {
@@ -281,7 +317,7 @@ class ProfileChangeRequestService
                 'updated_at' => now(),
             ]);
 
-            $this->audit->record([
+            $this->audit->recordCritical([
                 'actor_type' => 'admin',
                 'actor_user_id' => $reviewer->id,
                 'subject_type' => 'user',
@@ -293,6 +329,7 @@ class ProfileChangeRequestService
                 'severity' => 'critical',
                 'context' => [
                     'request_id' => $requestId,
+                    'action_key'=>$action,'execution_mode'=>$proof !== null ? 'owner_direct' : ($trustedMuwathaqDecision ? 'muwathaq' : 'independent'),
                     'field' => $row->field,
                     // القيم نفسها تبقى في جدول طلب التغيير المحدود؛ لا نكرر
                     // الاسم/رقم الهوية في audit العام واسع القراءة.
@@ -305,7 +342,15 @@ class ProfileChangeRequestService
                         && in_array($row->field, self::RESETS_VERIFICATION, true),
                 ],
             ]);
-        });
+        },3);
+    }
+
+    private function decisionSnapshot(object $row): array
+    {
+        $attributes = (array)$row;
+        ksort($attributes);
+        return ['id'=>(int)$row->id,'user_id'=>(int)$row->user_id,
+            'snapshot'=>hash('sha256',json_encode($attributes,JSON_THROW_ON_ERROR))];
     }
 
     /** صاحبُ الحساب يسحب طلبَه. */
@@ -322,8 +367,10 @@ class ProfileChangeRequestService
             throw new DomainException('الطلبُ محسومٌ ولا يُلغى');
         }
 
-        DB::table('profile_change_requests')->where('id', $requestId)
+        $changed = DB::table('profile_change_requests')->where('id', $requestId)
+            ->whereIn('status',[self::STATUS_PENDING_CUSTOMER,self::STATUS_PENDING_REVIEW])
             ->update(['status' => self::STATUS_CANCELLED, 'updated_at' => now()]);
+        if ($changed !== 1) throw new DomainException('الطلبُ محسومٌ ولا يُلغى');
     }
 
     /** الطابورُ — الأقدمُ أوّلاً، فالانتظارُ هو ما يُشتكى منه. */

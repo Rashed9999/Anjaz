@@ -42,4 +42,11 @@ final class OwnerActionPolicyTest extends TestCase
         $this->expectExceptionMessage('INDEPENDENT_APPROVAL_REQUIRED');
         OwnerActionPolicy::assertSolo('approval.approve.unknown');
     }
+    public function test_profile_rejection_is_direct_but_approval_is_guarded(): void
+    {
+        self::assertTrue(OwnerActionPolicy::permitsSolo('profile.reject.change'));
+        self::assertSame(OwnerActionPolicy::OWNER_GUARDED,OwnerActionPolicy::level('profile.approve.change'));
+        self::assertFalse(OwnerActionPolicy::permitsSolo('profile.approve.change'));
+    }
+
 }

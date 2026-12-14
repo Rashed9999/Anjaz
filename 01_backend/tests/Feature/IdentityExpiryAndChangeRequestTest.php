@@ -430,4 +430,25 @@ class IdentityExpiryAndChangeRequestTest extends TestCase
 
         $this->assertStringContainsString('ولا يكتب قيمةً', $html);
     }
+    public function test_owner_can_reject_own_legacy_profile_request_without_editing_customer(): void
+    {
+        $customer = $this->verified();
+        $customer->forceFill(['job_title'=>'Original'])->save();
+        $owner = $this->staff();
+        config(['amial.control_owner_id'=>$owner->id]);
+        $owner->forceFill(['is_active'=>1,'two_factor_enabled'=>true,'two_factor_confirmed_at'=>now(),'two_factor_secret'=>'test-encrypted-secret'])->save();
+        $this->mock(\App\Services\TwoFactorAuthService::class,fn ($mock) => $mock->shouldReceive('verify')->once()->andReturn(true));
+        $svc = app(ProfileChangeRequestService::class);
+        $id = $svc->open($customer,'job_title',$owner->id,'admin','Customer requested review');
+        $svc->submit($id,$customer,'New title');
+        try {
+            $svc->decide($id,$owner,true,'Owner reviewed request',ownerCode:'123456');
+            $this->fail('Sensitive approval must remain independent');
+        } catch (DomainException $e) { $this->assertSame('INDEPENDENT_APPROVAL_REQUIRED',$e->getMessage()); }
+        $svc->decide($id,$owner,false,'Owner rejected request',ownerCode:'123456');
+        $this->assertSame('Original',$customer->fresh()->job_title);
+        $this->assertDatabaseHas('profile_change_requests',['id'=>$id,'status'=>ProfileChangeRequestService::STATUS_REJECTED,'decided_by'=>$owner->id]);
+        $this->assertDatabaseHas('audit_decisions',['action'=>'PROFILE_CHANGE_DECIDED','decision_code'=>'REJECTED','actor_user_id'=>$owner->id]);
+    }
+
 }
