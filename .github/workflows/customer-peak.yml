@@ -2,7 +2,7 @@ name: Customer transfer peak
 on:
   workflow_dispatch:
   push:
-    branches: [verify/customer-peak-20261205]
+    branches: [verify/customer-peak-20261205, verify/amial-readiness-20261214]
 permissions:
   contents: read
 jobs:
@@ -92,3 +92,14 @@ jobs:
           curl --fail --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:8765/railway-health >/dev/null
           python3 loadtests/customer_peak.py
           php scripts/customer-capacity.php verify
+
+      - name: Restore isolated synthetic customer database and compare financial rows
+        working-directory: 01_backend
+        env:
+          DRILL_SOURCE: amial_http_test
+          DRILL_TARGET: amial_restore_test
+        run: |
+          command -v mysql
+          command -v mysqldump
+          MYSQL_PWD="$DB_PASSWORD" mysql --protocol=tcp -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USERNAME" -e 'CREATE DATABASE amial_restore_test'
+          php scripts/backup-restore-drill.php

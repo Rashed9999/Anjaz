@@ -2,7 +2,7 @@ name: Financial ledger capacity
 on:
   workflow_dispatch:
   push:
-    branches: [verify/financial-capacity-20261205]
+    branches: [verify/financial-capacity-20261205, verify/amial-readiness-20261214]
 permissions:
   contents: read
 jobs:
