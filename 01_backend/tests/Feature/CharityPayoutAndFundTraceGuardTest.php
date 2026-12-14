@@ -120,10 +120,13 @@ class CharityPayoutAndFundTraceGuardTest extends TestCase
         $this->org->update(['created_by_admin_id' => $this->admin->id]);
         $this->mock(\App\Services\TwoFactorAuthService::class, function ($mock) {
             $mock->shouldReceive('verify')->withArgs(fn ($actor, $code) => $actor->id === $this->admin->id && $code === '123456')->twice()->andReturn(true);
+            $mock->shouldReceive('verify')->withArgs(fn ($actor, $code) => $actor->id === $this->admin->id && $code === '000000')->once()->andReturn(false);
         });
         $this->actingAs($this->admin->fresh(), 'user');
-        $orgUrl = route('admin.amial.charity.organizations.verify', $this->org->org_ulid);
+        $orgUrl = route('admin.amial.charity.orgs.verify', $this->org->org_ulid);
         $this->postJson($orgUrl)->assertStatus(422);
+        $this->postJson($orgUrl, ['owner_code' => '000000', 'owner_reason' => 'Owner verifies charity'])->assertStatus(422);
+        $this->assertSame('pending_verification', $this->org->fresh()->verification_status);
         $this->postJson($orgUrl, ['owner_code' => '123456', 'owner_reason' => 'Owner verifies charity'])->assertOk();
         $campaign = $this->charity->createCampaign($this->org->fresh(), [
             'category_id' => $this->category->id, 'title_ar' => 'Owner campaign',
