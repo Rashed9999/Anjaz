@@ -63,7 +63,7 @@ final class OwnerActionPolicy
         // The admission registry is authoritative for connected service keys.
         // A new mode is not implicitly authorized: these four are explicit.
         if ($domain === 'service' && in_array($subject, ServiceControlRegistry::CONNECTED_KEYS, true)
-            && in_array($operation, ['running', 'pause_new', 'maintenance', 'emergency_lock'], true)) {
+            && in_array($operation, ['running', 'pause_new', 'maintenance', 'emergency_lock', 'cancel'], true)) {
             return self::OWNER_DIRECT;
         }
         return null;

@@ -572,4 +572,24 @@ class OperationalControlPlaneV2Test extends TestCase
         $this->assertDatabaseMissing('control_center_requests', ['feature_key'=>'donations','status'=>'pending']);
         $this->assertDatabaseHas('control_center_policies', ['feature_key'=>'donations','mode'=>'RUNNING','revision'=>3]);
     }
+    public function test_owner_can_cancel_staff_control_request_without_changing_service(): void
+    {
+        $this->openServicesForTest('donations');
+        $maker = $this->operator();
+        $owner = $this->operator();
+        config(['amial.control_owner_id'=>$owner->id]);
+        $owner->forceFill(['two_factor_enabled'=>true,'two_factor_confirmed_at'=>now(),'two_factor_secret'=>'test-encrypted-secret'])->save();
+        $this->mock(\App\Services\TwoFactorAuthService::class,function ($mock) {
+            $mock->shouldReceive('verify')->once()->andReturn(true);
+        });
+        $base = '/admin/amial/control-center';
+        $reason = ['reason'=>'إلغاء طلب التغيير بعد مراجعة المالك دون تغيير الخدمة'];
+        $id = $this->actingAs($maker,'user')->postJson("$base/features/donations",$reason+['mode'=>'PAUSE_NEW'])
+            ->assertStatus(202)->json('request_id');
+        $this->actingAs($owner->fresh(),'user')->postJson("$base/approvals/$id/cancel",$reason)->assertForbidden();
+        $this->postJson("$base/approvals/$id/cancel",$reason+['owner_code'=>'123456'])->assertOk();
+        $this->assertDatabaseHas('control_center_requests',['id'=>$id,'status'=>'cancelled','reviewed_by'=>$owner->id]);
+        $this->assertTrue(app(ServiceControlRegistry::class)->intakeOpen('donations'));
+    }
+
 }

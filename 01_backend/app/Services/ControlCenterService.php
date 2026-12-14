@@ -304,33 +304,58 @@ final class ControlCenterService
         }, 3);
     }
 
-    public function cancel(User $actor, int $id, string $reason): void
+    private function requestSnapshot(object $row): array
+    {
+        return [
+            'id'=>(int)$row->id,'feature'=>(string)$row->feature_key,
+            'status'=>(string)$row->status,'requester'=>(int)$row->requested_by,
+            'expected_revision'=>$row->expected_revision === null ? null : (int)$row->expected_revision,
+            'desired_mode'=>$row->desired_mode ?? null,'desired_enabled'=>(bool)$row->desired_enabled,
+            'expires_at'=>(string)$row->expires_at,'updated_at'=>(string)$row->updated_at,
+        ];
+    }
+
+    public function cancel(User $actor, int $id, string $reason, ?string $ownerCode = null): void
     {
         if (mb_strlen(trim($reason)) < 20 || mb_strlen($reason) > 1000) {
             throw new \DomainException('REASON_REQUIRED');
         }
-        DB::transaction(function () use ($actor, $id, $reason) {
+        $probe = DB::table('control_center_requests')->useWritePdo()->where('id',$id)->first();
+        if (!$probe) throw new \DomainException('NOT_PENDING');
+        $key = (string)$probe->feature_key;
+        $action = 'service.cancel.'.$key;
+        $proof = null;
+        if ($ownerCode !== null) {
+            if (!$this->isControlOwner($actor)) throw new AuthorizationException('FORBIDDEN');
+            $proof = app(OwnerDirectiveService::class)->verifyAction($actor,$action,$ownerCode,trim($reason),$this->requestSnapshot($probe));
+        }
+        DB::transaction(function () use ($actor, $id, $reason, $key, $action, $proof) {
+            FeatureFlag::where('key',$key)->lockForUpdate()->firstOrFail();
             $this->assertPermission($actor, 'platform.settings.update');
-            $row = DB::table('control_center_requests')->where('id', $id)->lockForUpdate()->first();
+            $row = DB::table('control_center_requests')->where('id', $id)->where('feature_key',$key)->lockForUpdate()->first();
             if (! $row || $row->status !== 'pending' || now()->gte($row->expires_at)) {
                 throw new \DomainException('NOT_PENDING');
             }
-            if ((int) $row->requested_by !== (int) $actor->id) {
+            if ($proof !== null) {
+                app(OwnerDirectiveService::class)->assertActionCurrent($actor,$action,trim($reason),$this->requestSnapshot($row),$proof);
+            } elseif ((int) $row->requested_by !== (int) $actor->id) {
                 throw new AuthorizationException('FORBIDDEN');
             }
-            $this->closeRequest($row, $actor, trim($reason), 'cancelled');
+            $this->closeRequest($row, $actor, trim($reason), 'cancelled', [
+                'action_key'=>$action,'execution_mode'=>$proof !== null ? 'owner_direct' : 'requester_cancel',
+            ]);
         }, 3);
     }
 
-    private function closeRequest(object $row, User $actor, string $reason, string $status): void
+    private function closeRequest(object $row, User $actor, string $reason, string $status, array $context = []): void
     {
         DB::table('control_center_requests')->where('id', $row->id)->update([
-            'status'=>$status, 'review_note'=>$reason, 'reviewed_at'=>now(), 'updated_at'=>now(),
+            'status'=>$status, 'review_note'=>$reason, 'reviewed_at'=>now(), 'reviewed_by'=>$actor->id, 'updated_at'=>now(),
         ]);
         $this->event($row->feature_key, strtoupper($status), $actor->id, $reason, (int) $row->id, [
             'before'=>['status'=>'pending', 'requested_by'=>$row->requested_by, 'desired_mode'=>$row->desired_mode ?? null],
             'after'=>['status'=>$status],
-        ]);
+        ] + $context);
     }
 
     public function decide(User $checker, int $requestId, bool $approve, string $reason): string

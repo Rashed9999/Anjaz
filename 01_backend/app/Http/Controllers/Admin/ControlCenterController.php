@@ -43,7 +43,8 @@ final class ControlCenterController extends Controller
             if ($row = $service['request']) {
                 $row->name = $names[$row->requested_by] ?? 'موظف';
                 $row->details = route('admin.amial.control-center.emergency').'#decision-'.$row->id;
-                $row->can_cancel = (int) $row->requested_by === (int) $actor->id && $actor->hasPlatformPermission('platform.settings.update');
+                $row->can_cancel = ((int) $row->requested_by === (int) $actor->id || $this->controls->isControlOwner($actor))
+                    && $actor->hasPlatformPermission('platform.settings.update');
             }
             $service['url'] = route('admin.amial.control-center.features.change', $service['key']);
         }
@@ -165,9 +166,10 @@ final class ControlCenterController extends Controller
 
     public function cancel(Request $request, int $id): JsonResponse
     {
-        $data = $request->validate(['reason'=>['required','string','min:20','max:1000']]);
+        $data = $request->validate(['reason'=>['required','string','min:20','max:1000'],
+            'owner_code'=>['sometimes','required','string','regex:/^[0-9]{6}$/D']]);
         try {
-            $this->controls->cancel($request->user(), $id, trim($data['reason']));
+            $this->controls->cancel($request->user(), $id, trim($data['reason']), $data['owner_code'] ?? null);
         } catch (\DomainException $e) {
             return $this->error($e->getMessage(), $e->getMessage() === 'REASON_REQUIRED'
                 ? 'اكتب سببًا من عشرين حرفًا على الأقل.' : 'انتهت المهلة أو سبق حسم هذا الطلب. حدّث الحالة.', 409);

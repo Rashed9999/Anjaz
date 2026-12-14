@@ -284,10 +284,12 @@
                                     @if($req->review_note)<p>{{ $req->review_note }}</p>@endif
                                 </details>
                             </td>
-                            <td><span class="acc-tag {{ $req->status === 'pending' ? 'warn' : ($req->status === 'approved' ? 'ok' : 'bad') }}">{{ $req->status === 'pending' && now()->gte($req->expires_at) ? 'انتهت المهلة' : (['pending'=>'بانتظار الموافقة دون تنفيذ','cancelled'=>'ألغاه مقدّم الطلب','superseded'=>'استُبدل بقرار فوري','approved'=>'اعتُمد','rejected'=>'رُفض'][$req->status] ?? $req->status) }}</span></td>
+                            <td><span class="acc-tag {{ $req->status === 'pending' ? 'warn' : ($req->status === 'approved' ? 'ok' : 'bad') }}">{{ $req->status === 'pending' && now()->gte($req->expires_at) ? 'انتهت المهلة' : (['pending'=>'بانتظار الموافقة دون تنفيذ','cancelled'=>'أُلغي الطلب','superseded'=>'استُبدل بقرار فوري','approved'=>'اعتُمد','rejected'=>'رُفض'][$req->status] ?? $req->status) }}</span></td>
                             <td>{{ $req->reviewed_by ? 'الموظف #'.$req->reviewed_by : '—' }}</td>
                             <td>
-                                @if($req->status === 'pending' && now()->lessThan($req->expires_at) && $canRequest && (int)$req->requested_by === (int)auth('user')->id())
+                                @if($req->status === 'pending' && now()->lessThan($req->expires_at) && $canRequest && $owner && $hasAuthenticator)
+                                    <button class="acc-btn danger sm js-decide" data-request="{{ $req->id }}" data-decision="cancel" data-owner="1">إلغاء الطلب بقرار المالك</button>
+                                @elseif($req->status === 'pending' && now()->lessThan($req->expires_at) && $canRequest && (int)$req->requested_by === (int)auth('user')->id())
                                     <button class="acc-btn danger sm js-decide" data-request="{{ $req->id }}" data-decision="cancel">إلغاء طلبي</button>
                                 @elseif($req->status === 'pending' && now()->lessThan($req->expires_at) && $canApprove && (int)$req->requested_by !== (int)auth('user')->id())
                                     <button class="acc-btn green sm js-decide" data-request="{{ $req->id }}" data-decision="approve">اعتماد</button>
@@ -387,12 +389,12 @@
     let action = null;
     function updateImpact() {
         const f = featureByKey.get(action.key);
-        const immediate = f && direct;
+        const immediate = (f && direct) || (action.type === 'approve' && action.ownerDecision && direct);
         code.value = '';
         code.hidden = code.disabled = !immediate;
         code.required = !code.hidden;
         const review = f && f.approval_required && !owner;
-        submit.disabled = Boolean(f && owner && !direct);
+        submit.disabled = Boolean((f && owner && !direct) || (action.ownerDecision && !direct));
         submit.textContent = !f ? 'تأكيد القرار' : review ? 'إرسال للموافقة' : 'تطبيق فوري';
         document.getElementById('impact').textContent = !f ? '' : submit.disabled ? 'فعّل المصادقة الثنائية أولًا'
             : review ? 'الحالة الحالية تبقى نافذة حتى اعتماد موظف آخر.'
@@ -436,7 +438,7 @@
     });
     document.querySelectorAll('.js-decide').forEach(button => {
         button.addEventListener('click', () => openDialog({
-            type: 'approve', id: button.dataset.request, decision: button.dataset.decision
+            type: 'approve', id: button.dataset.request, decision: button.dataset.decision, ownerDecision: button.dataset.owner === '1'
         }));
     });
     document.getElementById('acc-cancel').addEventListener('click', () => modal.close());
