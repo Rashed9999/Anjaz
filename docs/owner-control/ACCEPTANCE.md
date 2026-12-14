@@ -71,6 +71,16 @@ Tests: 58 passed (427 assertions)
 
 **بوابة تحكّم المالك (11 حزمة):** كلها ناجحة (تتضمّن الآن J وH).
 
+**قياس المجالات G · M · E على القاعدة المعزولة:**
+
+```
+--filter='AmialControlCenterTest|OperationalControlPlaneV2Test|ReportOperationsTest|ReportingCenterTest|Muwathaq'
+→ 158 passed (985 assertions)
+
+--filter='Aml|AML'
+→ 90 passed (228 assertions)
+```
+
 ### CI على SHA `b97dbd7c`
 
 | المسار | الحالة |
