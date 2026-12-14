@@ -102,14 +102,16 @@ final class ReviewQueueController extends Controller
         $canOwnerDecide = (bool)($isActive && $makerId && $actor->isPlatformOwner()
             && self::canDecide($actor,$area) && OwnerActionPolicy::permitsSolo('review.approve.'.$area));
         $canDecide = (bool)($isActive && $makerId && (!$isMaker || $canOwnerDecide) && self::canDecide($actor,$area));
-        $canCancel = (bool)($isActive && $isMaker && $canWrite);
-        $canClose = (bool)($isActive && (int)$selected->owner_id === (int)$actor->id && $canWrite);
+        $canOwnerLifecycle = (bool)($isActive && $makerId && $canWrite && $actor->isPlatformOwner()
+            && $actor->hasPlatformPermission('platform.approvals.decide'));
+        $canCancel = (bool)($isActive && $makerId && ($isMaker || $canOwnerLifecycle) && $canWrite);
+        $canClose = (bool)($isActive && ((int)$selected->owner_id === (int)$actor->id || $canOwnerLifecycle) && $canWrite);
         $canReopen = (bool)($selected && $selected->state === 'closed' && $canWrite);
         $title = self::AREAS[$area][0];
         $staff = $canWrite ? User::where('type',ADMIN_TYPE)->where('is_active',1)->get(['id','type','is_active','f_name','l_name'])->filter(fn (User $user) => self::allowed($user,$area,true)) : collect();
         return response()->view('admin-views.amial.review-queue',compact(
             'actor','area','title','filter','files','selected','history','canWrite','staff',
-            'makerId','isMaker','canDecide','canOwnerDecide','canCancel','canClose','canReopen'
+            'makerId','isMaker','canDecide','canOwnerDecide','canOwnerLifecycle','canCancel','canClose','canReopen'
         ))->header('Cache-Control','no-store, private');
     }
 
@@ -122,8 +124,22 @@ final class ReviewQueueController extends Controller
             'revision'=>'required|integer|min:0','owner_id'=>'required|integer|min:1',
             'due_on'=>'required|date_format:Y-m-d','note'=>'required|string|min:10|max:500',
             'action'=>'required|in:open,follow,request_info,defer,cancel,escalate,close,reopen',
+            'owner_code'=>['nullable','string','regex:/^[0-9]{6}$/D'],
         ]);
-        $id = DB::transaction(function () use ($area,$actor,$data) {
+        $proof = null;
+        $actionKey = 'review.'.$data['action'].'.'.$area;
+        if (!empty($data['owner_code'])) {
+            abort_unless($actor->isPlatformOwner() && in_array($data['action'],['cancel','close'],true),403);
+            try {
+                $proof = app(OwnerDirectiveService::class)->verifyAction($actor,$actionKey,$data['owner_code'],$data['note'],
+                    ['reference'=>strtoupper($data['reference']),'revision'=>(int)$data['revision']]);
+            } catch (\DomainException $e) {
+                if (in_array($e->getMessage(),['OWNER_FORBIDDEN','INDEPENDENT_APPROVAL_REQUIRED'],true)) abort(403);
+                throw ValidationException::withMessages(['owner_code'=>'تعذر تأكيد هوية المالك.']);
+            }
+        }
+        unset($data['owner_code']);
+        $id = DB::transaction(function () use ($area,$actor,$data,$proof,$actionKey) {
             $key = ['area'=>'review_'.$area,'reference'=>strtoupper($data['reference'])];
             $action = $data['action'];
             $values = [
@@ -164,16 +180,26 @@ final class ReviewQueueController extends Controller
                     throw ValidationException::withMessages(['revision'=>'هذا الملف حُسم نهائيًا. لا يمكن تغيير قراره.']);
                 }
 
+                if ($proof !== null) {
+                    abort_unless($makerId && self::allowed($actor->fresh(),$area,true),403);
+                    try {
+                        app(OwnerDirectiveService::class)->assertActionCurrent($actor,$actionKey,$data['note'],
+                            ['reference'=>(string)$file->reference,'revision'=>(int)$file->revision],$proof);
+                    } catch (\DomainException $e) {
+                        abort(403);
+                    }
+                }
+
                 if ($action === 'cancel') {
-                    abort_unless($makerId && (int)$makerId === (int)$actor->id,403);
+                    abort_unless($makerId && ($proof !== null || (int)$makerId === (int)$actor->id),403);
                     $values['owner_id'] = (int)$file->owner_id;
                     $values['due_on'] = $file->due_on;
                 }
 
                 if ($action === 'close') {
-                    abort_unless((int)$file->owner_id === (int)$actor->id,403);
+                    abort_unless($proof !== null || (int)$file->owner_id === (int)$actor->id,403);
                     $values['due_on'] = $file->due_on;
-                    $values['owner_id'] = $actor->id;
+                    $values['owner_id'] = (int)$file->owner_id;
                 }
             }
 
@@ -184,7 +210,7 @@ final class ReviewQueueController extends Controller
             if ($action === 'defer' && $values['due_on'] <= today()->toDateString()) {
                 throw ValidationException::withMessages(['due_on'=>'التأجيل يتطلب موعد متابعة مستقبليًا.']);
             }
-            $reviewDecision = $action === 'cancel';
+            $reviewDecision = in_array($action,['cancel','close'],true);
             $owner = $reviewDecision ? User::find($values['owner_id']) : User::findOrFail($values['owner_id']);
             if (! $reviewDecision) {
                 abort_unless(self::allowed($owner,$area,true),403);
@@ -198,7 +224,9 @@ final class ReviewQueueController extends Controller
                 'actor_type'=>'admin','actor_user_id'=>$actor->id,'subject_type'=>'operation_file',
                 'subject_id'=>$file->id,'action'=>'REVIEW_'.strtoupper($action),'decision_code'=>strtoupper($values['state']),
                 'severity'=>'warning','reason'=>mb_substr($data['note'],0,240),
-                'context'=>$key+['before'=>$before,'after'=>$values,'maker_id'=>$makerId ?? null],
+                'context'=>$key+['before'=>$before,'after'=>$values,'maker_id'=>$makerId ?? null,
+                    'action_key'=>$actionKey,'owner_directive'=>$proof !== null,
+                    'execution_mode'=>$proof !== null ? 'owner_direct' : 'staff_lifecycle'],
             ]);
             if ($owner && (bool)$owner->is_active
                 && ((int)$owner->id !== (int)$actor->id
@@ -213,7 +241,7 @@ final class ReviewQueueController extends Controller
         $message = match ($data['action']) {
             'defer'=>'أُجّل الملف وحددت مهلة متابعة جديدة.',
             'request_info'=>'أُعيد الملف لاستكمال المعلومات من المسؤول.',
-            'cancel'=>'ألغى منشئ الملف طلب المراجعة.',
+            'cancel'=>$proof !== null ? 'ألغى المالك طلب المراجعة.' : 'ألغى منشئ الملف طلب المراجعة.',
             default=>'حُفظ قرار المتابعة في السجل.',
         };
 

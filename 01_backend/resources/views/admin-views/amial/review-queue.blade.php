@@ -107,6 +107,12 @@
                     <label>السبب أو ملاحظات القرار
                         <textarea class="form-control" required minlength="10" maxlength="500" name="note" placeholder="لا تكتب رموز دخول أو بيانات هوية">{{ old('note') }}</textarea>
                     </label>
+                    @if($canOwnerLifecycle)
+                        <label>رمز المالك (للإلغاء أو الإغلاق بصفته مالكًا فقط)
+                            <input class="form-control" type="password" name="owner_code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code">
+                        </label>
+                        <small class="text-muted">اتركه فارغًا عند المتابعة العادية. الإلغاء والإغلاق لا ينفذان حركة مالية.</small>
+                    @endif
                     <button class="btn btn-primary">تنفيذ الإجراء وتسجيله</button>
                 </form>
             @endif

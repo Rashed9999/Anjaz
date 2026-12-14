@@ -356,4 +356,25 @@ class ReviewQueueTest extends TestCase
         $this->assertSame(1,DB::table('operation_file_events')->where('file_id',$id)->count());
     }
 
+    public function test_owner_can_cancel_or_close_another_staff_review_with_step_up_only(): void
+    {
+        $staff = $this->manager();
+        $owner = $this->manager();
+        config(['amial.control_owner_id'=>$owner->id]);
+        $owner->forceFill(['two_factor_enabled'=>true,'two_factor_confirmed_at'=>now(),'two_factor_secret'=>'test-encrypted-secret'])->save();
+        $this->mock(\App\Services\TwoFactorAuthService::class, function ($mock) {
+            $mock->shouldReceive('verify')->twice()->andReturn(true);
+        });
+        foreach (['cancel'=>'cancelled','close'=>'closed'] as $action=>$state) {
+            $url = route('admin.amial.review.save','leadership');
+            $base = ['reference'=>'OWNER-LIFECYCLE-'.$action,'owner_id'=>$staff->id,
+                'due_on'=>today()->toDateString(),'note'=>'Documentary case lifecycle owner decision'];
+            $this->actingAs($staff,'user')->post($url,$base+['revision'=>0,'action'=>'open'])->assertRedirect();
+            $id = DB::table('operation_files')->where('area','review_leadership')->where('reference',strtoupper($base['reference']))->value('id');
+            $this->actingAs($owner->fresh(),'user')->post($url,$base+['revision'=>1,'action'=>$action])->assertForbidden();
+            $this->post($url,$base+['revision'=>1,'action'=>$action,'owner_code'=>'123456'])->assertRedirect();
+            $this->assertDatabaseHas('operation_files',['id'=>$id,'state'=>$state,'revision'=>2,'owner_id'=>$staff->id]);
+        }
+    }
+
 }

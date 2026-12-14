@@ -19,6 +19,11 @@ final class OwnerActionPolicyTest extends TestCase
         self::assertTrue(OwnerActionPolicy::permitsSolo('approval.reject.treasury_issuance'));
         self::assertFalse(OwnerActionPolicy::permitsSolo('review.approve.unknown'));
         self::assertFalse(OwnerActionPolicy::permitsSolo('review.execute.leadership'));
+        self::assertTrue(OwnerActionPolicy::permitsSolo('review.cancel.leadership'));
+        self::assertTrue(OwnerActionPolicy::permitsSolo('review.close.leadership'));
+        self::assertTrue(OwnerActionPolicy::permitsSolo('charity.verify.organization'));
+        self::assertTrue(OwnerActionPolicy::permitsSolo('charity.approve.campaign'));
+        self::assertFalse(OwnerActionPolicy::permitsSolo('charity.pay.settlement'));
         foreach (\App\Services\ServiceControlRegistry::CONNECTED_KEYS as $key) {
             foreach (\App\Services\ServiceControlRegistry::VALID_MODES as $mode) {
                 $action = 'service.'.strtolower($mode).'.'.$key;

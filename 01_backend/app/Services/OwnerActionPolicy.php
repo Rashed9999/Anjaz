@@ -49,8 +49,11 @@ final class OwnerActionPolicy
                 default => null,
             };
         }
-        if ($domain === 'review' && in_array($operation, ['approve', 'reject'], true)
+        if ($domain === 'review' && in_array($operation, ['approve', 'reject', 'cancel', 'close'], true)
             && in_array($subject, self::REVIEW_AREAS, true)) {
+            return self::OWNER_DIRECT;
+        }
+        if ($domain === 'charity' && in_array($operation.'.'.$subject, ['verify.organization', 'approve.campaign'], true)) {
             return self::OWNER_DIRECT;
         }
         // The admission registry is authoritative for connected service keys.

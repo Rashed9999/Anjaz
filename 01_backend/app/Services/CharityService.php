@@ -22,24 +22,33 @@ class CharityService
         private readonly AuditService $audit,
     ) {}
 
-    /** Verify outside the financial transaction so failed attempts remain recorded. */
-    private function ownerApprovalFingerprint(User $actor, ?string $code, ?string $reason): ?string
+    /** Bind the owner decision to the exact stored object; never persist the proof. */
+    private function ownerSubject(CharityOrganization|CharityCampaign $subject): array
+    {
+        $attributes = $subject->getRawOriginal();
+        ksort($attributes);
+        return ['id'=>(int)$subject->id, 'snapshot'=>hash('sha256', json_encode($attributes, JSON_THROW_ON_ERROR))];
+    }
+
+    private function ownerApprovalFingerprint(User $actor, string $action, CharityOrganization|CharityCampaign $subject, ?string $code, ?string $reason): ?string
     {
         if ($code === null) return null;
         try {
-            return app(OwnerDirectiveService::class)->verify($actor, 'platform.approvals.decide', $code, (string) $reason);
+            return app(OwnerDirectiveService::class)->verifyAction($actor, $action, $code, (string)$reason, $this->ownerSubject($subject));
         } catch (\DomainException $e) {
             throw new \RuntimeException('تعذّر التحقق من قرار المالك أو رمز المصادقة', 0, $e);
         }
     }
 
-    private function assertOwnerApproval(User $actor, ?string $fingerprint): bool
+    private function assertOwnerApproval(User $actor, string $action, CharityOrganization|CharityCampaign $subject, ?string $reason, ?string $fingerprint): bool
     {
         if ($fingerprint === null) return false;
         try {
-            app(OwnerDirectiveService::class)->assertCurrent($actor, 'platform.approvals.decide', $fingerprint);
+            app(FourEyesService::class)->assertRegisteredDecision(
+                [$subject->created_by_admin_id], $actor, $action, (string)$reason, $this->ownerSubject($subject), $fingerprint
+            );
         } catch (\DomainException $e) {
-            throw new \RuntimeException('تعذّر التحقق من صلاحية المالك', 0, $e);
+            throw new \RuntimeException('تعذّر التحقق من صلاحية المالك أو تغيّرت بيانات الطلب', 0, $e);
         }
         return true;
     }
@@ -74,10 +83,11 @@ class CharityService
 
     public function verifyOrganization(CharityOrganization $org, User $admin, ?string $ownerCode = null, ?string $reason = null): CharityOrganization
     {
-        $fingerprint = $this->ownerApprovalFingerprint($admin, $ownerCode, $reason);
-        $updated = DB::transaction(function () use ($org, $admin, $fingerprint, $reason) {
+        $action = 'charity.verify.organization';
+        $fingerprint = $this->ownerApprovalFingerprint($admin, $action, $org, $ownerCode, $reason);
+        $updated = DB::transaction(function () use ($org, $admin, $fingerprint, $reason, $action) {
             $org = CharityOrganization::whereKey($org->id)->lockForUpdate()->firstOrFail();
-            $owner = $this->assertOwnerApproval($admin, $fingerprint);
+            $owner = $this->assertOwnerApproval($admin, $action, $org, $reason, $fingerprint);
             if (!$owner && $org->created_by_admin_id && (int) $org->created_by_admin_id === (int) $admin->id) {
                 throw new \RuntimeException('لا يجوز لمن أنشأ الجمعية اعتمادها بنفسه');
             }
@@ -98,7 +108,7 @@ class CharityService
                 'decision_code' => 'VERIFIED',
                 'reason' => $owner ? trim($reason) : null,
                 'severity' => 'info',
-                'context' => ['owner_directive' => $owner],
+                'context' => ['owner_directive' => $owner, 'action_key'=>$action, 'execution_mode'=>$owner ? 'owner_direct' : 'independent'],
             ]);
             return $org;
         });
@@ -222,15 +232,19 @@ class CharityService
 
     public function approveCampaign(CharityCampaign $campaign, User $admin, ?string $ownerCode = null, ?string $reason = null): CharityCampaign
     {
-        $fingerprint = $this->ownerApprovalFingerprint($admin, $ownerCode, $reason);
-        $updated = DB::transaction(function () use ($campaign, $admin, $fingerprint, $reason) {
+        $action = 'charity.approve.campaign';
+        $fingerprint = $this->ownerApprovalFingerprint($admin, $action, $campaign, $ownerCode, $reason);
+        $updated = DB::transaction(function () use ($campaign, $admin, $fingerprint, $reason, $action) {
+            $org = CharityOrganization::whereKey($campaign->org_id)->lockForUpdate()->first();
             $campaign = CharityCampaign::whereKey($campaign->id)->lockForUpdate()->firstOrFail();
-            $owner = $this->assertOwnerApproval($admin, $fingerprint);
+            if (!$org || (int)$org->id !== (int)$campaign->org_id) {
+                throw new \RuntimeException('تغيّرت الجمعية المرتبطة بالحملة');
+            }
+            $owner = $this->assertOwnerApproval($admin, $action, $campaign, $reason, $fingerprint);
             if (!$owner && $campaign->created_by_admin_id && (int) $campaign->created_by_admin_id === (int) $admin->id) {
                 throw new \RuntimeException('لا يجوز لمن أنشأ الحملة اعتمادها بنفسه');
             }
-            $org = CharityOrganization::whereKey($campaign->org_id)->lockForUpdate()->first();
-            if (!$org || !$org->isVerified()) {
+            if (!$org->isVerified()) {
                 throw new \RuntimeException('لا يمكن اعتماد حملة لجمعية غير موثّقة');
             }
             if (!in_array($campaign->status, ['pending_approval', 'paused'], true)) {
@@ -252,7 +266,7 @@ class CharityService
                 'action' => 'CHARITY_CAMPAIGN_APPROVED',
                 'decision_code' => 'ACTIVE',
                 'reason' => $owner ? trim($reason) : null,
-                'context' => ['owner_directive' => $owner],
+                'context' => ['owner_directive' => $owner, 'action_key'=>$action, 'execution_mode'=>$owner ? 'owner_direct' : 'independent'],
                 'severity' => 'info',
             ]);
 
