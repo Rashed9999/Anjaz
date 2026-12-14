@@ -153,66 +153,79 @@ class KycDocumentService
 
     public function approve(KycDocument $doc, User $reviewer, ?string $expiresAt = null): KycDocument
     {
-        $this->assertReviewable($doc, $reviewer);
+        // AMIAL-OWNER-CONTROL-360 · E — **قرارُ هويةٍ لا يقع بلا أثر.**
+        //
+        // كان التدقيق يُكتب بـ`record()` (فشلُه مسموح)، فلو تعذّر الإدراج
+        // اعتُمد المستندُ — وفتحُ حدودٍ مالية — بلا سطرِ تدقيقٍ واحد.
+        // وصار القرارُ والمعاملةُ وأثرُه كتلةً واحدة: إن لم يُكتب الأثر
+        // الحرج تراجَع الاعتمادُ نفسه.
+        return DB::transaction(function () use ($doc, $reviewer, $expiresAt) {
+            $locked = KycDocument::whereKey($doc->id)->lockForUpdate()->firstOrFail();
+            $this->assertReviewable($locked, $reviewer);
 
-        $doc->status = KycDocument::STATUS_APPROVED;
-        $doc->reviewed_by = $reviewer->id;
-        $doc->reviewed_at = now();
-        $doc->rejection_reason = null;
-        $doc->document_expires_at = $expiresAt;
-        $doc->save();
+            $locked->status = KycDocument::STATUS_APPROVED;
+            $locked->reviewed_by = $reviewer->id;
+            $locked->reviewed_at = now();
+            $locked->rejection_reason = null;
+            $locked->document_expires_at = $expiresAt;
+            $locked->save();
 
-        $this->audit->record([
-            'actor_type' => 'admin',
-            'actor_user_id' => $reviewer->id,
-            'subject_type' => 'kyc_document',
-            'subject_id' => (string) $doc->id,
-            'action' => 'KYC_DOCUMENT_APPROVED',
-            'decision_code' => 'KYC_APPROVED',
-            // اعتمادُ هوية يفتح حدوداً مالية أعلى — قرارٌ حرج لا معلومة.
-            'severity' => 'critical',
-            'context' => ['doc_type' => $doc->doc_type, 'customer_id' => $doc->user_id],
-        ]);
+            $this->audit->recordCritical([
+                'actor_type' => 'admin',
+                'actor_user_id' => $reviewer->id,
+                'subject_type' => 'kyc_document',
+                'subject_id' => (string) $locked->id,
+                'action' => 'KYC_DOCUMENT_APPROVED',
+                'decision_code' => 'KYC_APPROVED',
+                // اعتمادُ هوية يفتح حدوداً مالية أعلى — قرارٌ حرج لا معلومة.
+                'severity' => 'critical',
+                'context' => ['doc_type' => $locked->doc_type, 'customer_id' => $locked->user_id],
+            ]);
 
-        if ($doc->user) {
-            $this->syncVerificationCase($doc->user);
-        }
+            if ($locked->user) {
+                $this->syncVerificationCase($locked->user);
+            }
 
-        return $doc->fresh();
+            return $locked->fresh();
+        }, 3);
     }
 
     public function reject(KycDocument $doc, User $reviewer, string $reason): KycDocument
     {
-        $this->assertReviewable($doc, $reviewer);
+        return DB::transaction(function () use ($doc, $reviewer, $reason) {
+            $locked = KycDocument::whereKey($doc->id)->lockForUpdate()->firstOrFail();
+            $this->assertReviewable($locked, $reviewer);
 
-        if (trim($reason) === '') {
-            // رفضٌ بلا سبب يجعل العميل يرفع الصورة نفسها مرّةً بعد مرّة.
-            throw new DomainException('سبب الرفض مطلوب — العميل يحتاج أن يعرف ما يُصلحه');
-        }
+            if (trim($reason) === '') {
+                // رفضٌ بلا سبب يجعل العميل يرفع الصورة نفسها مرّةً بعد مرّة.
+                throw new DomainException('سبب الرفض مطلوب — العميل يحتاج أن يعرف ما يُصلحه');
+            }
 
-        $doc->status = KycDocument::STATUS_REJECTED;
-        $doc->reviewed_by = $reviewer->id;
-        $doc->reviewed_at = now();
-        $doc->rejection_reason = mb_substr($reason, 0, 255);
-        $doc->save();
+            $locked->status = KycDocument::STATUS_REJECTED;
+            $locked->reviewed_by = $reviewer->id;
+            $locked->reviewed_at = now();
+            $locked->rejection_reason = mb_substr($reason, 0, 255);
+            $locked->save();
 
-        $this->audit->record([
-            'actor_type' => 'admin',
-            'actor_user_id' => $reviewer->id,
-            'subject_type' => 'kyc_document',
-            'subject_id' => (string) $doc->id,
-            'action' => 'KYC_DOCUMENT_REJECTED',
-            'decision_code' => 'KYC_REJECTED',
-            'reason' => mb_substr($reason, 0, 500),
-            'severity' => 'warning',
-            'context' => ['doc_type' => $doc->doc_type, 'customer_id' => $doc->user_id],
-        ]);
+            // AMIAL-OWNER-CONTROL-360 · E — أثرٌ حرج أو لا رفض.
+            $this->audit->recordCritical([
+                'actor_type' => 'admin',
+                'actor_user_id' => $reviewer->id,
+                'subject_type' => 'kyc_document',
+                'subject_id' => (string) $locked->id,
+                'action' => 'KYC_DOCUMENT_REJECTED',
+                'decision_code' => 'KYC_REJECTED',
+                'reason' => mb_substr($reason, 0, 500),
+                'severity' => 'warning',
+                'context' => ['doc_type' => $locked->doc_type, 'customer_id' => $locked->user_id],
+            ]);
 
-        if ($doc->user) {
-            $this->syncVerificationCase($doc->user);
-        }
+            if ($locked->user) {
+                $this->syncVerificationCase($locked->user);
+            }
 
-        return $doc->fresh();
+            return $locked->fresh();
+        }, 3);
     }
 
     /**
