@@ -9,6 +9,7 @@ use App\Models\MerchantProfile;
 use App\Models\MerchantVerificationRequest;
 use App\Models\User;
 use App\Services\MerchantVerificationService;
+use App\Services\EncryptionService;
 use App\Services\Admin\KycEvidenceService;
 use App\Services\Kyc\KycPrivacyService;
 use App\Services\Kyc\ResidenceVerificationService;
@@ -37,13 +38,14 @@ class UnifiedVerificationCenterController extends Controller
         ]);
     }
 
-    public function queue(Request $request, ResidenceVerificationService $residence): JsonResponse
+    public function queue(Request $request, ResidenceVerificationService $residence, PiiAccessAuditService $pii, EncryptionService $encryption): JsonResponse
     {
         $input = $request->validate([
             'q' => ['nullable', 'string', 'max:120'],
         ]);
         $reviewer = $request->user();
         $canRestricted = $reviewer->hasPlatformPermission('platform.customers.kyc.restricted.view');
+        $canRevealPii = $reviewer->hasPlatformPermission('platform.customers.pii.reveal');
         $canViewStaffSecurity = $reviewer->hasPlatformPermission('platform.staff.security.view');
         $visibleTypes = [CUSTOMER_TYPE, AGENT_TYPE];
         if ($canViewStaffSecurity) $visibleTypes[] = ADMIN_TYPE;
@@ -126,12 +128,14 @@ class UnifiedVerificationCenterController extends Controller
         if ($q === '') {
             $usersQuery->whereIn('id', $ids);
         } else {
-            $usersQuery->where(function ($builder) use ($q) {
+            $usersQuery->where(function ($builder) use ($q, $canRevealPii) {
                 if (ctype_digit($q)) {
                     $builder->orWhere('id', (int) $q);
                 }
-                $builder->orWhere('phone', 'like', '%'.$q.'%')
-                    ->orWhere('f_name', 'like', '%'.$q.'%')
+                if ($canRevealPii) {
+                    $builder->orWhere('phone', 'like', '%'.$q.'%');
+                }
+                $builder->orWhere('f_name', 'like', '%'.$q.'%')
                     ->orWhere('l_name', 'like', '%'.$q.'%')
                     ->orWhere('declared_legal_name', 'like', '%'.$q.'%');
             });
@@ -178,11 +182,15 @@ class UnifiedVerificationCenterController extends Controller
             $agentNeedsReview = (int) $user->type === AGENT_TYPE && $agentProfile
                 && in_array($agentProfile->status, ['pending_approval', 'suspended'], true);
 
-            if ((int) $user->type === ADMIN_TYPE) {
+            $displayPhone = $reviewer->hasPlatformPermission('platform.customers.pii.reveal')
+            ? $user->phone
+            : ($encryption->maskPhone((string) ($user->phone ?? '')) ?? '—');
+
+        if ((int) $user->type === ADMIN_TYPE) {
                 $rows[] = [
                     'id' => (int) $user->id,
                     'name' => trim((string) ($user->f_name.' '.$user->l_name)) ?: '—',
-                    'phone' => (string) ($user->phone ?? ''),
+                    'phone' => $displayPhone,
                     'role' => 'موظف إدارة',
                     'stage' => 'security',
                     'restricted' => false,
@@ -238,6 +246,23 @@ class UnifiedVerificationCenterController extends Controller
         );
         $counts = array_count_values(array_column($rows, 'stage'));
 
+        $pii->logBatchAccess(
+            actorUserId: (int) $reviewer->id,
+            subjectType: 'user',
+            subjectIds: array_column($rows, 'id'),
+            fieldName: 'kyc_unified_queue',
+            accessType: $q !== '' ? 'search' : 'view',
+            accessReason: $q !== '' ? 'بحث في طابور مراجعة الهوية' : 'عرض طابور مراجعة الهوية',
+            requireRecorded: true,
+        );
+
+        if (! $canRevealPii) {
+            foreach ($rows as &$row) {
+                $row['phone'] = $encryption->maskPhone((string) ($row['phone'] ?? '')) ?? '—';
+            }
+            unset($row);
+        }
+
         return response()->json([
             'success' => true,
             'data' => array_values($rows),
@@ -265,6 +290,7 @@ class UnifiedVerificationCenterController extends Controller
         KycPrivacyService $privacy,
         KycTierService $tiers,
         PiiAccessAuditService $pii,
+        EncryptionService $encryption,
         VerificationCaseService $workflow,
     ): JsonResponse {
         $reviewer = $request->user();
@@ -281,7 +307,7 @@ class UnifiedVerificationCenterController extends Controller
         // فتح ملفّ هوية شخصية حدث حسّاس، ولو لم يفتح الموظّف صورة المستند.
         // لا يُسجّل وصولٌ إلى حالة مقيدة رُفض عرضها أعلاه.
         $pii->logAccess((int) $reviewer->id, 'user', (int) $user->id,
-            'kyc_verification_dossier', 'view', 'فتح ملف التحقق والهوية الموحد');
+            'kyc_verification_dossier', 'view', 'فتح ملف التحقق والهوية الموحد', requireRecorded: true);
 
         if ((int) $user->type === ADMIN_TYPE) {
             $caseTimeline = [];

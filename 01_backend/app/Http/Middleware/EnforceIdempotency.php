@@ -62,6 +62,27 @@ class EnforceIdempotency
             $key = (is_string($body) && $body !== '') ? $body : null;
         }
 
+        // الإجراءات الإدارية الحساسة لا تقبل مفتاحاً مولّداً على الخادم؛
+        // يجب أن يصل المفتاح من العميل كي تبقى إعادة المحاولة هي العملية نفسها.
+        $keyRequiredRoutes = [
+            'admin.amial.customer.action',
+            'admin.amial.kyc.approve',
+            'admin.amial.kyc.reject',
+            'admin.amial.kyc.fields',
+            'admin.amial.kyc.reread',
+            'admin.amial.kyc.activate',
+            'admin.amial.kyc.center.decision',
+            'admin.amial.kyc.center.merchant-decision',
+            'admin.amial.kyc.center.agent-decision',
+        ];
+        if (empty($key) && $request->routeIs(...$keyRequiredRoutes)) {
+            return $this->errorResponse(
+                'IDEMPOTENCY_KEY_REQUIRED',
+                'مفتاح عدم تكرار الإجراء مطلوب',
+                400,
+            );
+        }
+
         $sendMoney = $request->is('api/v1/customer/send-money');
         $withdrawRequest = $request->routeIs('amial.withdraw.request');
         if (($sendMoney || $withdrawRequest || $request->routeIs('agent.counter.deposit')) && empty($key)) {

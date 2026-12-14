@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Services\Kyc\IdentityExpiryService;
 use App\Services\Kyc\ProfileChangeRequestService;
+use App\Services\EncryptionService;
+use App\Services\PiiAccessAuditService;
 use DomainException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -28,13 +30,33 @@ class ProfileChangeRequestController extends Controller
     public function __construct(
         private readonly ProfileChangeRequestService $requests,
         private readonly IdentityExpiryService $expiry,
+        private readonly PiiAccessAuditService $pii,
+        private readonly EncryptionService $encryption,
     ) {
     }
 
     public function page(Request $request)
     {
+        $queue = $this->requests->pendingQueueForReviewer($request->user());
+        $this->pii->logBatchAccess(
+            actorUserId: (int) $request->user()->id,
+            subjectType: 'user',
+            subjectIds: array_column($queue, 'user_id'),
+            fieldName: 'profile_change_requests',
+            accessType: 'view',
+            accessReason: 'عرض قائمة طلبات تحديث بيانات العميل',
+            requireRecorded: true,
+        );
+
+        if (! $request->user()->hasPlatformPermission('platform.customers.pii.reveal')) {
+            foreach ($queue as &$row) {
+                $row['phone'] = $this->encryption->maskPhone((string) ($row['phone'] ?? '')) ?? '—';
+            }
+            unset($row);
+        }
+
         return view('admin-views.amial.kyc.change-requests', [
-            'queue' => $this->requests->pendingQueue(),
+            'queue' => $queue,
             'fields' => ProfileChangeRequestService::CHANGEABLE,
             'needsDocument' => ProfileChangeRequestService::NEEDS_DOCUMENT,
             'resetsVerification' => ProfileChangeRequestService::RESETS_VERIFICATION,
@@ -104,11 +126,29 @@ class ProfileChangeRequestController extends Controller
     /**
      * حالةُ هويّة حسابٍ واحد — **يُقرأ التاريخُ الذي كان يُجمَع ولا يُقرأ**.
      */
-    public function identityState(int $userId): JsonResponse
+    public function identityState(Request $request, int $userId): JsonResponse
     {
+        $subject = User::findOrFail($userId);
+        try {
+            app(\App\Services\Kyc\KycPrivacyService::class)
+                ->assertReviewerAccess($subject, $request->user(), false);
+        } catch (DomainException $e) {
+            abort(403, $e->getMessage());
+        }
+
+        $this->pii->logAccess(
+            actorUserId: (int) $request->user()->id,
+            subjectType: 'user',
+            subjectId: (int) $subject->id,
+            fieldName: 'profile_identity_state',
+            accessType: 'view',
+            accessReason: 'عرض حالة صلاحية هوية العميل',
+            requireRecorded: true,
+        );
+
         return response()->json([
             'success' => true,
-            'data' => $this->expiry->stateOf(User::findOrFail($userId)),
+            'data' => $this->expiry->stateOf($subject),
             'errors' => (object) [], 'meta' => (object) [],
         ]);
     }
