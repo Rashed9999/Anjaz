@@ -1,0 +1,93 @@
+# سجلّ تنفيذ AMIAL OWNER CONTROL 360
+
+هذا سجلّ **أدلة**، لا تقرير تقدّم. كلّ سطر فيه قابل لإعادة القياس بالأمر المذكور.
+الوثيقة المرجعية: تكليف «AMIAL OWNER CONTROL 360 — Claude Code Engineering Handoff» (2026-12-14).
+
+## الدفعة ٠ — استعادة العمل السابق (منجزة)
+
+| الفحص | القياس | الحكم |
+|---|---|---|
+| `main` | `be2c2a2f44b0cd59a995c1ff5e665d41f81a4945` | مطابق للوثيقة |
+| PR #121 | مفتوح · `MERGEABLE` · `BLOCKED` · 13 ملفًا · +377/−37 · رأس `77be2bf` | مطابق |
+| رأس التحضير `4db66c5` | لم يكن محليًا، جُلب من origin، نوعه `commit` | مستردّ |
+| اتصال السلسلة | `git merge-base --is-ancestor 77be2bf 4db66c5` = true | سليمة |
+| فرق التحضير | 37 ملفًا · +1185/−153 · 11 التزامًا | مطابق |
+
+**تصحيح في الوثيقة:** الـSHA المذكور لالتزام «اعتماد الجمعيات» فيه حرفان مقلوبان.
+الصحيح `83f5ace36a8dd1ce4e7948b34e6643402e770e38`، والمذكور `…4e664302e770e38`.
+
+## الدفعة ١ — الجرد (أساس منجز، والتغطية مستمرّة)
+
+الأداة: `01_backend/scripts/owner-action-inventory.py` (تقرأ `route:list` ومسح أجساد الدوال، وتتبع خطوةً واحدة إلى الخدمات).
+
+```bash
+cd 01_backend
+php artisan route:list --json > /tmp/routes.json
+python3 scripts/owner-action-inventory.py /tmp/routes.json
+```
+
+المخرجات: `docs/owner-control/ACTION_INVENTORY.csv` و`.md`.
+
+| المجال | إجراءات مغيّرة | موصول مباشرة | موصول عبر خدمة | غير موصول | مجمّد |
+|---|---|---|---|---|---|
+| admin | 256 | 4 | 12 | 240 | 0 |
+| api | 358 | 1 | 3 | 354 | 0 |
+| agent | 37 | 0 | 1 | 36 | 0 |
+| public | 19 | 0 | 0 | 19 | 0 |
+| merchant | 55 | — | — | — | 55 (مجمّد) |
+
+**تحذير قياس:** «غير موصول» مؤشّر أوّليّ من مسحٍ نصّيّ، وليس إثبات تغطية.
+كثيرٌ من الإجراءات تحمل صلاحية `platform:*` وتعمل — لكنها لا تمرّ بـ`OwnerDirectiveService`
+ولا مفتاحُها مصنَّفٌ في `OwnerActionPolicy`. الفرق بين «محميّ بصلاحية» و«مخضوعٍ لحوكمة المالك
+بإثباتٍ مرتبط بالطلب» هو ما يقيسه هذا العمود.
+
+## الدفعة ٣ (أولى) — دورة حياة الحملة الخيرية
+
+كانت الحملة: إنشاء · مسودة · إرسال · اعتماد · إيقاف · حذف. ولا رفضَ ولا إلغاءَ نهائيًّا
+ولا إغلاقَ ولا أرشفة — فالرفضُ كان يستلزم الحذف (فيمحو السبب)، والحملةُ المنتهية تبقى «نشطة».
+
+المُنجَز:
+
+| العنصر | الملف |
+|---|---|
+| حالتان جديدتان (`rejected`, `archived`) بترحيلٍ توافقيّ وتراجُعٍ يرفض تضييق التعداد إن استُعملت | `database/migrations/2026_12_14_130000_extend_charity_campaign_status_lifecycle.php` |
+| `rejectCampaign` · `cancelCampaign` · `closeCampaign` · `archiveCampaign` — أقفال صفٍّ، تحقّق حالة، تدقيق حرج، وبصمة تمويل/قرار عند تقديم رمز المالك | `app/Services/CharityService.php` |
+| تصنيف المفاتيح الأربعة `OWNER_DIRECT` في السجلّ | `app/Services/OwnerActionPolicy.php` |
+| أربع نقاط نهاية تحت `platform.approvals.decide` | `app/Http/Controllers/Admin/AdminCharityController.php` · `routes/admin/amial.php` |
+| أزرار الشاشة (رفض · إغلاق · إلغاء نهائي · أرشفة) مع طلب سببٍ إلزاميّ | `resources/views/admin-views/amial/charity/index.blade.php` |
+| 8 اختبارات (21 تأكيدًا) | `tests/Feature/CharityCampaignLifecycleTest.php` |
+
+**القياس:**
+
+```
+php artisan test --filter=CharityCampaignLifecycleTest   → 8 passed (21 assertions)
+php artisan test --filter="CharityServiceTest|DonationsServiceTest|DonationsRegressionTest|CharityPayoutAndFundTraceGuardTest"
+                                                          → 71 passed (265 assertions)
+php artisan test --filter="ViewAssetIntegrity|AdminPanelReachabilityGuard|OwnerActionProof|ReviewQueue"
+                                                          → 23 passed, 1 failed (قائمٌ قبل هذا العمل)
+```
+
+**الحارس جُرّب بالعكس:** أُزيل شرط «بلغت الهدف أو انقضى الأجل» من `closeCampaign`،
+فسقط الاختبار `close_requires_goal_reached_or_deadline_passed`، ثم أُعيد فمرّ.
+
+## قرارات يجب أن تُعرف
+
+1. **الإلغاء لا يمحو شيئًا.** التبرّعات والإيصالات والقيود تبقى، ويُكتب في التدقيق الحرج
+   عددُ التبرّعات وإجماليها وصافي ما لم يُسوَّ بعد — فلا يُغلق الملفّ ويُنسى حقّ الجمعية.
+2. **لا استئناف بعد إلغاء نهائيّ.** `approveCampaign` يقبل `paused` وحدها؛ أُضيف اختبارٌ يثبت ذلك.
+3. **«الإغلاق» يُخزَّن `completed`** — القيمة كانت موجودة في المخطّط؛ لم تُخترع قيمة سادسة
+   بلا داعٍ، والأرشفةُ `archived` جديدة.
+
+## مانع قائم (ليس من هذا العمل)
+
+`Tests\Feature\ReviewQueueTest::test_owner_can_decide_own_documentary_review_in_all_registered_areas`
+يفشل بـ**429** بدل 403. أُثبت أنه يفشل **على رأس PR #121 نفسه** (`77be2bf`) في worktree منفصل،
+فهو قائمٌ قبل التحضير وقبل هذا التغيير. السبب: الدورة تُرسل ~60 طلبًا في أقلّ من دقيقة فتضرب
+محدِّد المعدّل. يحتاج قرارًا: توسيع الحدّ في الاختبار أو إعادة تصميمه — **ولم يُخفَّض أيُّ حدٍّ
+أمنيّ لأجله**.
+
+## التالي
+
+- إكمال الجرد: ربط كل مفتاح إجراء بمساره (المصفوفة الآن على مستوى المسار والصلاحية، لا على مستوى المفتاح).
+- الدفعة ٢: توحيد السجلّ الموجود (`OwnerActionPolicy` · `OwnerDirectiveService`) وتصنيف المفاتيح المستخدمة فعلًا.
+- بقية مجالات الدفعة ٣: المعاملات والنزاعات، الخزينة، الوكيل، موثّق، الخدمات.

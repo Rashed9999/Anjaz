@@ -55,7 +55,10 @@ final class OwnerActionPolicy
             && in_array($subject, self::REVIEW_AREAS, true)) {
             return self::OWNER_DIRECT;
         }
-        if ($domain === 'charity' && in_array($operation.'.'.$subject, ['verify.organization', 'approve.campaign'], true)) {
+        if ($domain === 'charity' && in_array($operation.'.'.$subject, [
+            'verify.organization', 'approve.campaign', 'reject.campaign',
+            'cancel.campaign', 'close.campaign', 'archive.campaign',
+        ], true)) {
             return self::OWNER_DIRECT;
         }
         // Rejecting a legacy profile request does not change the account or approve KYC.
