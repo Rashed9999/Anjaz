@@ -121,7 +121,7 @@ def area_of(uri: str) -> str:
 def permissions(middleware):
     out = []
     for mw in middleware:
-        if 'platform:' in mw:
+        if mw.startswith('App\\Http\\Middleware\\PlatformPermissionMiddleware:'):
             out.extend(p for p in mw.split(':', 1)[1].split(',') if p)
         elif mw.endswith('OwnerMiddleware'):
             out.append('owner')

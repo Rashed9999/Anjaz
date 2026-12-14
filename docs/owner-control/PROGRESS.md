@@ -86,6 +86,28 @@ php artisan test --filter="ViewAssetIntegrity|AdminPanelReachabilityGuard|OwnerA
 محدِّد المعدّل. يحتاج قرارًا: توسيع الحدّ في الاختبار أو إعادة تصميمه — **ولم يُخفَّض أيُّ حدٍّ
 أمنيّ لأجله**.
 
+## الدفعة ٢ (أولى) — سجلّ تصنيف إجراءات الإدارة
+
+الفراغ المقيس: 256 إجراءً إداريًّا مغيّرًا للحالة، و`OwnerActionPolicy` تعرف 16 منها.
+فأُضيف سجلّ تصنيف مركزيّ (`PlatformActionRegistry`) لا يمنح وصولًا بل يصنّف درجة الحوكمة:
+
+| القاعدة | النتيجة |
+|---|---|
+| مجال مال (`treasury` · `settlements` · `refunds` · `ledger` · `fees` …) | `guarded` |
+| مجال هوية/أمن (`kyc` · `aml` · `vault` · `control-center` · `2fa` …) | `guarded` |
+| فعل حادّ على مجال حسّاس (`delete` · `export` · `override` · `force`) | `hard_invariant` |
+| إدارة عاديّة (محتوى · دعم · مناطق · إعدادات تشغيل) | `direct` |
+
+**الحارسان المعماريّان** (وكلاهما جُرّب بالعكس):
+
+1. `every_mutating_admin_route_is_classified` — أي مسار إداريّ مغيّرٍ يُضاف بلا تصنيف يسقط.
+2. `every_mutating_admin_route_requires_a_platform_permission` — أي مسار بلا
+   `PlatformPermissionMiddleware` وبلا استثناءٍ مكتوبٍ بسببه يسقط. الاستثناءات تسعة فقط،
+   كلها خدمةٌ ذاتيّة على حساب الموظّف (2FA · دخول · لغة · PIN · كلمة مرور).
+
+القياس: `OwnerActionRegistryTest` → 7 passed (27 assertions). وبالعكس: حُذف استثناء
+`admin.amial.locale` فسقط الحارس وسمّى المسار، ثم أُعيد فمرّ.
+
 ## التالي
 
 - إكمال الجرد: ربط كل مفتاح إجراء بمساره (المصفوفة الآن على مستوى المسار والصلاحية، لا على مستوى المفتاح).

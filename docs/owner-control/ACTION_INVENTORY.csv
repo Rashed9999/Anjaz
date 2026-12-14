@@ -7,258 +7,258 @@ POST,admin/amial/2fa/confirm,admin.amial.2fa.confirm,App\Http\Controllers\Admin\
 POST,admin/amial/2fa/disable,admin.amial.2fa.disable,App\Http\Controllers\Admin\Admin2FAController@disable,admin,,none,,,UNWIRED
 POST,admin/amial/2fa/regenerate-recovery-codes,admin.amial.2fa.regenerate,App\Http\Controllers\Admin\Admin2FAController@regenerateRecoveryCodes,admin,,none,,,UNWIRED
 POST,admin/amial/2fa/setup,admin.amial.2fa.setup,App\Http\Controllers\Admin\Admin2FAController@setup,admin,,none,,,UNWIRED
-POST,admin/amial/agents/{userId}/approve,admin.amial.agents.approve,App\Http\Controllers\Admin\AdminAgentNetworkController@approve,admin,,none,,,UNWIRED
-PUT,admin/amial/agents/{userId}/limits,admin.amial.agents.limits,App\Http\Controllers\Admin\AdminAgentNetworkController@updateLimits,admin,,none,,,UNWIRED
-POST,admin/amial/agents/{userId}/suspend,admin.amial.agents.suspend,App\Http\Controllers\Admin\AdminAgentNetworkController@suspend,admin,,none,,,UNWIRED
-POST,admin/amial/aml/alerts/{ulid}/resolve,admin.amial.aml.alerts.resolve,App\Http\Controllers\Admin\AdminAmlController@resolveAlert,admin,,none,,,UNWIRED
-POST,admin/amial/aml/flagged/{ulid}/approve,admin.amial.aml.flagged.approve,App\Http\Controllers\Admin\AdminAmlController@approveFlagged,admin,,none,,,UNWIRED
-POST,admin/amial/aml/flagged/{ulid}/reject,admin.amial.aml.flagged.reject,App\Http\Controllers\Admin\AdminAmlController@rejectFlagged,admin,,none,,,UNWIRED
-POST,admin/amial/aml/investigations,admin.amial.aml.investigations.open,App\Http\Controllers\Admin\AdminAmlController@openInvestigation,admin,,none,,,UNWIRED
-POST,admin/amial/aml/investigations/{id}/action,admin.amial.aml.investigations.action,App\Http\Controllers\Admin\AdminAmlController@investigationAction,admin,,none,,,UNWIRED
-POST,admin/amial/aml/investigations/{id}/close,admin.amial.aml.investigations.close,App\Http\Controllers\Admin\AdminAmlController@closeInvestigation,admin,,none,,,UNWIRED
-POST,admin/amial/aml/investigations/{id}/evidence,admin.amial.aml.investigations.evidence,App\Http\Controllers\Admin\AdminAmlController@investigationEvidence,admin,,none,,,UNWIRED
-POST,admin/amial/aml/investigations/{id}/reopen,admin.amial.aml.investigations.reopen,App\Http\Controllers\Admin\AdminAmlController@reopenInvestigation,admin,,none,,,UNWIRED
-POST,admin/amial/aml/investigations/{id}/str,admin.amial.aml.investigations.str,App\Http\Controllers\Admin\AdminAmlController@generateStr,admin,,none,,,UNWIRED
-POST,admin/amial/aml/reports/ctr,admin.amial.aml.reports.ctr,App\Http\Controllers\Admin\AdminAmlController@generateCtr,admin,,none,,,UNWIRED
-POST,admin/amial/aml/reports/{id}/submit,admin.amial.aml.reports.submit,App\Http\Controllers\Admin\AdminAmlController@submitReport,admin,,none,,,UNWIRED
-PATCH,admin/amial/aml/rules/{id},admin.amial.aml.rules.update,App\Http\Controllers\Admin\AdminAmlController@updateRule,admin,,none,,,UNWIRED
-POST,admin/amial/aml/rules/{id}/toggle,admin.amial.aml.rules.toggle,App\Http\Controllers\Admin\AdminAmlController@toggleRule,admin,,none,,,UNWIRED
-POST,admin/amial/aml/sanctions/{id}/review,admin.amial.aml.sanctions.review,App\Http\Controllers\Admin\AdminAmlController@reviewSanction,admin,,none,,,UNWIRED
-POST,admin/amial/aml/users/{userId}/override,admin.amial.aml.users.override,App\Http\Controllers\Admin\AdminAmlController@setUserOverride,admin,,none,,,UNWIRED
-POST,admin/amial/catalog,admin.amial.catalog.store,App\Http\Controllers\Admin\ProductCatalogCenterController@store,admin,,none,,,UNWIRED
-POST,admin/amial/catalog/images,admin.amial.catalog.images,App\Http\Controllers\Admin\ProductCatalogCenterController@uploadImage,admin,,none,,,UNWIRED
-POST,admin/amial/catalog/import,admin.amial.catalog.import,App\Http\Controllers\Admin\ProductCatalogCenterController@import,admin,,none,,,UNWIRED
-POST,admin/amial/catalog/{id}/review,admin.amial.catalog.review,App\Http\Controllers\Admin\ProductCatalogCenterController@review,admin,,none,,,UNWIRED
-POST,admin/amial/charity/campaigns/{ulid}/approve,admin.amial.charity.campaigns.approve,App\Http\Controllers\Admin\AdminCharityController@approveCampaign,admin,,none,,,UNWIRED
-POST,admin/amial/charity/campaigns/{ulid}/archive,admin.amial.charity.campaigns.archive,App\Http\Controllers\Admin\AdminCharityController@archiveCampaign,admin,,none,,,UNWIRED
-POST,admin/amial/charity/campaigns/{ulid}/cancel,admin.amial.charity.campaigns.cancel,App\Http\Controllers\Admin\AdminCharityController@cancelCampaign,admin,,none,,,UNWIRED
-POST,admin/amial/charity/campaigns/{ulid}/close,admin.amial.charity.campaigns.close,App\Http\Controllers\Admin\AdminCharityController@closeCampaign,admin,,none,,,UNWIRED
-POST,admin/amial/charity/campaigns/{ulid}/delete,admin.amial.charity.campaigns.delete,App\Http\Controllers\Admin\AdminCharityController@deleteCampaign,admin,,none,,,UNWIRED
-POST,admin/amial/charity/campaigns/{ulid}/pause,admin.amial.charity.campaigns.pause,App\Http\Controllers\Admin\AdminCharityController@pauseCampaign,admin,,none,,,UNWIRED
-POST,admin/amial/charity/campaigns/{ulid}/reject,admin.amial.charity.campaigns.reject,App\Http\Controllers\Admin\AdminCharityController@rejectCampaign,admin,,none,,,UNWIRED
-POST,admin/amial/charity/campaigns/{ulid}/submit,admin.amial.charity.campaigns.submit,App\Http\Controllers\Admin\AdminCharityController@submitCampaignDraft,admin,,none,,,UNWIRED
-POST,admin/amial/charity/donations/{ulid}/refund,admin.amial.charity.donations.refund,App\Http\Controllers\Admin\AdminCharityController@refundDonation,admin,,none,,,UNWIRED
-POST,admin/amial/charity/organizations,admin.amial.charity.orgs.create,App\Http\Controllers\Admin\AdminCharityController@createOrg,admin,,none,,,UNWIRED
-POST,admin/amial/charity/organizations/{orgUlid}/campaigns,admin.amial.charity.campaigns.create,App\Http\Controllers\Admin\AdminCharityController@createCampaign,admin,,none,,,UNWIRED
-POST,admin/amial/charity/organizations/{ulid}/reject,admin.amial.charity.orgs.reject,App\Http\Controllers\Admin\AdminCharityController@rejectOrg,admin,,none,,,UNWIRED
-POST,admin/amial/charity/organizations/{ulid}/suspend,admin.amial.charity.orgs.suspend,App\Http\Controllers\Admin\AdminCharityController@suspendOrg,admin,,none,,,UNWIRED
-POST,admin/amial/charity/organizations/{ulid}/verify,admin.amial.charity.orgs.verify,App\Http\Controllers\Admin\AdminCharityController@verifyOrg,admin,,none,,,UNWIRED
-POST,admin/amial/charity/settlements/generate,admin.amial.charity.settlements.generate,App\Http\Controllers\Admin\AdminCharityController@generateSettlement,admin,,none,,,UNWIRED
-POST,admin/amial/charity/settlements/{ulid}/payout,admin.amial.charity.settlements.payout,App\Http\Controllers\Admin\AdminCharityController@payoutSettlement,admin,,none,,,UNWIRED
-POST,admin/amial/charity/settlements/{ulid}/transferred,admin.amial.charity.settlements.transferred,App\Http\Controllers\Admin\AdminCharityController@markTransferred,admin,,none,,,UNWIRED
-POST,admin/amial/charity/uploads,admin.amial.charity.uploads,App\Http\Controllers\Admin\AdminCharityController@uploadImage,admin,,none,,,UNWIRED
-POST,admin/amial/control-center/approvals/{id},admin.amial.control-center.approvals.decide,App\Http\Controllers\Admin\ControlCenterController@decide,admin,,none,,,UNWIRED
-POST,admin/amial/control-center/approvals/{id}/cancel,admin.amial.control-center.approvals.cancel,App\Http\Controllers\Admin\ControlCenterController@cancel,admin,,none,,,UNWIRED
-POST,admin/amial/control-center/features/{key},admin.amial.control-center.features.change,App\Http\Controllers\Admin\ControlCenterController@change,admin,,none,,,UNWIRED
-POST,admin/amial/control-center/governance,admin.amial.control-center.governance.change,App\Http\Controllers\Admin\ControlCenterController@changeGovernance,admin,,none,OwnerGovernanceService:directive,,INDIRECT
-POST,admin/amial/customer/{id}/action,admin.amial.customer.action,App\Http\Controllers\Admin\CustomerCenterController@act,admin,,none,,,UNWIRED
-POST,admin/amial/email-center/challenges/{challengeId}/revoke,admin.amial.email-center.challenges.revoke,App\Http\Controllers\Admin\EmailVerificationCenterController@revoke,admin,,none,,,UNWIRED
-POST,admin/amial/entitlements/matrix,admin.amial.entitlements.matrix.set,App\Http\Controllers\Admin\EntitlementCenterController@setCell,admin,,none,,,UNWIRED
-DELETE,admin/amial/entitlements/matrix,admin.amial.entitlements.matrix.reset,App\Http\Controllers\Admin\EntitlementCenterController@resetCell,admin,,none,,,UNWIRED
-POST,admin/amial/entitlements/merchants/{id}/override,admin.amial.entitlements.merchant.override,App\Http\Controllers\Admin\EntitlementCenterController@setOverride,admin,,none,,,UNWIRED
-DELETE,admin/amial/entitlements/merchants/{id}/override/{overrideId},admin.amial.entitlements.merchant.override.remove,App\Http\Controllers\Admin\EntitlementCenterController@removeOverride,admin,,none,,,UNWIRED
-POST,admin/amial/evidence-requests/{kind}/{reference},admin.amial.evidence.withdraw,App\Http\Controllers\Admin\EvidenceRequestController@store,admin,,none,,,UNWIRED
-POST,admin/amial/fees,admin.amial.fees.store,App\Http\Controllers\Admin\FeeSchemeController@webStore,admin,,none,,,UNWIRED
-POST,admin/amial/fees/profit/distribution,admin.amial.fees.profit.distribution,App\Http\Controllers\Admin\FeeSchemeController@requestProfitDistribution,admin,,none,,,UNWIRED
-POST,admin/amial/fees/profit/distribution/{id}/decide,admin.amial.fees.profit.distribution.decide,App\Http\Controllers\Admin\FeeSchemeController@decideProfitDistribution,admin,,none,ApprovalService:directive,,INDIRECT
-POST,admin/amial/fees/profit/payment-record,admin.amial.fees.profit.payment-record,App\Http\Controllers\Admin\FeeSchemeController@recordProfitPayment,admin,,none,,,UNWIRED
-POST,admin/amial/fees/simulate,admin.amial.fees.simulate,App\Http\Controllers\Admin\FeeSchemeController@simulate,admin,,none,,,UNWIRED
-POST,admin/amial/fees/{id}/deactivate,admin.amial.fees.deactivate,App\Http\Controllers\Admin\FeeSchemeController@webDeactivate,admin,,none,,,UNWIRED
-POST,admin/amial/fx/rates,admin.amial.fx.rates.save,App\Http\Controllers\Admin\FxRateController@save,admin,,none,,,UNWIRED
-POST,admin/amial/hub/agents/daily/unlock,admin.amial.hub.agents.daily.unlock,App\Http\Controllers\Admin\AgentSupervisionController@dailyUnlock,admin,,none,AgentDailySettlementService:policy,,INDIRECT
-POST,admin/amial/hub/agents/daily/{ulid}/accept,admin.amial.hub.agents.daily.accept,App\Http\Controllers\Admin\AgentSupervisionController@dailyAccept,admin,,none,AgentDailySettlementService:policy,,INDIRECT
-POST,admin/amial/hub/agents/daily/{ulid}/reject,admin.amial.hub.agents.daily.reject,App\Http\Controllers\Admin\AgentSupervisionController@dailyReject,admin,,none,AgentDailySettlementService:policy,,INDIRECT
-POST,admin/amial/hub/agents/{id}/credit,admin.amial.hub.agents.credit,App\Http\Controllers\Admin\AdminHubController@agentCredit,admin,,none,,,UNWIRED
-POST,admin/amial/hub/finance/topup,admin.amial.hub.finance.topup,App\Http\Controllers\Admin\AdminHubController@adminTopup,admin,,none,PlatformTreasuryService:directive,,INDIRECT
-POST,admin/amial/hub/limits/tiers/{tier},admin.amial.hub.limits.tiers.update,App\Http\Controllers\Admin\UserLimitCenterController@updateTierPolicy,admin,,none,,,UNWIRED
-POST,admin/amial/hub/limits/users/{userId},admin.amial.hub.limits.users.update,App\Http\Controllers\Admin\UserLimitCenterController@update,admin,,none,,,UNWIRED
-POST,admin/amial/hub/plans,admin.amial.hub.plans.store,App\Http\Controllers\Admin\PlanCatalogController@store,admin,,none,,,UNWIRED
-POST,admin/amial/hub/plans/{plan},admin.amial.hub.plans.update,App\Http\Controllers\Admin\PlanCatalogController@update,admin,,none,,,UNWIRED
-POST,admin/amial/hub/plans/{plan}/toggle,admin.amial.hub.plans.toggle,App\Http\Controllers\Admin\PlanCatalogController@toggle,admin,,none,,,UNWIRED
-POST,admin/amial/hub/settings/flag,admin.amial.hub.settings.flag,App\Http\Controllers\Admin\AdminHubController@settingsToggle,admin,,none,,,UNWIRED
-POST,admin/amial/hub/settlements/{ulid}/approve,admin.amial.hub.settlements.approve,App\Http\Controllers\Admin\AdminHubController@settlementApprove,admin,,none,,,UNWIRED
-POST,admin/amial/hub/settlements/{ulid}/reject,admin.amial.hub.settlements.reject,App\Http\Controllers\Admin\AdminHubController@settlementReject,admin,,none,,,UNWIRED
-POST,admin/amial/hub/staff/{id}/toggle-active,admin.amial.hub.staff.toggle,App\Http\Controllers\Admin\AdminHubController@staffToggle,admin,,none,,,UNWIRED
-POST,admin/amial/hub/subscriptions/{merchantId}/extend,admin.amial.hub.subscriptions.extend,App\Http\Controllers\Admin\AdminHubController@subsExtend,admin,,none,,,UNWIRED
-POST,admin/amial/hub/subscriptions/{merchantId}/plan,admin.amial.hub.subscriptions.plan,App\Http\Controllers\Admin\AdminHubController@subsChangePlan,admin,,none,,,UNWIRED
-POST,admin/amial/hub/transfer,admin.amial.hub.transfer,App\Http\Controllers\Admin\AdminHubController@transfer,admin,,none,,,UNWIRED
-POST,admin/amial/hub/users/{id}/documents,admin.amial.hub.users.documents.upload,App\Http\Controllers\Admin\AdminHubController@uploadDocument,admin,,none,,,UNWIRED
-POST,admin/amial/hub/users/{id}/kyc,admin.amial.hub.users.kyc,App\Http\Controllers\Admin\AdminHubController@kycStatus,admin,,none,,,UNWIRED
-POST,admin/amial/hub/users/{id}/profile,admin.amial.hub.users.profile.update,App\Http\Controllers\Admin\AdminHubController@updateProfile,admin,,none,,,UNWIRED
-POST,admin/amial/hub/users/{id}/toggle-active,admin.amial.hub.users.toggle-active,App\Http\Controllers\Admin\AdminHubController@toggleActive,admin,,none,,,UNWIRED
-POST,admin/amial/hub/zones/operational-policy,admin.amial.hub.zones.operational-policy.update,App\Http\Controllers\Admin\ZoneControlController@updateOperationalPolicy,admin,,none,,,UNWIRED
-POST,admin/amial/hub/zones/users/{id}/reassign,admin.amial.hub.zones.reassign,App\Http\Controllers\Admin\ZoneControlController@reassign,admin,,none,,,UNWIRED
-POST,admin/amial/hub/{slug}/users,admin.amial.hub.users.store,App\Http\Controllers\Api\V1\Auth\AccountOpeningBoundaryController@operator,admin,,none,,,UNWIRED
-POST,admin/amial/invoices/{id}/cancel,admin.amial.invoices.cancel,App\Http\Controllers\Admin\MerchantInvoiceCenterController@cancel,admin,,none,,,UNWIRED
-POST,admin/amial/kyc/center/accounts/{id}/agent-operating-profile,admin.amial.kyc.center.agent-decision,App\Http\Controllers\Admin\UnifiedVerificationCenterController@decideAgent,admin,,none,,,UNWIRED
-POST,admin/amial/kyc/center/accounts/{id}/ai,admin.amial.kyc.center.ai.run,App\Http\Controllers\Admin\KycAiReviewController@run,admin,,none,,,UNWIRED
-POST,admin/amial/kyc/center/accounts/{id}/decision,admin.amial.kyc.center.decision,App\Http\Controllers\Admin\UnifiedVerificationCenterController@decide,admin,,none,,,UNWIRED
-POST,admin/amial/kyc/center/accounts/{id}/merchant-verification,admin.amial.kyc.center.merchant-decision,App\Http\Controllers\Admin\UnifiedVerificationCenterController@decideMerchant,admin,,none,,,UNWIRED
-POST,admin/amial/kyc/changes/open,admin.amial.kyc.changes.open,App\Http\Controllers\Admin\ProfileChangeRequestController@open,admin,,none,,,UNWIRED
-POST,admin/amial/kyc/changes/{id}/decide,admin.amial.kyc.changes.decide,App\Http\Controllers\Admin\ProfileChangeRequestController@decide,admin,,none,,,UNWIRED
-POST,admin/amial/kyc/documents/{id}/approve,admin.amial.kyc.approve,App\Http\Controllers\Api\V1\Amial\KycDocumentController@approve,admin,,none,,,UNWIRED
-POST,admin/amial/kyc/documents/{id}/fields,admin.amial.kyc.fields,App\Http\Controllers\Api\V1\Amial\KycDocumentController@confirmFields,admin,,none,,,UNWIRED
-POST,admin/amial/kyc/documents/{id}/reject,admin.amial.kyc.reject,App\Http\Controllers\Api\V1\Amial\KycDocumentController@reject,admin,,none,,,UNWIRED
-POST,admin/amial/kyc/documents/{id}/reread,admin.amial.kyc.reread,App\Http\Controllers\Api\V1\Amial\KycDocumentController@reread,admin,,none,,,UNWIRED
-POST,admin/amial/kyc/residence/{verificationId}/decision,admin.amial.kyc.residence.decision,App\Http\Controllers\Admin\KycResidenceAdminController@decide,admin,,none,,,UNWIRED
-POST,admin/amial/kyc/restricted/users/{userId}/in-person-verify,admin.amial.kyc.restricted.in-person-verify,App\Http\Controllers\Admin\KycRestrictedReviewController@verifyInPerson,admin,,none,,,UNWIRED
-POST,admin/amial/kyc/users/{id}/activate,admin.amial.kyc.activate,App\Http\Controllers\Api\V1\Amial\KycDocumentController@activateAccount,admin,,none,,,UNWIRED
-POST,admin/amial/ledger/reconciliation/run,admin.amial.ledger.reconciliation.run,App\Http\Controllers\Admin\LedgerCenterController@runReconciliation,admin,,none,,,UNWIRED
-POST,admin/amial/legal,admin.amial.legal.store,App\Http\Controllers\Admin\LegalTermsController@webStore,admin,,none,,,UNWIRED
+POST,admin/amial/agents/{userId}/approve,admin.amial.agents.approve,App\Http\Controllers\Admin\AdminAgentNetworkController@approve,admin,platform.customers.freeze,none,,,UNWIRED
+PUT,admin/amial/agents/{userId}/limits,admin.amial.agents.limits,App\Http\Controllers\Admin\AdminAgentNetworkController@updateLimits,admin,platform.money.move,none,,,UNWIRED
+POST,admin/amial/agents/{userId}/suspend,admin.amial.agents.suspend,App\Http\Controllers\Admin\AdminAgentNetworkController@suspend,admin,platform.customers.freeze,none,,,UNWIRED
+POST,admin/amial/aml/alerts/{ulid}/resolve,admin.amial.aml.alerts.resolve,App\Http\Controllers\Admin\AdminAmlController@resolveAlert,admin,platform.aml.investigate,none,,,UNWIRED
+POST,admin/amial/aml/flagged/{ulid}/approve,admin.amial.aml.flagged.approve,App\Http\Controllers\Admin\AdminAmlController@approveFlagged,admin,platform.aml.decide,none,,,UNWIRED
+POST,admin/amial/aml/flagged/{ulid}/reject,admin.amial.aml.flagged.reject,App\Http\Controllers\Admin\AdminAmlController@rejectFlagged,admin,platform.aml.decide,none,,,UNWIRED
+POST,admin/amial/aml/investigations,admin.amial.aml.investigations.open,App\Http\Controllers\Admin\AdminAmlController@openInvestigation,admin,platform.aml.investigate,none,,,UNWIRED
+POST,admin/amial/aml/investigations/{id}/action,admin.amial.aml.investigations.action,App\Http\Controllers\Admin\AdminAmlController@investigationAction,admin,platform.aml.decide,none,,,UNWIRED
+POST,admin/amial/aml/investigations/{id}/close,admin.amial.aml.investigations.close,App\Http\Controllers\Admin\AdminAmlController@closeInvestigation,admin,platform.aml.decide,none,,,UNWIRED
+POST,admin/amial/aml/investigations/{id}/evidence,admin.amial.aml.investigations.evidence,App\Http\Controllers\Admin\AdminAmlController@investigationEvidence,admin,platform.aml.investigate,none,,,UNWIRED
+POST,admin/amial/aml/investigations/{id}/reopen,admin.amial.aml.investigations.reopen,App\Http\Controllers\Admin\AdminAmlController@reopenInvestigation,admin,platform.aml.decide,none,,,UNWIRED
+POST,admin/amial/aml/investigations/{id}/str,admin.amial.aml.investigations.str,App\Http\Controllers\Admin\AdminAmlController@generateStr,admin,platform.aml.investigate,none,,,UNWIRED
+POST,admin/amial/aml/reports/ctr,admin.amial.aml.reports.ctr,App\Http\Controllers\Admin\AdminAmlController@generateCtr,admin,platform.aml.investigate,none,,,UNWIRED
+POST,admin/amial/aml/reports/{id}/submit,admin.amial.aml.reports.submit,App\Http\Controllers\Admin\AdminAmlController@submitReport,admin,platform.aml.decide,none,,,UNWIRED
+PATCH,admin/amial/aml/rules/{id},admin.amial.aml.rules.update,App\Http\Controllers\Admin\AdminAmlController@updateRule,admin,platform.aml.decide,none,,,UNWIRED
+POST,admin/amial/aml/rules/{id}/toggle,admin.amial.aml.rules.toggle,App\Http\Controllers\Admin\AdminAmlController@toggleRule,admin,platform.aml.decide,none,,,UNWIRED
+POST,admin/amial/aml/sanctions/{id}/review,admin.amial.aml.sanctions.review,App\Http\Controllers\Admin\AdminAmlController@reviewSanction,admin,platform.aml.decide,none,,,UNWIRED
+POST,admin/amial/aml/users/{userId}/override,admin.amial.aml.users.override,App\Http\Controllers\Admin\AdminAmlController@setUserOverride,admin,platform.aml.decide,none,,,UNWIRED
+POST,admin/amial/catalog,admin.amial.catalog.store,App\Http\Controllers\Admin\ProductCatalogCenterController@store,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/amial/catalog/images,admin.amial.catalog.images,App\Http\Controllers\Admin\ProductCatalogCenterController@uploadImage,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/amial/catalog/import,admin.amial.catalog.import,App\Http\Controllers\Admin\ProductCatalogCenterController@import,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/amial/catalog/{id}/review,admin.amial.catalog.review,App\Http\Controllers\Admin\ProductCatalogCenterController@review,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/amial/charity/campaigns/{ulid}/approve,admin.amial.charity.campaigns.approve,App\Http\Controllers\Admin\AdminCharityController@approveCampaign,admin,platform.approvals.decide platform.transactions.view,none,,,UNWIRED
+POST,admin/amial/charity/campaigns/{ulid}/archive,admin.amial.charity.campaigns.archive,App\Http\Controllers\Admin\AdminCharityController@archiveCampaign,admin,platform.approvals.decide platform.transactions.view,none,,,UNWIRED
+POST,admin/amial/charity/campaigns/{ulid}/cancel,admin.amial.charity.campaigns.cancel,App\Http\Controllers\Admin\AdminCharityController@cancelCampaign,admin,platform.approvals.decide platform.transactions.view,none,,,UNWIRED
+POST,admin/amial/charity/campaigns/{ulid}/close,admin.amial.charity.campaigns.close,App\Http\Controllers\Admin\AdminCharityController@closeCampaign,admin,platform.approvals.decide platform.transactions.view,none,,,UNWIRED
+POST,admin/amial/charity/campaigns/{ulid}/delete,admin.amial.charity.campaigns.delete,App\Http\Controllers\Admin\AdminCharityController@deleteCampaign,admin,platform.approvals.decide platform.transactions.view,none,,,UNWIRED
+POST,admin/amial/charity/campaigns/{ulid}/pause,admin.amial.charity.campaigns.pause,App\Http\Controllers\Admin\AdminCharityController@pauseCampaign,admin,platform.approvals.decide platform.transactions.view,none,,,UNWIRED
+POST,admin/amial/charity/campaigns/{ulid}/reject,admin.amial.charity.campaigns.reject,App\Http\Controllers\Admin\AdminCharityController@rejectCampaign,admin,platform.approvals.decide platform.transactions.view,none,,,UNWIRED
+POST,admin/amial/charity/campaigns/{ulid}/submit,admin.amial.charity.campaigns.submit,App\Http\Controllers\Admin\AdminCharityController@submitCampaignDraft,admin,platform.approvals.decide platform.transactions.view,none,,,UNWIRED
+POST,admin/amial/charity/donations/{ulid}/refund,admin.amial.charity.donations.refund,App\Http\Controllers\Admin\AdminCharityController@refundDonation,admin,platform.money.move platform.transactions.view,none,,,UNWIRED
+POST,admin/amial/charity/organizations,admin.amial.charity.orgs.create,App\Http\Controllers\Admin\AdminCharityController@createOrg,admin,platform.approvals.decide platform.transactions.view,none,,,UNWIRED
+POST,admin/amial/charity/organizations/{orgUlid}/campaigns,admin.amial.charity.campaigns.create,App\Http\Controllers\Admin\AdminCharityController@createCampaign,admin,platform.approvals.decide platform.transactions.view,none,,,UNWIRED
+POST,admin/amial/charity/organizations/{ulid}/reject,admin.amial.charity.orgs.reject,App\Http\Controllers\Admin\AdminCharityController@rejectOrg,admin,platform.approvals.decide platform.transactions.view,none,,,UNWIRED
+POST,admin/amial/charity/organizations/{ulid}/suspend,admin.amial.charity.orgs.suspend,App\Http\Controllers\Admin\AdminCharityController@suspendOrg,admin,platform.approvals.decide platform.transactions.view,none,,,UNWIRED
+POST,admin/amial/charity/organizations/{ulid}/verify,admin.amial.charity.orgs.verify,App\Http\Controllers\Admin\AdminCharityController@verifyOrg,admin,platform.approvals.decide platform.transactions.view,none,,,UNWIRED
+POST,admin/amial/charity/settlements/generate,admin.amial.charity.settlements.generate,App\Http\Controllers\Admin\AdminCharityController@generateSettlement,admin,platform.money.move platform.transactions.view,none,,,UNWIRED
+POST,admin/amial/charity/settlements/{ulid}/payout,admin.amial.charity.settlements.payout,App\Http\Controllers\Admin\AdminCharityController@payoutSettlement,admin,platform.money.move platform.transactions.view,none,,,UNWIRED
+POST,admin/amial/charity/settlements/{ulid}/transferred,admin.amial.charity.settlements.transferred,App\Http\Controllers\Admin\AdminCharityController@markTransferred,admin,platform.money.move platform.transactions.view,none,,,UNWIRED
+POST,admin/amial/charity/uploads,admin.amial.charity.uploads,App\Http\Controllers\Admin\AdminCharityController@uploadImage,admin,platform.approvals.decide platform.transactions.view,none,,,UNWIRED
+POST,admin/amial/control-center/approvals/{id},admin.amial.control-center.approvals.decide,App\Http\Controllers\Admin\ControlCenterController@decide,admin,platform.control.approve,none,,,UNWIRED
+POST,admin/amial/control-center/approvals/{id}/cancel,admin.amial.control-center.approvals.cancel,App\Http\Controllers\Admin\ControlCenterController@cancel,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/amial/control-center/features/{key},admin.amial.control-center.features.change,App\Http\Controllers\Admin\ControlCenterController@change,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/amial/control-center/governance,admin.amial.control-center.governance.change,App\Http\Controllers\Admin\ControlCenterController@changeGovernance,admin,platform.settings.update,none,OwnerGovernanceService:directive,,INDIRECT
+POST,admin/amial/customer/{id}/action,admin.amial.customer.action,App\Http\Controllers\Admin\CustomerCenterController@act,admin,platform.customers.view,none,,,UNWIRED
+POST,admin/amial/email-center/challenges/{challengeId}/revoke,admin.amial.email-center.challenges.revoke,App\Http\Controllers\Admin\EmailVerificationCenterController@revoke,admin,platform.email.manage,none,,,UNWIRED
+POST,admin/amial/entitlements/matrix,admin.amial.entitlements.matrix.set,App\Http\Controllers\Admin\EntitlementCenterController@setCell,admin,platform.settings.manage,none,,,UNWIRED
+DELETE,admin/amial/entitlements/matrix,admin.amial.entitlements.matrix.reset,App\Http\Controllers\Admin\EntitlementCenterController@resetCell,admin,platform.settings.manage,none,,,UNWIRED
+POST,admin/amial/entitlements/merchants/{id}/override,admin.amial.entitlements.merchant.override,App\Http\Controllers\Admin\EntitlementCenterController@setOverride,admin,platform.settings.manage,none,,,UNWIRED
+DELETE,admin/amial/entitlements/merchants/{id}/override/{overrideId},admin.amial.entitlements.merchant.override.remove,App\Http\Controllers\Admin\EntitlementCenterController@removeOverride,admin,platform.settings.manage,none,,,UNWIRED
+POST,admin/amial/evidence-requests/{kind}/{reference},admin.amial.evidence.withdraw,App\Http\Controllers\Admin\EvidenceRequestController@store,admin,platform.money.move,none,,,UNWIRED
+POST,admin/amial/fees,admin.amial.fees.store,App\Http\Controllers\Admin\FeeSchemeController@webStore,admin,platform.fees.update,none,,,UNWIRED
+POST,admin/amial/fees/profit/distribution,admin.amial.fees.profit.distribution,App\Http\Controllers\Admin\FeeSchemeController@requestProfitDistribution,admin,platform.fees.view platform.money.view platform.treasury.issue,none,,,UNWIRED
+POST,admin/amial/fees/profit/distribution/{id}/decide,admin.amial.fees.profit.distribution.decide,App\Http\Controllers\Admin\FeeSchemeController@decideProfitDistribution,admin,platform.approvals.decide platform.fees.view platform.money.view platform.treasury.issue,none,ApprovalService:directive,,INDIRECT
+POST,admin/amial/fees/profit/payment-record,admin.amial.fees.profit.payment-record,App\Http\Controllers\Admin\FeeSchemeController@recordProfitPayment,admin,platform.fees.view platform.money.view platform.treasury.issue,none,,,UNWIRED
+POST,admin/amial/fees/simulate,admin.amial.fees.simulate,App\Http\Controllers\Admin\FeeSchemeController@simulate,admin,platform.fees.update,none,,,UNWIRED
+POST,admin/amial/fees/{id}/deactivate,admin.amial.fees.deactivate,App\Http\Controllers\Admin\FeeSchemeController@webDeactivate,admin,platform.fees.update,none,,,UNWIRED
+POST,admin/amial/fx/rates,admin.amial.fx.rates.save,App\Http\Controllers\Admin\FxRateController@save,admin,platform.money.move,none,,,UNWIRED
+POST,admin/amial/hub/agents/daily/unlock,admin.amial.hub.agents.daily.unlock,App\Http\Controllers\Admin\AgentSupervisionController@dailyUnlock,admin,platform.settlements.decide,none,AgentDailySettlementService:policy,,INDIRECT
+POST,admin/amial/hub/agents/daily/{ulid}/accept,admin.amial.hub.agents.daily.accept,App\Http\Controllers\Admin\AgentSupervisionController@dailyAccept,admin,platform.settlements.decide,none,AgentDailySettlementService:policy,,INDIRECT
+POST,admin/amial/hub/agents/daily/{ulid}/reject,admin.amial.hub.agents.daily.reject,App\Http\Controllers\Admin\AgentSupervisionController@dailyReject,admin,platform.settlements.decide,none,AgentDailySettlementService:policy,,INDIRECT
+POST,admin/amial/hub/agents/{id}/credit,admin.amial.hub.agents.credit,App\Http\Controllers\Admin\AdminHubController@agentCredit,admin,platform.treasury.issue,none,,,UNWIRED
+POST,admin/amial/hub/finance/topup,admin.amial.hub.finance.topup,App\Http\Controllers\Admin\AdminHubController@adminTopup,admin,platform.treasury.issue,none,PlatformTreasuryService:directive,,INDIRECT
+POST,admin/amial/hub/limits/tiers/{tier},admin.amial.hub.limits.tiers.update,App\Http\Controllers\Admin\UserLimitCenterController@updateTierPolicy,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/amial/hub/limits/users/{userId},admin.amial.hub.limits.users.update,App\Http\Controllers\Admin\UserLimitCenterController@update,admin,platform.customers.limits.update,none,,,UNWIRED
+POST,admin/amial/hub/plans,admin.amial.hub.plans.store,App\Http\Controllers\Admin\PlanCatalogController@store,admin,platform.settings.manage,none,,,UNWIRED
+POST,admin/amial/hub/plans/{plan},admin.amial.hub.plans.update,App\Http\Controllers\Admin\PlanCatalogController@update,admin,platform.settings.manage,none,,,UNWIRED
+POST,admin/amial/hub/plans/{plan}/toggle,admin.amial.hub.plans.toggle,App\Http\Controllers\Admin\PlanCatalogController@toggle,admin,platform.settings.manage,none,,,UNWIRED
+POST,admin/amial/hub/settings/flag,admin.amial.hub.settings.flag,App\Http\Controllers\Admin\AdminHubController@settingsToggle,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/amial/hub/settlements/{ulid}/approve,admin.amial.hub.settlements.approve,App\Http\Controllers\Admin\AdminHubController@settlementApprove,admin,platform.settlements.decide,none,,,UNWIRED
+POST,admin/amial/hub/settlements/{ulid}/reject,admin.amial.hub.settlements.reject,App\Http\Controllers\Admin\AdminHubController@settlementReject,admin,platform.settlements.decide,none,,,UNWIRED
+POST,admin/amial/hub/staff/{id}/toggle-active,admin.amial.hub.staff.toggle,App\Http\Controllers\Admin\AdminHubController@staffToggle,admin,platform.staff.manage,none,,,UNWIRED
+POST,admin/amial/hub/subscriptions/{merchantId}/extend,admin.amial.hub.subscriptions.extend,App\Http\Controllers\Admin\AdminHubController@subsExtend,admin,platform.settings.manage,none,,,UNWIRED
+POST,admin/amial/hub/subscriptions/{merchantId}/plan,admin.amial.hub.subscriptions.plan,App\Http\Controllers\Admin\AdminHubController@subsChangePlan,admin,platform.settings.manage,none,,,UNWIRED
+POST,admin/amial/hub/transfer,admin.amial.hub.transfer,App\Http\Controllers\Admin\AdminHubController@transfer,admin,platform.treasury.issue,none,,,UNWIRED
+POST,admin/amial/hub/users/{id}/documents,admin.amial.hub.users.documents.upload,App\Http\Controllers\Admin\AdminHubController@uploadDocument,admin,platform.customers.kyc.request,none,,,UNWIRED
+POST,admin/amial/hub/users/{id}/kyc,admin.amial.hub.users.kyc,App\Http\Controllers\Admin\AdminHubController@kycStatus,admin,platform.approvals.decide,none,,,UNWIRED
+POST,admin/amial/hub/users/{id}/profile,admin.amial.hub.users.profile.update,App\Http\Controllers\Admin\AdminHubController@updateProfile,admin,platform.customers.lifecycle.manage,none,,,UNWIRED
+POST,admin/amial/hub/users/{id}/toggle-active,admin.amial.hub.users.toggle-active,App\Http\Controllers\Admin\AdminHubController@toggleActive,admin,platform.customers.freeze,none,,,UNWIRED
+POST,admin/amial/hub/zones/operational-policy,admin.amial.hub.zones.operational-policy.update,App\Http\Controllers\Admin\ZoneControlController@updateOperationalPolicy,admin,platform.zones.policy.update,none,,,UNWIRED
+POST,admin/amial/hub/zones/users/{id}/reassign,admin.amial.hub.zones.reassign,App\Http\Controllers\Admin\ZoneControlController@reassign,admin,platform.zones.override,none,,,UNWIRED
+POST,admin/amial/hub/{slug}/users,admin.amial.hub.users.store,App\Http\Controllers\Api\V1\Auth\AccountOpeningBoundaryController@operator,admin,platform.customers.lifecycle.manage,none,,,UNWIRED
+POST,admin/amial/invoices/{id}/cancel,admin.amial.invoices.cancel,App\Http\Controllers\Admin\MerchantInvoiceCenterController@cancel,admin,platform.money.move,none,,,UNWIRED
+POST,admin/amial/kyc/center/accounts/{id}/agent-operating-profile,admin.amial.kyc.center.agent-decision,App\Http\Controllers\Admin\UnifiedVerificationCenterController@decideAgent,admin,platform.approvals.decide platform.customers.freeze platform.customers.kyc.view,none,,,UNWIRED
+POST,admin/amial/kyc/center/accounts/{id}/ai,admin.amial.kyc.center.ai.run,App\Http\Controllers\Admin\KycAiReviewController@run,admin,platform.customers.freeze platform.customers.kyc.view,none,,,UNWIRED
+POST,admin/amial/kyc/center/accounts/{id}/decision,admin.amial.kyc.center.decision,App\Http\Controllers\Admin\UnifiedVerificationCenterController@decide,admin,platform.approvals.decide platform.customers.kyc.view,none,,,UNWIRED
+POST,admin/amial/kyc/center/accounts/{id}/merchant-verification,admin.amial.kyc.center.merchant-decision,App\Http\Controllers\Admin\UnifiedVerificationCenterController@decideMerchant,admin,platform.approvals.decide platform.customers.kyc.view platform.merchants.compliance,none,,,UNWIRED
+POST,admin/amial/kyc/changes/open,admin.amial.kyc.changes.open,App\Http\Controllers\Admin\ProfileChangeRequestController@open,admin,platform.customers.kyc.request,none,,,UNWIRED
+POST,admin/amial/kyc/changes/{id}/decide,admin.amial.kyc.changes.decide,App\Http\Controllers\Admin\ProfileChangeRequestController@decide,admin,platform.approvals.decide platform.customers.kyc.view,none,,,UNWIRED
+POST,admin/amial/kyc/documents/{id}/approve,admin.amial.kyc.approve,App\Http\Controllers\Api\V1\Amial\KycDocumentController@approve,admin,platform.customers.freeze platform.customers.kyc.view,none,,,UNWIRED
+POST,admin/amial/kyc/documents/{id}/fields,admin.amial.kyc.fields,App\Http\Controllers\Api\V1\Amial\KycDocumentController@confirmFields,admin,platform.customers.freeze platform.customers.kyc.view,none,,,UNWIRED
+POST,admin/amial/kyc/documents/{id}/reject,admin.amial.kyc.reject,App\Http\Controllers\Api\V1\Amial\KycDocumentController@reject,admin,platform.customers.freeze platform.customers.kyc.view,none,,,UNWIRED
+POST,admin/amial/kyc/documents/{id}/reread,admin.amial.kyc.reread,App\Http\Controllers\Api\V1\Amial\KycDocumentController@reread,admin,platform.customers.freeze platform.customers.kyc.view,none,,,UNWIRED
+POST,admin/amial/kyc/residence/{verificationId}/decision,admin.amial.kyc.residence.decision,App\Http\Controllers\Admin\KycResidenceAdminController@decide,admin,platform.customers.freeze platform.customers.kyc.view,none,,,UNWIRED
+POST,admin/amial/kyc/restricted/users/{userId}/in-person-verify,admin.amial.kyc.restricted.in-person-verify,App\Http\Controllers\Admin\KycRestrictedReviewController@verifyInPerson,admin,platform.customers.kyc.restricted.decide platform.customers.kyc.restricted.view platform.customers.kyc.view,none,,,UNWIRED
+POST,admin/amial/kyc/users/{id}/activate,admin.amial.kyc.activate,App\Http\Controllers\Api\V1\Amial\KycDocumentController@activateAccount,admin,platform.approvals.decide platform.customers.kyc.view,none,,,UNWIRED
+POST,admin/amial/ledger/reconciliation/run,admin.amial.ledger.reconciliation.run,App\Http\Controllers\Admin\LedgerCenterController@runReconciliation,admin,platform.audit.view platform.ops.retry,none,,,UNWIRED
+POST,admin/amial/legal,admin.amial.legal.store,App\Http\Controllers\Admin\LegalTermsController@webStore,admin,platform.settings.manage,none,,,UNWIRED
 POST,admin/amial/locale,admin.amial.locale,Closure,admin,,none,,,UNWIRED
-POST,admin/amial/merchant-center/{id}/access,admin.amial.merchant-center.access.grant,App\Http\Controllers\Admin\MerchantCenterController@grantAccess,admin,,none,,,UNWIRED
-DELETE,admin/amial/merchant-center/{id}/access/{grantId},admin.amial.merchant-center.access.revoke,App\Http\Controllers\Admin\MerchantCenterController@revokeAccess,admin,,none,,,UNWIRED
-POST,admin/amial/merchant-center/{id}/devices/{deviceId}/toggle,admin.amial.merchant-center.device.toggle,App\Http\Controllers\Admin\MerchantCenterController@toggleDevice,admin,,none,,,UNWIRED
-POST,admin/amial/merchant-center/{id}/freeze,admin.amial.merchant-center.freeze,App\Http\Controllers\Admin\MerchantCenterController@toggleFreeze,admin,,none,,,UNWIRED
-POST,admin/amial/merchant-center/{id}/note,admin.amial.merchant-center.note,App\Http\Controllers\Admin\MerchantCenterController@addNote,admin,,none,,,UNWIRED
-POST,admin/amial/merchant-center/{id}/plan,admin.amial.merchant-center.plan,App\Http\Controllers\Admin\MerchantCenterController@changePlan,admin,,none,,,UNWIRED
-POST,admin/amial/merchant-center/{id}/revoke-sessions,admin.amial.merchant-center.sessions.revoke,App\Http\Controllers\Admin\MerchantCenterController@revokeSessions,admin,,none,,,UNWIRED
-POST,admin/amial/merchant-center/{id}/risk-tier,admin.amial.merchant-center.risk.tier,App\Http\Controllers\Admin\MerchantCenterController@setRiskTier,admin,,none,,,UNWIRED
-POST,admin/amial/merchant-center/{id}/staff/{posId}/disable,admin.amial.merchant-center.staff.disable,App\Http\Controllers\Admin\MerchantCenterController@disableStaff,admin,,none,,,UNWIRED
-POST,admin/amial/merchant-center/{id}/ticket,admin.amial.merchant-center.ticket,App\Http\Controllers\Admin\MerchantCenterController@openTicket,admin,,none,,,UNWIRED
-POST,admin/amial/merchant-payouts/{ulid}/approve,admin.amial.merchant-payouts.approve,App\Http\Controllers\Admin\AdminMerchantPayoutController@approve,admin,,none,,,UNWIRED
-POST,admin/amial/merchant-payouts/{ulid}/mark-paid,admin.amial.merchant-payouts.mark-paid,App\Http\Controllers\Admin\AdminMerchantPayoutController@markPaid,admin,,none,,,UNWIRED
-POST,admin/amial/merchant-payouts/{ulid}/reject,admin.amial.merchant-payouts.reject,App\Http\Controllers\Admin\AdminMerchantPayoutController@reject,admin,,none,,,UNWIRED
-POST,admin/amial/merchants/verification/{id}/approve,admin.amial.merchants.verification.approve,App\Http\Controllers\Admin\MerchantVerificationAdminController@approve,admin,,none,,,UNWIRED
-POST,admin/amial/merchants/verification/{id}/identity-lookup,admin.amial.merchants.verification.identity-lookup,App\Http\Controllers\Admin\MerchantVerificationAdminController@lookupIdentity,admin,,none,,,UNWIRED
-POST,admin/amial/merchants/verification/{id}/reject,admin.amial.merchants.verification.reject,App\Http\Controllers\Admin\MerchantVerificationAdminController@reject,admin,,none,,,UNWIRED
-POST,admin/amial/merchants/verification/{id}/resubmit,admin.amial.merchants.verification.resubmit,App\Http\Controllers\Admin\MerchantVerificationAdminController@requestResubmission,admin,,none,,,UNWIRED
-PUT,admin/amial/merchants/{userId}/tier,admin.amial.merchants.tier,App\Http\Controllers\Admin\AdminMerchantRiskController@setTier,admin,,none,,,UNWIRED
-POST,admin/amial/merchants/{userId}/verify,admin.amial.merchants.verify,App\Http\Controllers\Admin\AdminMerchantRiskController@verify,admin,,none,,,UNWIRED
-POST,admin/amial/operations/{area}/policy,admin.amial.operations.policy,App\Http\Controllers\Admin\OperationsDeskController@policy,admin,,directive,OperationControl:directive OwnerDirectiveService:directive,operation.reject.,WIRED
-POST,admin/amial/operations/{area}/records/{id},admin.amial.operations.note,App\Http\Controllers\Admin\OperationsDeskController@note,admin,,none,OperationControl:directive,,INDIRECT
-POST,admin/amial/ops/operators,admin.amial.ops.operators.store,App\Http\Controllers\Admin\OperatorRolesController@store,admin,,none,,,UNWIRED
-POST,admin/amial/ops/pdf-doctor,admin.amial.ops.pdf-doctor,App\Http\Controllers\Admin\OpsConsoleController@pdfDoctor,admin,,none,,,UNWIRED
-POST,admin/amial/ops/retry,admin.amial.ops.retry,App\Http\Controllers\Admin\OpsConsoleController@retry,admin,,none,,,UNWIRED
-POST,admin/amial/ops/roles/{userId},admin.amial.ops.roles.update,App\Http\Controllers\Admin\OperatorRolesController@update,admin,,none,,,UNWIRED
-POST,admin/amial/otp/close-door,admin.amial.otp.close-door,App\Http\Controllers\Admin\OtpCenterController@closeDoor,admin,,none,,,UNWIRED
-POST,admin/amial/otp/numbers,admin.amial.otp.numbers.store,App\Http\Controllers\Admin\OtpCenterController@store,admin,,none,,,UNWIRED
-POST,admin/amial/otp/numbers/{id}/toggle,admin.amial.otp.numbers.toggle,App\Http\Controllers\Admin\OtpCenterController@toggle,admin,,none,,,UNWIRED
-POST,admin/amial/otp/policy,admin.amial.otp.policy.update,App\Http\Controllers\Admin\OtpCenterController@updatePolicy,admin,,none,,,UNWIRED
-POST,admin/amial/otp/providers/{channel}/{key},admin.amial.otp.providers.update,App\Http\Controllers\Admin\OtpCenterController@updateProvider,admin,,none,,,UNWIRED
-POST,admin/amial/otp/test-send,admin.amial.otp.test-send,App\Http\Controllers\Admin\OtpCenterController@testSend,admin,,none,,,UNWIRED
-POST,admin/amial/partner-settlements/{id}/approve,admin.amial.partner-settlements.approve,App\Http\Controllers\Api\V1\Amial\SettlementController@approve,admin,,none,,,UNWIRED
-POST,admin/amial/partner-settlements/{id}/cancel,admin.amial.partner-settlements.cancel,App\Http\Controllers\Api\V1\Amial\SettlementController@cancel,admin,,none,,,UNWIRED
-POST,admin/amial/partner-settlements/{id}/complete,admin.amial.partner-settlements.complete,App\Http\Controllers\Api\V1\Amial\SettlementController@complete,admin,,none,,,UNWIRED
-POST,admin/amial/partner-settlements/{id}/process,admin.amial.partner-settlements.process,App\Http\Controllers\Api\V1\Amial\SettlementController@process,admin,,none,,,UNWIRED
-POST,admin/amial/partner-settlements/{id}/reject,admin.amial.partner-settlements.reject,App\Http\Controllers\Api\V1\Amial\SettlementController@reject,admin,,none,,,UNWIRED
-POST,admin/amial/partner-settlements/{id}/submit,admin.amial.partner-settlements.submit,App\Http\Controllers\Api\V1\Amial\SettlementController@submit,admin,,none,,,UNWIRED
-POST,admin/amial/recovery-evidence/{kind}/{reference},admin.amial.evidence.recovery,App\Http\Controllers\Admin\EvidenceRequestController@store,admin,,none,,,UNWIRED
-POST,admin/amial/recovery/{ulid}/approve,admin.amial.recovery.approve,App\Http\Controllers\Admin\AccountRecoveryController@webApprove,admin,,none,,,UNWIRED
-POST,admin/amial/recovery/{ulid}/reject,admin.amial.recovery.reject,App\Http\Controllers\Admin\AccountRecoveryController@webReject,admin,,none,,,UNWIRED
-POST,admin/amial/registration-dossiers,admin.amial.registration-dossiers.store,App\Http\Controllers\Admin\RegistrationDossierController@store,admin,,none,,,UNWIRED
-POST,admin/amial/reporting-center/digest,admin.amial.reporting-center.digest,App\Http\Controllers\Admin\ReportOperationsController@digest,admin,,none,,,UNWIRED
-POST,admin/amial/reporting-center/liquidity-watch,admin.amial.reporting-center.watch,App\Http\Controllers\Admin\ReportOperationsController@watch,admin,,none,,,UNWIRED
-POST,admin/amial/reporting-center/match-now,admin.amial.reporting-center.match-now,App\Http\Controllers\Admin\ReportOperationsController@matchNow,admin,,none,,,UNWIRED
-POST,admin/amial/reporting-center/reviews,admin.amial.reporting-center.reviews,App\Http\Controllers\Admin\ReportOperationsController@review,admin,,none,,,UNWIRED
-POST,admin/amial/review-queue/{area},admin.amial.review.save,App\Http\Controllers\Admin\ReviewQueueController@save,admin,,directive,OwnerDirectiveService:directive,review.,WIRED
-POST,admin/amial/review-queue/{area}/{id}/decision,admin.amial.review.decide,App\Http\Controllers\Admin\ReviewQueueController@decide,admin,,directive,FourEyesService:directive OwnerDirectiveService:directive,review.,WIRED
-POST,admin/amial/runtime-settings,admin.amial.runtime-settings.update,App\Http\Controllers\Admin\RuntimeSettingsController@update,admin,,none,,,UNWIRED
-POST,admin/amial/runtime-settings/test-alert,admin.amial.runtime-settings.test-alert,App\Http\Controllers\Admin\RuntimeSettingsController@testAlert,admin,,none,,,UNWIRED
-POST,admin/amial/safe-payments/{ulid}/partial,admin.amial.safe-payments.partial,App\Http\Controllers\Admin\AdminSafePaymentController@resolvePartial,admin,,none,FourEyesService:directive,,INDIRECT
-POST,admin/amial/safe-payments/{ulid}/partial-preview,admin.amial.safe-payments.partial-preview,App\Http\Controllers\Admin\AdminSafePaymentController@previewPartial,admin,,none,,,UNWIRED
-POST,admin/amial/safe-payments/{ulid}/refund,admin.amial.safe-payments.refund,App\Http\Controllers\Admin\AdminSafePaymentController@resolveRefund,admin,,none,FourEyesService:directive,,INDIRECT
-POST,admin/amial/safe-payments/{ulid}/release,admin.amial.safe-payments.release,App\Http\Controllers\Admin\AdminSafePaymentController@resolveRelease,admin,,none,FourEyesService:directive,,INDIRECT
-POST,admin/amial/saher/findings/{id}/quarantine,admin.amial.saher.quarantine,App\Http\Controllers\Admin\SaherAutoFixController@quarantine,admin,,none,,,UNWIRED
-POST,admin/amial/saher/findings/{id}/quarantine/unblock,admin.amial.saher.quarantine.unblock,App\Http\Controllers\Admin\SaherAutoFixController@release,admin,,none,,,UNWIRED
-POST,admin/amial/saher/findings/{id}/remediation,admin.amial.saher.remediation.open,App\Http\Controllers\Admin\SaherRemediationController@open,admin,,none,,,UNWIRED
-POST,admin/amial/saher/findings/{id}/rule,admin.amial.saher.rule,App\Http\Controllers\Admin\SaherController@rule,admin,,none,,,UNWIRED
-POST,admin/amial/saher/scan,admin.amial.saher.scan,App\Http\Controllers\Admin\SaherController@scan,admin,,none,,,UNWIRED
-POST,admin/amial/sentinel/block,admin.amial.sentinel.block,App\Http\Controllers\Admin\SentinelDashboardController@block,admin,,none,,,UNWIRED
-POST,admin/amial/sentinel/policy,admin.amial.sentinel.policy.update,App\Http\Controllers\Admin\SentinelDashboardController@updatePolicy,admin,,none,,,UNWIRED
-POST,admin/amial/sentinel/unblock,admin.amial.sentinel.unblock,App\Http\Controllers\Admin\SentinelDashboardController@unblock,admin,,none,,,UNWIRED
-POST,admin/amial/sentinel/whitelist,admin.amial.sentinel.whitelist,App\Http\Controllers\Admin\SentinelDashboardController@whitelistIp,admin,,none,,,UNWIRED
-POST,admin/amial/settlements/handovers/{ulid}/confirm,admin.amial.cash-handovers.confirm,App\Http\Controllers\Admin\AdminAgentNetworkController@confirmHandover,admin,,none,,,UNWIRED
-POST,admin/amial/settlements/handovers/{ulid}/dispute,admin.amial.cash-handovers.dispute,App\Http\Controllers\Admin\AdminAgentNetworkController@disputeHandover,admin,,none,,,UNWIRED
-POST,admin/amial/settlements/{ulid}/approve,admin.amial.settlements.approve,App\Http\Controllers\Admin\AdminAgentNetworkController@approveSettlement,admin,,none,,,UNWIRED
-POST,admin/amial/surface/bill-providers/{id}/configure,admin.amial.surface.bill-providers.configure,App\Http\Controllers\Admin\AdminSurfaceController@configureBillProvider,admin,,none,,,UNWIRED
-POST,admin/amial/surface/bill-providers/{id}/refresh,admin.amial.surface.bill-providers.refresh,App\Http\Controllers\Admin\AdminSurfaceController@refreshBillProvider,admin,,none,,,UNWIRED
-POST,admin/amial/surface/bill-providers/{id}/services/{serviceId?},admin.amial.surface.bill-providers.services.save,App\Http\Controllers\Admin\AdminSurfaceController@saveBillServiceRouting,admin,,none,,,UNWIRED
-POST,admin/amial/surface/bill-providers/{id}/toggle,admin.amial.surface.bill-providers.toggle,App\Http\Controllers\Admin\AdminSurfaceController@toggleBillProvider,admin,,none,,,UNWIRED
-POST,admin/amial/surface/funds/{id}/status,admin.amial.surface.funds.status,App\Http\Controllers\Admin\AdminSurfaceController@updateFundStatus,admin,,none,,,UNWIRED
-POST,admin/amial/surface/payment-requests/{id}/cancel,admin.amial.surface.payment-requests.cancel,App\Http\Controllers\Admin\AdminSurfaceController@cancelPaymentRequest,admin,,none,,,UNWIRED
-POST,admin/amial/system/errors/{id},admin.amial.system.errors.update,App\Http\Controllers\Admin\SystemHealthController@updateError,admin,,none,,,UNWIRED
-POST,admin/amial/system/errors/{id}/retry-backup,admin.amial.system.errors.retry-backup,App\Http\Controllers\Admin\SystemHealthController@retryBackup,admin,,none,,,UNWIRED
-POST,admin/amial/system/health/run-check,admin.amial.system.health.run-check,App\Http\Controllers\Admin\SystemHealthController@runCheck,admin,,none,,,UNWIRED
-POST,admin/amial/system/muwathaq/dispatch-pending,admin.amial.system.muwathaq.dispatch,App\Http\Controllers\Admin\SystemHealthController@dispatchMuwathaq,admin,,none,,,UNWIRED
-POST,admin/amial/vault/exports,admin.amial.vault.exports.store,App\Http\Controllers\Admin\AdminVaultController@requestExport,admin,,none,,,UNWIRED
-POST,admin/amial/vault/integrity-run,admin.amial.vault.integrity.run,App\Http\Controllers\Admin\AdminVaultController@runIntegrity,admin,,none,,,UNWIRED
-POST,admin/amial/vault/legal-holds,admin.amial.vault.legal-holds.store,App\Http\Controllers\Admin\AdminVaultController@requestLegalHold,admin,,none,,,UNWIRED
-POST,admin/amial/vault/legal-holds/{id}/release,admin.amial.vault.legal-holds.release,App\Http\Controllers\Admin\AdminVaultController@requestReleaseLegalHold,admin,,none,,,UNWIRED
-POST,admin/amial/verticals,admin.amial.verticals.store,App\Http\Controllers\Admin\VerticalCenterController@store,admin,,none,,,UNWIRED
-POST,admin/amial/verticals/{code},admin.amial.verticals.update,App\Http\Controllers\Admin\VerticalCenterController@update,admin,,none,,,UNWIRED
-DELETE,admin/amial/verticals/{code},admin.amial.verticals.destroy,App\Http\Controllers\Admin\VerticalCenterController@destroy,admin,,none,,,UNWIRED
-POST,admin/amial/verticals/{code}/toggle,admin.amial.verticals.toggle,App\Http\Controllers\Admin\VerticalCenterController@toggle,admin,,none,,,UNWIRED
-POST,admin/amial/whatsapp/limits,admin.amial.whatsapp.limits.save,App\Http\Controllers\Admin\WhatsappLimitController@save,admin,,none,,,UNWIRED
-POST,admin/amial/zone/assign,admin.amial.zone.assign,App\Http\Controllers\Admin\AdminZoneController@assign,admin,,none,,,UNWIRED
-POST,admin/amial/zone/assign-from-kyc,admin.amial.zone.assign-kyc,App\Http\Controllers\Admin\AdminZoneController@assignFromKyc,admin,,none,,,UNWIRED
-POST,admin/amial/zones/update,admin.amial.zones.update,App\Http\Controllers\Admin\ZoneManagementController@update,admin,,none,,,UNWIRED
+POST,admin/amial/merchant-center/{id}/access,admin.amial.merchant-center.access.grant,App\Http\Controllers\Admin\MerchantCenterController@grantAccess,admin,platform.merchants.investigate,none,,,UNWIRED
+DELETE,admin/amial/merchant-center/{id}/access/{grantId},admin.amial.merchant-center.access.revoke,App\Http\Controllers\Admin\MerchantCenterController@revokeAccess,admin,platform.merchants.investigate,none,,,UNWIRED
+POST,admin/amial/merchant-center/{id}/devices/{deviceId}/toggle,admin.amial.merchant-center.device.toggle,App\Http\Controllers\Admin\MerchantCenterController@toggleDevice,admin,platform.customers.freeze,none,,,UNWIRED
+POST,admin/amial/merchant-center/{id}/freeze,admin.amial.merchant-center.freeze,App\Http\Controllers\Admin\MerchantCenterController@toggleFreeze,admin,platform.customers.freeze,none,,,UNWIRED
+POST,admin/amial/merchant-center/{id}/note,admin.amial.merchant-center.note,App\Http\Controllers\Admin\MerchantCenterController@addNote,admin,platform.customers.notes.create platform.customers.view,none,,,UNWIRED
+POST,admin/amial/merchant-center/{id}/plan,admin.amial.merchant-center.plan,App\Http\Controllers\Admin\MerchantCenterController@changePlan,admin,platform.settings.manage,none,,,UNWIRED
+POST,admin/amial/merchant-center/{id}/revoke-sessions,admin.amial.merchant-center.sessions.revoke,App\Http\Controllers\Admin\MerchantCenterController@revokeSessions,admin,platform.customers.freeze,none,,,UNWIRED
+POST,admin/amial/merchant-center/{id}/risk-tier,admin.amial.merchant-center.risk.tier,App\Http\Controllers\Admin\MerchantCenterController@setRiskTier,admin,platform.merchants.risk,none,,,UNWIRED
+POST,admin/amial/merchant-center/{id}/staff/{posId}/disable,admin.amial.merchant-center.staff.disable,App\Http\Controllers\Admin\MerchantCenterController@disableStaff,admin,platform.customers.freeze,none,,,UNWIRED
+POST,admin/amial/merchant-center/{id}/ticket,admin.amial.merchant-center.ticket,App\Http\Controllers\Admin\MerchantCenterController@openTicket,admin,platform.tickets.manage,none,,,UNWIRED
+POST,admin/amial/merchant-payouts/{ulid}/approve,admin.amial.merchant-payouts.approve,App\Http\Controllers\Admin\AdminMerchantPayoutController@approve,admin,platform.settlements.decide,none,,,UNWIRED
+POST,admin/amial/merchant-payouts/{ulid}/mark-paid,admin.amial.merchant-payouts.mark-paid,App\Http\Controllers\Admin\AdminMerchantPayoutController@markPaid,admin,platform.money.move,none,,,UNWIRED
+POST,admin/amial/merchant-payouts/{ulid}/reject,admin.amial.merchant-payouts.reject,App\Http\Controllers\Admin\AdminMerchantPayoutController@reject,admin,platform.settlements.decide,none,,,UNWIRED
+POST,admin/amial/merchants/verification/{id}/approve,admin.amial.merchants.verification.approve,App\Http\Controllers\Admin\MerchantVerificationAdminController@approve,admin,platform.approvals.decide,none,,,UNWIRED
+POST,admin/amial/merchants/verification/{id}/identity-lookup,admin.amial.merchants.verification.identity-lookup,App\Http\Controllers\Admin\MerchantVerificationAdminController@lookupIdentity,admin,platform.merchants.compliance,none,,,UNWIRED
+POST,admin/amial/merchants/verification/{id}/reject,admin.amial.merchants.verification.reject,App\Http\Controllers\Admin\MerchantVerificationAdminController@reject,admin,platform.approvals.decide,none,,,UNWIRED
+POST,admin/amial/merchants/verification/{id}/resubmit,admin.amial.merchants.verification.resubmit,App\Http\Controllers\Admin\MerchantVerificationAdminController@requestResubmission,admin,platform.approvals.decide,none,,,UNWIRED
+PUT,admin/amial/merchants/{userId}/tier,admin.amial.merchants.tier,App\Http\Controllers\Admin\AdminMerchantRiskController@setTier,admin,platform.merchants.risk,none,,,UNWIRED
+POST,admin/amial/merchants/{userId}/verify,admin.amial.merchants.verify,App\Http\Controllers\Admin\AdminMerchantRiskController@verify,admin,platform.merchants.compliance,none,,,UNWIRED
+POST,admin/amial/operations/{area}/policy,admin.amial.operations.policy,App\Http\Controllers\Admin\OperationsDeskController@policy,admin,operations-area-write,directive,OperationControl:directive OwnerDirectiveService:directive,operation.reject.,WIRED
+POST,admin/amial/operations/{area}/records/{id},admin.amial.operations.note,App\Http\Controllers\Admin\OperationsDeskController@note,admin,operations-area-write,none,OperationControl:directive,,INDIRECT
+POST,admin/amial/ops/operators,admin.amial.ops.operators.store,App\Http\Controllers\Admin\OperatorRolesController@store,admin,platform.staff.manage,none,,,UNWIRED
+POST,admin/amial/ops/pdf-doctor,admin.amial.ops.pdf-doctor,App\Http\Controllers\Admin\OpsConsoleController@pdfDoctor,admin,platform.ops.retry,none,,,UNWIRED
+POST,admin/amial/ops/retry,admin.amial.ops.retry,App\Http\Controllers\Admin\OpsConsoleController@retry,admin,platform.ops.retry,none,,,UNWIRED
+POST,admin/amial/ops/roles/{userId},admin.amial.ops.roles.update,App\Http\Controllers\Admin\OperatorRolesController@update,admin,platform.staff.manage,none,,,UNWIRED
+POST,admin/amial/otp/close-door,admin.amial.otp.close-door,App\Http\Controllers\Admin\OtpCenterController@closeDoor,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/amial/otp/numbers,admin.amial.otp.numbers.store,App\Http\Controllers\Admin\OtpCenterController@store,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/amial/otp/numbers/{id}/toggle,admin.amial.otp.numbers.toggle,App\Http\Controllers\Admin\OtpCenterController@toggle,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/amial/otp/policy,admin.amial.otp.policy.update,App\Http\Controllers\Admin\OtpCenterController@updatePolicy,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/amial/otp/providers/{channel}/{key},admin.amial.otp.providers.update,App\Http\Controllers\Admin\OtpCenterController@updateProvider,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/amial/otp/test-send,admin.amial.otp.test-send,App\Http\Controllers\Admin\OtpCenterController@testSend,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/amial/partner-settlements/{id}/approve,admin.amial.partner-settlements.approve,App\Http\Controllers\Api\V1\Amial\SettlementController@approve,admin,platform.settlements.decide,none,,,UNWIRED
+POST,admin/amial/partner-settlements/{id}/cancel,admin.amial.partner-settlements.cancel,App\Http\Controllers\Api\V1\Amial\SettlementController@cancel,admin,platform.settlements.decide,none,,,UNWIRED
+POST,admin/amial/partner-settlements/{id}/complete,admin.amial.partner-settlements.complete,App\Http\Controllers\Api\V1\Amial\SettlementController@complete,admin,platform.settlements.decide,none,,,UNWIRED
+POST,admin/amial/partner-settlements/{id}/process,admin.amial.partner-settlements.process,App\Http\Controllers\Api\V1\Amial\SettlementController@process,admin,platform.settlements.decide,none,,,UNWIRED
+POST,admin/amial/partner-settlements/{id}/reject,admin.amial.partner-settlements.reject,App\Http\Controllers\Api\V1\Amial\SettlementController@reject,admin,platform.settlements.decide,none,,,UNWIRED
+POST,admin/amial/partner-settlements/{id}/submit,admin.amial.partner-settlements.submit,App\Http\Controllers\Api\V1\Amial\SettlementController@submit,admin,platform.settlements.decide,none,,,UNWIRED
+POST,admin/amial/recovery-evidence/{kind}/{reference},admin.amial.evidence.recovery,App\Http\Controllers\Admin\EvidenceRequestController@store,admin,platform.recovery.approve,none,,,UNWIRED
+POST,admin/amial/recovery/{ulid}/approve,admin.amial.recovery.approve,App\Http\Controllers\Admin\AccountRecoveryController@webApprove,admin,platform.recovery.approve,none,,,UNWIRED
+POST,admin/amial/recovery/{ulid}/reject,admin.amial.recovery.reject,App\Http\Controllers\Admin\AccountRecoveryController@webReject,admin,platform.recovery.reject,none,,,UNWIRED
+POST,admin/amial/registration-dossiers,admin.amial.registration-dossiers.store,App\Http\Controllers\Admin\RegistrationDossierController@store,admin,platform.registrations.create,none,,,UNWIRED
+POST,admin/amial/reporting-center/digest,admin.amial.reporting-center.digest,App\Http\Controllers\Admin\ReportOperationsController@digest,admin,platform.reports.export platform.reports.view,none,,,UNWIRED
+POST,admin/amial/reporting-center/liquidity-watch,admin.amial.reporting-center.watch,App\Http\Controllers\Admin\ReportOperationsController@watch,admin,platform.reports.view platform.settings.update,none,,,UNWIRED
+POST,admin/amial/reporting-center/match-now,admin.amial.reporting-center.match-now,App\Http\Controllers\Admin\ReportOperationsController@matchNow,admin,platform.audit.view platform.ops.retry platform.reports.view,none,,,UNWIRED
+POST,admin/amial/reporting-center/reviews,admin.amial.reporting-center.reviews,App\Http\Controllers\Admin\ReportOperationsController@review,admin,platform.reports.view platform.settings.update,none,,,UNWIRED
+POST,admin/amial/review-queue/{area},admin.amial.review.save,App\Http\Controllers\Admin\ReviewQueueController@save,admin,review-area-write,directive,OwnerDirectiveService:directive,review.,WIRED
+POST,admin/amial/review-queue/{area}/{id}/decision,admin.amial.review.decide,App\Http\Controllers\Admin\ReviewQueueController@decide,admin,platform.approvals.decide review-area-read,directive,FourEyesService:directive OwnerDirectiveService:directive,review.,WIRED
+POST,admin/amial/runtime-settings,admin.amial.runtime-settings.update,App\Http\Controllers\Admin\RuntimeSettingsController@update,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/amial/runtime-settings/test-alert,admin.amial.runtime-settings.test-alert,App\Http\Controllers\Admin\RuntimeSettingsController@testAlert,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/amial/safe-payments/{ulid}/partial,admin.amial.safe-payments.partial,App\Http\Controllers\Admin\AdminSafePaymentController@resolvePartial,admin,platform.disputes.decide platform.transactions.view,none,FourEyesService:directive,,INDIRECT
+POST,admin/amial/safe-payments/{ulid}/partial-preview,admin.amial.safe-payments.partial-preview,App\Http\Controllers\Admin\AdminSafePaymentController@previewPartial,admin,platform.disputes.decide platform.transactions.view,none,,,UNWIRED
+POST,admin/amial/safe-payments/{ulid}/refund,admin.amial.safe-payments.refund,App\Http\Controllers\Admin\AdminSafePaymentController@resolveRefund,admin,platform.disputes.decide platform.transactions.view,none,FourEyesService:directive,,INDIRECT
+POST,admin/amial/safe-payments/{ulid}/release,admin.amial.safe-payments.release,App\Http\Controllers\Admin\AdminSafePaymentController@resolveRelease,admin,platform.disputes.decide platform.transactions.view,none,FourEyesService:directive,,INDIRECT
+POST,admin/amial/saher/findings/{id}/quarantine,admin.amial.saher.quarantine,App\Http\Controllers\Admin\SaherAutoFixController@quarantine,admin,saher.autofix.quarantine saher.findings.view,none,,,UNWIRED
+POST,admin/amial/saher/findings/{id}/quarantine/unblock,admin.amial.saher.quarantine.unblock,App\Http\Controllers\Admin\SaherAutoFixController@release,admin,saher.autofix.quarantine saher.findings.view,none,,,UNWIRED
+POST,admin/amial/saher/findings/{id}/remediation,admin.amial.saher.remediation.open,App\Http\Controllers\Admin\SaherRemediationController@open,admin,saher.autofix.plan saher.findings.view,none,,,UNWIRED
+POST,admin/amial/saher/findings/{id}/rule,admin.amial.saher.rule,App\Http\Controllers\Admin\SaherController@rule,admin,saher.findings.suppress,none,,,UNWIRED
+POST,admin/amial/saher/scan,admin.amial.saher.scan,App\Http\Controllers\Admin\SaherController@scan,admin,saher.scan.run,none,,,UNWIRED
+POST,admin/amial/sentinel/block,admin.amial.sentinel.block,App\Http\Controllers\Admin\SentinelDashboardController@block,admin,platform.security.act,none,,,UNWIRED
+POST,admin/amial/sentinel/policy,admin.amial.sentinel.policy.update,App\Http\Controllers\Admin\SentinelDashboardController@updatePolicy,admin,platform.security.act,none,,,UNWIRED
+POST,admin/amial/sentinel/unblock,admin.amial.sentinel.unblock,App\Http\Controllers\Admin\SentinelDashboardController@unblock,admin,platform.security.act,none,,,UNWIRED
+POST,admin/amial/sentinel/whitelist,admin.amial.sentinel.whitelist,App\Http\Controllers\Admin\SentinelDashboardController@whitelistIp,admin,platform.security.act,none,,,UNWIRED
+POST,admin/amial/settlements/handovers/{ulid}/confirm,admin.amial.cash-handovers.confirm,App\Http\Controllers\Admin\AdminAgentNetworkController@confirmHandover,admin,platform.settlements.decide,none,,,UNWIRED
+POST,admin/amial/settlements/handovers/{ulid}/dispute,admin.amial.cash-handovers.dispute,App\Http\Controllers\Admin\AdminAgentNetworkController@disputeHandover,admin,platform.settlements.decide,none,,,UNWIRED
+POST,admin/amial/settlements/{ulid}/approve,admin.amial.settlements.approve,App\Http\Controllers\Admin\AdminAgentNetworkController@approveSettlement,admin,platform.settlements.decide,none,,,UNWIRED
+POST,admin/amial/surface/bill-providers/{id}/configure,admin.amial.surface.bill-providers.configure,App\Http\Controllers\Admin\AdminSurfaceController@configureBillProvider,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/amial/surface/bill-providers/{id}/refresh,admin.amial.surface.bill-providers.refresh,App\Http\Controllers\Admin\AdminSurfaceController@refreshBillProvider,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/amial/surface/bill-providers/{id}/services/{serviceId?},admin.amial.surface.bill-providers.services.save,App\Http\Controllers\Admin\AdminSurfaceController@saveBillServiceRouting,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/amial/surface/bill-providers/{id}/toggle,admin.amial.surface.bill-providers.toggle,App\Http\Controllers\Admin\AdminSurfaceController@toggleBillProvider,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/amial/surface/funds/{id}/status,admin.amial.surface.funds.status,App\Http\Controllers\Admin\AdminSurfaceController@updateFundStatus,admin,platform.money.move,none,,,UNWIRED
+POST,admin/amial/surface/payment-requests/{id}/cancel,admin.amial.surface.payment-requests.cancel,App\Http\Controllers\Admin\AdminSurfaceController@cancelPaymentRequest,admin,platform.money.move,none,,,UNWIRED
+POST,admin/amial/system/errors/{id},admin.amial.system.errors.update,App\Http\Controllers\Admin\SystemHealthController@updateError,admin,platform.ops.retry,none,,,UNWIRED
+POST,admin/amial/system/errors/{id}/retry-backup,admin.amial.system.errors.retry-backup,App\Http\Controllers\Admin\SystemHealthController@retryBackup,admin,platform.ops.retry,none,,,UNWIRED
+POST,admin/amial/system/health/run-check,admin.amial.system.health.run-check,App\Http\Controllers\Admin\SystemHealthController@runCheck,admin,platform.ops.retry,none,,,UNWIRED
+POST,admin/amial/system/muwathaq/dispatch-pending,admin.amial.system.muwathaq.dispatch,App\Http\Controllers\Admin\SystemHealthController@dispatchMuwathaq,admin,platform.ops.retry,none,,,UNWIRED
+POST,admin/amial/vault/exports,admin.amial.vault.exports.store,App\Http\Controllers\Admin\AdminVaultController@requestExport,admin,platform.vault.export.request,none,,,UNWIRED
+POST,admin/amial/vault/integrity-run,admin.amial.vault.integrity.run,App\Http\Controllers\Admin\AdminVaultController@runIntegrity,admin,platform.vault.integrity.run,none,,,UNWIRED
+POST,admin/amial/vault/legal-holds,admin.amial.vault.legal-holds.store,App\Http\Controllers\Admin\AdminVaultController@requestLegalHold,admin,platform.vault.legal_hold.request,none,,,UNWIRED
+POST,admin/amial/vault/legal-holds/{id}/release,admin.amial.vault.legal-holds.release,App\Http\Controllers\Admin\AdminVaultController@requestReleaseLegalHold,admin,platform.vault.legal_hold.request,none,,,UNWIRED
+POST,admin/amial/verticals,admin.amial.verticals.store,App\Http\Controllers\Admin\VerticalCenterController@store,admin,platform.settings.manage,none,,,UNWIRED
+POST,admin/amial/verticals/{code},admin.amial.verticals.update,App\Http\Controllers\Admin\VerticalCenterController@update,admin,platform.settings.manage,none,,,UNWIRED
+DELETE,admin/amial/verticals/{code},admin.amial.verticals.destroy,App\Http\Controllers\Admin\VerticalCenterController@destroy,admin,platform.settings.manage,none,,,UNWIRED
+POST,admin/amial/verticals/{code}/toggle,admin.amial.verticals.toggle,App\Http\Controllers\Admin\VerticalCenterController@toggle,admin,platform.settings.manage,none,,,UNWIRED
+POST,admin/amial/whatsapp/limits,admin.amial.whatsapp.limits.save,App\Http\Controllers\Admin\WhatsappLimitController@save,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/amial/zone/assign,admin.amial.zone.assign,App\Http\Controllers\Admin\AdminZoneController@assign,admin,platform.zones.override,none,,,UNWIRED
+POST,admin/amial/zone/assign-from-kyc,admin.amial.zone.assign-kyc,App\Http\Controllers\Admin\AdminZoneController@assignFromKyc,admin,platform.zones.assign,none,,,UNWIRED
+POST,admin/amial/zones/update,admin.amial.zones.update,App\Http\Controllers\Admin\ZoneManagementController@update,admin,platform.zones.policy.update,none,,,UNWIRED
 POST,admin/auth/change-pin,admin.auth.pin.update,App\Http\Controllers\Admin\Auth\ChangeLoginPinController@update,admin,,none,,,UNWIRED
 POST,admin/auth/login,admin.auth.,App\Http\Controllers\Admin\Auth\LoginController@submit,admin,,none,,,UNWIRED
 POST,admin/auth/two-factor,admin.auth.two-factor.verify,App\Http\Controllers\Admin\Auth\TwoFactorChallengeController@verify,admin,,none,,,UNWIRED
-DELETE,admin/banner/delete/{id},admin.banner.delete,App\Http\Controllers\Admin\BannerController@delete,admin,,none,,,UNWIRED
-POST,admin/banner/status/{id},admin.banner.status,App\Http\Controllers\Admin\BannerController@status,admin,,none,,,UNWIRED
-POST,admin/banner/store,admin.banner.store,App\Http\Controllers\Admin\BannerController@store,admin,,none,,,UNWIRED
-POST,admin/banner/update/{id},admin.banner.update,App\Http\Controllers\Admin\BannerController@update,admin,,none,,,UNWIRED
-POST,admin/blog/category/delete/{id},admin.blog.category.delete,App\Http\Controllers\Admin\BlogCategoryController@delete,admin,,none,,,UNWIRED
-POST,admin/blog/category/store,admin.blog.category.store,App\Http\Controllers\Admin\BlogCategoryController@store,admin,,none,,,UNWIRED
-POST,admin/blog/category/update/{id},admin.blog.category.update,App\Http\Controllers\Admin\BlogCategoryController@update,admin,,none,,,UNWIRED
-PUT,admin/business-settings/charge-setup,admin.business-settings.,App\Http\Controllers\Admin\BusinessSettingsController@chargeSetupUpdate,admin,,none,,,UNWIRED
-POST,admin/business-settings/disputes-reason-time-update,admin.business-settings.disputes-reason-time-update,App\Http\Controllers\Admin\DisputeController@disputesReasonTimeUpdate,admin,,none,,,UNWIRED
-POST,admin/business-settings/language/add-new,admin.business-settings.language.add-new,App\Http\Controllers\Admin\LanguageController@store,admin,,none,,,UNWIRED
-POST,admin/business-settings/language/remove-key/{lang},admin.business-settings.language.remove-key,App\Http\Controllers\Admin\LanguageController@translateKeyRemove,admin,,none,,,UNWIRED
-POST,admin/business-settings/language/translate-submit/{lang},admin.business-settings.language.translate-submit,App\Http\Controllers\Admin\LanguageController@translateSubmit,admin,,none,,,UNWIRED
-POST,admin/business-settings/language/update,admin.business-settings.language.update,App\Http\Controllers\Admin\LanguageController@update,admin,,none,,,UNWIRED
-POST,admin/business-settings/language/update-default-status,admin.business-settings.language.update-default-status,App\Http\Controllers\Admin\LanguageController@updateDefaultStatus,admin,,none,,,UNWIRED
-POST,admin/business-settings/language/update-status,admin.business-settings.language.update-status,App\Http\Controllers\Admin\LanguageController@updateStatus,admin,,none,,,UNWIRED
-POST,admin/business-settings/mail-config-status,admin.business-settings.mail_config_status,App\Http\Controllers\Admin\BusinessSettingsController@mailConfigStatus,admin,,none,,,UNWIRED
-POST,admin/business-settings/mail-config-update,admin.business-settings.mail_config_update,App\Http\Controllers\Admin\BusinessSettingsController@mailConfigUpdate,admin,,none,,,UNWIRED
-POST,admin/business-settings/otp-setup-update,admin.business-settings.otp_setup_update,App\Http\Controllers\Admin\BusinessSettingsController@otpSetupUpdate,admin,,none,,,UNWIRED
-POST,admin/business-settings/recaptcha-update,admin.business-settings.recaptcha_update,App\Http\Controllers\Admin\BusinessSettingsController@recaptchaUpdate,admin,,none,,,UNWIRED
-POST,admin/business-settings/report-disputes-status,admin.business-settings.report-disputes-status,App\Http\Controllers\Admin\DisputeController@disputesReasonSettingsStatus,admin,,none,,,UNWIRED
-POST,admin/business-settings/system-feature-update,admin.business-settings.system_feature_update,App\Http\Controllers\Admin\BusinessSettingsController@systemFeatureUpdate,admin,,none,,,UNWIRED
-POST,admin/business-settings/test-fcm,admin.business-settings.test-fcm,App\Http\Controllers\Admin\BusinessSettingsController@testFcm,admin,,none,,,UNWIRED
-POST,admin/business-settings/transaction-limits/{transaction_type},admin.business-settings.transaction_limits_update,App\Http\Controllers\Admin\BusinessSettingsController@transactionLimitsUpdate,admin,,none,,,UNWIRED
-POST,admin/business-settings/update-business-setting-data,admin.business-settings.update-business-setting-data,App\Http\Controllers\Admin\BusinessSettingsController@updateBusinessSettingData,admin,,none,,,UNWIRED
-POST,admin/business-settings/update-fcm,admin.business-settings.update-fcm,App\Http\Controllers\Admin\BusinessSettingsController@updateFcm,admin,,none,,,UNWIRED
-POST,admin/business-settings/update-fcm-messages,admin.business-settings.update-fcm-messages,App\Http\Controllers\Admin\BusinessSettingsController@updateFcmMessages,admin,,none,,,UNWIRED
-POST,admin/business-settings/update-setup,admin.business-settings.update-setup,App\Http\Controllers\Admin\BusinessSettingsController@businessSetup,admin,,none,,,UNWIRED
-POST,admin/disputes/change-status,admin.disputes.change-status,App\Http\Controllers\Admin\DisputeController@changeStatus,admin,,none,,,UNWIRED
-POST,admin/emoney/store,admin.emoney.store,App\Http\Controllers\Admin\EMoneyController@store,admin,,none,PlatformTreasuryService:directive,,INDIRECT
-POST,admin/faq/category/delete/{id},admin.faq.category.delete,App\Http\Controllers\Admin\FAQCategoryController@delete,admin,,none,,,UNWIRED
-POST,admin/faq/category/store,admin.faq.category.store,App\Http\Controllers\Admin\FAQCategoryController@store,admin,,none,,,UNWIRED
-POST,admin/faq/category/update/{id},admin.faq.category.update,App\Http\Controllers\Admin\FAQCategoryController@update,admin,,none,,,UNWIRED
-DELETE,admin/faq/delete/{id},admin.faq.delete,App\Http\Controllers\Admin\FAQController@delete,admin,,none,,,UNWIRED
-POST,admin/faq/status/{id}/{status},admin.faq.status,App\Http\Controllers\Admin\FAQController@status,admin,,none,,,UNWIRED
-POST,admin/faq/store,admin.faq.store,App\Http\Controllers\Admin\FAQController@store,admin,,none,,,UNWIRED
-POST,admin/faq/update-download,admin.faq.update-download,App\Http\Controllers\Admin\FAQController@updateDownload,admin,,none,,,UNWIRED
-POST,admin/faq/update/{id},admin.faq.update,App\Http\Controllers\Admin\FAQController@update,admin,,none,,,UNWIRED
-POST,admin/maintenance/{key}/disable,admin.maintenance.disable,App\Http\Controllers\Api\V1\Amial\MaintenanceController@disable,admin,,none,,,UNWIRED
-POST,admin/maintenance/{key}/enable,admin.maintenance.enable,App\Http\Controllers\Api\V1\Amial\MaintenanceController@enable,admin,,none,,,UNWIRED
-POST,admin/merchant-config/merchant-payment-otp-verification-update,admin.merchant-config.merchant-payment-otp-verification-update,App\Http\Controllers\Admin\BusinessSettingsController@merchantPaymentOtpUpdate,admin,,none,,,UNWIRED
-POST,admin/merchant-config/settings-update,admin.merchant-config.settings-update,App\Http\Controllers\Admin\BusinessSettingsController@merchantSettingUpdate,admin,,none,,,UNWIRED
-DELETE,admin/notification/delete/{id},admin.notification.delete,App\Http\Controllers\Admin\NotificationController@delete,admin,,none,,,UNWIRED
-POST,admin/notification/status/{id}/{status},admin.notification.status,App\Http\Controllers\Admin\NotificationController@status,admin,,none,,,UNWIRED
-POST,admin/notification/store,admin.notification.store,App\Http\Controllers\Admin\NotificationController@store,admin,,none,,,UNWIRED
-POST,admin/notification/update/{id},admin.notification.update,App\Http\Controllers\Admin\NotificationController@update,admin,,none,,,UNWIRED
-POST,admin/settings,admin.settings.update,App\Http\Controllers\Admin\DashboardController@settingsUpdate,admin,,none,,,UNWIRED
+DELETE,admin/banner/delete/{id},admin.banner.delete,App\Http\Controllers\Admin\BannerController@delete,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/banner/status/{id},admin.banner.status,App\Http\Controllers\Admin\BannerController@status,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/banner/store,admin.banner.store,App\Http\Controllers\Admin\BannerController@store,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/banner/update/{id},admin.banner.update,App\Http\Controllers\Admin\BannerController@update,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/blog/category/delete/{id},admin.blog.category.delete,App\Http\Controllers\Admin\BlogCategoryController@delete,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/blog/category/store,admin.blog.category.store,App\Http\Controllers\Admin\BlogCategoryController@store,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/blog/category/update/{id},admin.blog.category.update,App\Http\Controllers\Admin\BlogCategoryController@update,admin,platform.settings.update,none,,,UNWIRED
+PUT,admin/business-settings/charge-setup,admin.business-settings.,App\Http\Controllers\Admin\BusinessSettingsController@chargeSetupUpdate,admin,platform.fees.update platform.settings.update,none,,,UNWIRED
+POST,admin/business-settings/disputes-reason-time-update,admin.business-settings.disputes-reason-time-update,App\Http\Controllers\Admin\DisputeController@disputesReasonTimeUpdate,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/business-settings/language/add-new,admin.business-settings.language.add-new,App\Http\Controllers\Admin\LanguageController@store,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/business-settings/language/remove-key/{lang},admin.business-settings.language.remove-key,App\Http\Controllers\Admin\LanguageController@translateKeyRemove,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/business-settings/language/translate-submit/{lang},admin.business-settings.language.translate-submit,App\Http\Controllers\Admin\LanguageController@translateSubmit,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/business-settings/language/update,admin.business-settings.language.update,App\Http\Controllers\Admin\LanguageController@update,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/business-settings/language/update-default-status,admin.business-settings.language.update-default-status,App\Http\Controllers\Admin\LanguageController@updateDefaultStatus,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/business-settings/language/update-status,admin.business-settings.language.update-status,App\Http\Controllers\Admin\LanguageController@updateStatus,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/business-settings/mail-config-status,admin.business-settings.mail_config_status,App\Http\Controllers\Admin\BusinessSettingsController@mailConfigStatus,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/business-settings/mail-config-update,admin.business-settings.mail_config_update,App\Http\Controllers\Admin\BusinessSettingsController@mailConfigUpdate,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/business-settings/otp-setup-update,admin.business-settings.otp_setup_update,App\Http\Controllers\Admin\BusinessSettingsController@otpSetupUpdate,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/business-settings/recaptcha-update,admin.business-settings.recaptcha_update,App\Http\Controllers\Admin\BusinessSettingsController@recaptchaUpdate,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/business-settings/report-disputes-status,admin.business-settings.report-disputes-status,App\Http\Controllers\Admin\DisputeController@disputesReasonSettingsStatus,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/business-settings/system-feature-update,admin.business-settings.system_feature_update,App\Http\Controllers\Admin\BusinessSettingsController@systemFeatureUpdate,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/business-settings/test-fcm,admin.business-settings.test-fcm,App\Http\Controllers\Admin\BusinessSettingsController@testFcm,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/business-settings/transaction-limits/{transaction_type},admin.business-settings.transaction_limits_update,App\Http\Controllers\Admin\BusinessSettingsController@transactionLimitsUpdate,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/business-settings/update-business-setting-data,admin.business-settings.update-business-setting-data,App\Http\Controllers\Admin\BusinessSettingsController@updateBusinessSettingData,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/business-settings/update-fcm,admin.business-settings.update-fcm,App\Http\Controllers\Admin\BusinessSettingsController@updateFcm,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/business-settings/update-fcm-messages,admin.business-settings.update-fcm-messages,App\Http\Controllers\Admin\BusinessSettingsController@updateFcmMessages,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/business-settings/update-setup,admin.business-settings.update-setup,App\Http\Controllers\Admin\BusinessSettingsController@businessSetup,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/disputes/change-status,admin.disputes.change-status,App\Http\Controllers\Admin\DisputeController@changeStatus,admin,platform.disputes.decide,none,,,UNWIRED
+POST,admin/emoney/store,admin.emoney.store,App\Http\Controllers\Admin\EMoneyController@store,admin,platform.money.view platform.treasury.issue,none,PlatformTreasuryService:directive,,INDIRECT
+POST,admin/faq/category/delete/{id},admin.faq.category.delete,App\Http\Controllers\Admin\FAQCategoryController@delete,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/faq/category/store,admin.faq.category.store,App\Http\Controllers\Admin\FAQCategoryController@store,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/faq/category/update/{id},admin.faq.category.update,App\Http\Controllers\Admin\FAQCategoryController@update,admin,platform.settings.update,none,,,UNWIRED
+DELETE,admin/faq/delete/{id},admin.faq.delete,App\Http\Controllers\Admin\FAQController@delete,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/faq/status/{id}/{status},admin.faq.status,App\Http\Controllers\Admin\FAQController@status,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/faq/store,admin.faq.store,App\Http\Controllers\Admin\FAQController@store,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/faq/update-download,admin.faq.update-download,App\Http\Controllers\Admin\FAQController@updateDownload,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/faq/update/{id},admin.faq.update,App\Http\Controllers\Admin\FAQController@update,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/maintenance/{key}/disable,admin.maintenance.disable,App\Http\Controllers\Api\V1\Amial\MaintenanceController@disable,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/maintenance/{key}/enable,admin.maintenance.enable,App\Http\Controllers\Api\V1\Amial\MaintenanceController@enable,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/merchant-config/merchant-payment-otp-verification-update,admin.merchant-config.merchant-payment-otp-verification-update,App\Http\Controllers\Admin\BusinessSettingsController@merchantPaymentOtpUpdate,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/merchant-config/settings-update,admin.merchant-config.settings-update,App\Http\Controllers\Admin\BusinessSettingsController@merchantSettingUpdate,admin,platform.settings.update,none,,,UNWIRED
+DELETE,admin/notification/delete/{id},admin.notification.delete,App\Http\Controllers\Admin\NotificationController@delete,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/notification/status/{id}/{status},admin.notification.status,App\Http\Controllers\Admin\NotificationController@status,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/notification/store,admin.notification.store,App\Http\Controllers\Admin\NotificationController@store,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/notification/update/{id},admin.notification.update,App\Http\Controllers\Admin\NotificationController@update,admin,platform.settings.update,none,,,UNWIRED
+POST,admin/settings,admin.settings.update,App\Http\Controllers\Admin\DashboardController@settingsUpdate,admin,platform.settings.update,none,,,UNWIRED
 POST,admin/settings-password,admin.settings-password,App\Http\Controllers\Admin\DashboardController@settingsPasswordUpdate,admin,,none,,,UNWIRED
-POST,admin/support-center/approvals/{id}/approve,admin.support-center.approvals.approve,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@approveRequest,admin,,none,,,UNWIRED
-POST,admin/support-center/approvals/{id}/reject,admin.support-center.approvals.reject,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@rejectRequest,admin,,none,,,UNWIRED
-POST,admin/support-center/customers/{id}/freeze,admin.support-center.customers.freeze,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@freeze,admin,,none,,,UNWIRED
-POST,admin/support-center/customers/{id}/require-kyc,admin.support-center.customers.require-kyc,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@requireKyc,admin,,none,,,UNWIRED
-POST,admin/support-center/customers/{id}/reset-pin,admin.support-center.customers.reset-pin,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@resetPin,admin,,none,,,UNWIRED
-POST,admin/support-center/customers/{id}/revoke-sessions,admin.support-center.customers.revoke-sessions,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@revokeSessions,admin,,none,,,UNWIRED
-POST,admin/support-center/devices/{deviceRowId}/block,admin.support-center.devices.block,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@blockDevice,admin,,none,,,UNWIRED
-POST,admin/support-center/devices/{deviceRowId}/unblock,admin.support-center.devices.unblock,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@unblockDevice,admin,,directive,FourEyesService:directive OwnerDirectiveService:directive,security.unblock.device,WIRED
-POST,admin/support-center/insider/alerts/{id}/ack,admin.support-center.insider.alerts.ack,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@acknowledgeAlert,admin,,none,,,UNWIRED
-POST,admin/support-center/tickets,admin.support-center.tickets.create,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@createTicket,admin,,none,,,UNWIRED
-POST,admin/support-center/tickets/{id}/note,admin.support-center.tickets.note,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@addTicketNote,admin,,none,,,UNWIRED
-POST,admin/support-center/tickets/{id}/update,admin.support-center.tickets.update,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@updateTicket,admin,,none,,,UNWIRED
-POST,admin/support-center/wrong-transfer/open,admin.support-center.wrong-transfer.open,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@openWrongTransferClaim,admin,,none,,,UNWIRED
-POST,admin/support-center/wrong-transfer/{ulid}/reject,admin.support-center.wrong-transfer.reject,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@rejectWrongTransferClaim,admin,,none,,,UNWIRED
-POST,admin/support-center/wrong-transfer/{ulid}/resolve,admin.support-center.wrong-transfer.resolve,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@resolveWrongTransferClaim,admin,,none,,,UNWIRED
-POST,admin/withdraw/status-update,admin.withdraw.status-update,App\Http\Controllers\Admin\WithdrawController@status_update,admin,,none,OperationControl:directive,,INDIRECT
+POST,admin/support-center/approvals/{id}/approve,admin.support-center.approvals.approve,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@approveRequest,admin,platform.approvals.decide,none,,,UNWIRED
+POST,admin/support-center/approvals/{id}/reject,admin.support-center.approvals.reject,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@rejectRequest,admin,platform.approvals.decide,none,,,UNWIRED
+POST,admin/support-center/customers/{id}/freeze,admin.support-center.customers.freeze,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@freeze,admin,platform.customers.freeze,none,,,UNWIRED
+POST,admin/support-center/customers/{id}/require-kyc,admin.support-center.customers.require-kyc,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@requireKyc,admin,platform.customers.freeze,none,,,UNWIRED
+POST,admin/support-center/customers/{id}/reset-pin,admin.support-center.customers.reset-pin,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@resetPin,admin,platform.customers.reset_pin,none,,,UNWIRED
+POST,admin/support-center/customers/{id}/revoke-sessions,admin.support-center.customers.revoke-sessions,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@revokeSessions,admin,platform.customers.sessions,none,,,UNWIRED
+POST,admin/support-center/devices/{deviceRowId}/block,admin.support-center.devices.block,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@blockDevice,admin,platform.customers.sessions,none,,,UNWIRED
+POST,admin/support-center/devices/{deviceRowId}/unblock,admin.support-center.devices.unblock,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@unblockDevice,admin,platform.customers.sessions,directive,FourEyesService:directive OwnerDirectiveService:directive,security.unblock.device,WIRED
+POST,admin/support-center/insider/alerts/{id}/ack,admin.support-center.insider.alerts.ack,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@acknowledgeAlert,admin,platform.approvals.decide,none,,,UNWIRED
+POST,admin/support-center/tickets,admin.support-center.tickets.create,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@createTicket,admin,platform.tickets.manage,none,,,UNWIRED
+POST,admin/support-center/tickets/{id}/note,admin.support-center.tickets.note,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@addTicketNote,admin,platform.tickets.manage,none,,,UNWIRED
+POST,admin/support-center/tickets/{id}/update,admin.support-center.tickets.update,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@updateTicket,admin,platform.tickets.manage,none,,,UNWIRED
+POST,admin/support-center/wrong-transfer/open,admin.support-center.wrong-transfer.open,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@openWrongTransferClaim,admin,platform.wrong_transfer.claim.open,none,,,UNWIRED
+POST,admin/support-center/wrong-transfer/{ulid}/reject,admin.support-center.wrong-transfer.reject,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@rejectWrongTransferClaim,admin,platform.disputes.decide,none,,,UNWIRED
+POST,admin/support-center/wrong-transfer/{ulid}/resolve,admin.support-center.wrong-transfer.resolve,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@resolveWrongTransferClaim,admin,platform.disputes.decide,none,,,UNWIRED
+POST,admin/withdraw/status-update,admin.withdraw.status-update,App\Http\Controllers\Admin\WithdrawController@status_update,admin,platform.money.move,none,OperationControl:directive,,INDIRECT
 POST,agent/announcements,agent.announcements.create,App\Http\Controllers\Agent\AgentPortalController@createAnnouncement,agent,,none,,,UNWIRED
 POST,agent/announcements/{id}/toggle,agent.announcements.toggle,App\Http\Controllers\Agent\AgentPortalController@toggleAnnouncement,agent,,none,,,UNWIRED
 POST,agent/branches,agent.branch.create,App\Http\Controllers\Agent\AgentPortalController@createBranch,agent,,none,,,UNWIRED
@@ -324,23 +324,23 @@ POST,api/v1/amial/admin/settlements/{id}/submit,amial.admin.settlements.submit,A
 POST,api/v1/amial/admin/subscriptions/merchant/{id}/extend,amial.admin.subscriptions.merchant.extend,App\Http\Controllers\Api\V1\Amial\SubscriptionController@extend,api,,none,,,UNWIRED
 POST,api/v1/amial/admin/subscriptions/merchant/{id}/renew,amial.admin.subscriptions.merchant.renew,App\Http\Controllers\Api\V1\Amial\SubscriptionController@renew,api,,none,,,UNWIRED
 POST,api/v1/amial/admin/subscriptions/process-expired,amial.admin.subscriptions.process-expired,App\Http\Controllers\Api\V1\Amial\SubscriptionController@processExpired,api,,none,,,UNWIRED
-POST,api/v1/amial/admin/support/approvals/{id}/approve,amial.admin.support.approvals.approve,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@approveRequest,api,,none,,,UNWIRED
-POST,api/v1/amial/admin/support/approvals/{id}/reject,amial.admin.support.approvals.reject,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@rejectRequest,api,,none,,,UNWIRED
-POST,api/v1/amial/admin/support/customers/{id}/freeze,amial.admin.support.customers.freeze,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@freeze,api,,none,,,UNWIRED
-POST,api/v1/amial/admin/support/customers/{id}/require-kyc,amial.admin.support.customers.require-kyc,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@requireKyc,api,,none,,,UNWIRED
-POST,api/v1/amial/admin/support/customers/{id}/reset-pin,amial.admin.support.customers.reset-pin,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@resetPin,api,,none,,,UNWIRED
-POST,api/v1/amial/admin/support/customers/{id}/revoke-sessions,amial.admin.support.customers.revoke-sessions,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@revokeSessions,api,,none,,,UNWIRED
-POST,api/v1/amial/admin/support/devices/{deviceRowId}/block,amial.admin.support.devices.block,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@blockDevice,api,,none,,,UNWIRED
-POST,api/v1/amial/admin/support/devices/{deviceRowId}/unblock,amial.admin.support.devices.unblock,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@unblockDevice,api,,directive,FourEyesService:directive OwnerDirectiveService:directive,security.unblock.device,WIRED
-POST,api/v1/amial/admin/support/insider/alerts/{id}/ack,amial.admin.support.insider.alerts.ack,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@acknowledgeAlert,api,,none,,,UNWIRED
-POST,api/v1/amial/admin/support/kyc/documents/{id}/approve,amial.admin.support.kyc.approve,App\Http\Controllers\Api\V1\Amial\KycDocumentController@approve,api,,none,,,UNWIRED
-POST,api/v1/amial/admin/support/kyc/documents/{id}/reject,amial.admin.support.kyc.reject,App\Http\Controllers\Api\V1\Amial\KycDocumentController@reject,api,,none,,,UNWIRED
-POST,api/v1/amial/admin/support/tickets,amial.admin.support.tickets.create,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@createTicket,api,,none,,,UNWIRED
-POST,api/v1/amial/admin/support/tickets/{id}/note,amial.admin.support.tickets.note,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@addTicketNote,api,,none,,,UNWIRED
-POST,api/v1/amial/admin/support/tickets/{id}/update,amial.admin.support.tickets.update,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@updateTicket,api,,none,,,UNWIRED
-POST,api/v1/amial/admin/support/wrong-transfer/open,amial.admin.support.wrong-transfer.open,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@openWrongTransferClaim,api,,none,,,UNWIRED
-POST,api/v1/amial/admin/support/wrong-transfer/{ulid}/reject,amial.admin.support.wrong-transfer.reject,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@rejectWrongTransferClaim,api,,none,,,UNWIRED
-POST,api/v1/amial/admin/support/wrong-transfer/{ulid}/resolve,amial.admin.support.wrong-transfer.resolve,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@resolveWrongTransferClaim,api,,none,,,UNWIRED
+POST,api/v1/amial/admin/support/approvals/{id}/approve,amial.admin.support.approvals.approve,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@approveRequest,api,platform.approvals.decide,none,,,UNWIRED
+POST,api/v1/amial/admin/support/approvals/{id}/reject,amial.admin.support.approvals.reject,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@rejectRequest,api,platform.approvals.decide,none,,,UNWIRED
+POST,api/v1/amial/admin/support/customers/{id}/freeze,amial.admin.support.customers.freeze,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@freeze,api,platform.customers.freeze,none,,,UNWIRED
+POST,api/v1/amial/admin/support/customers/{id}/require-kyc,amial.admin.support.customers.require-kyc,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@requireKyc,api,platform.customers.freeze,none,,,UNWIRED
+POST,api/v1/amial/admin/support/customers/{id}/reset-pin,amial.admin.support.customers.reset-pin,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@resetPin,api,platform.customers.reset_pin,none,,,UNWIRED
+POST,api/v1/amial/admin/support/customers/{id}/revoke-sessions,amial.admin.support.customers.revoke-sessions,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@revokeSessions,api,platform.customers.sessions,none,,,UNWIRED
+POST,api/v1/amial/admin/support/devices/{deviceRowId}/block,amial.admin.support.devices.block,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@blockDevice,api,platform.customers.sessions,none,,,UNWIRED
+POST,api/v1/amial/admin/support/devices/{deviceRowId}/unblock,amial.admin.support.devices.unblock,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@unblockDevice,api,platform.customers.sessions,directive,FourEyesService:directive OwnerDirectiveService:directive,security.unblock.device,WIRED
+POST,api/v1/amial/admin/support/insider/alerts/{id}/ack,amial.admin.support.insider.alerts.ack,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@acknowledgeAlert,api,platform.approvals.decide,none,,,UNWIRED
+POST,api/v1/amial/admin/support/kyc/documents/{id}/approve,amial.admin.support.kyc.approve,App\Http\Controllers\Api\V1\Amial\KycDocumentController@approve,api,platform.customers.freeze,none,,,UNWIRED
+POST,api/v1/amial/admin/support/kyc/documents/{id}/reject,amial.admin.support.kyc.reject,App\Http\Controllers\Api\V1\Amial\KycDocumentController@reject,api,platform.customers.freeze,none,,,UNWIRED
+POST,api/v1/amial/admin/support/tickets,amial.admin.support.tickets.create,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@createTicket,api,platform.tickets.manage,none,,,UNWIRED
+POST,api/v1/amial/admin/support/tickets/{id}/note,amial.admin.support.tickets.note,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@addTicketNote,api,platform.tickets.manage,none,,,UNWIRED
+POST,api/v1/amial/admin/support/tickets/{id}/update,amial.admin.support.tickets.update,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@updateTicket,api,platform.tickets.manage,none,,,UNWIRED
+POST,api/v1/amial/admin/support/wrong-transfer/open,amial.admin.support.wrong-transfer.open,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@openWrongTransferClaim,api,platform.wrong_transfer.claim.open,none,,,UNWIRED
+POST,api/v1/amial/admin/support/wrong-transfer/{ulid}/reject,amial.admin.support.wrong-transfer.reject,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@rejectWrongTransferClaim,api,platform.disputes.decide,none,,,UNWIRED
+POST,api/v1/amial/admin/support/wrong-transfer/{ulid}/resolve,amial.admin.support.wrong-transfer.resolve,App\Http\Controllers\Api\V1\Amial\SupportConsoleController@resolveWrongTransferClaim,api,platform.disputes.decide,none,,,UNWIRED
 POST,api/v1/amial/admin/variances/{id}/resolve,amial.admin.variances.resolve,App\Http\Controllers\Api\V1\Amial\AdminPanelController@resolveVariance,api,,none,,,UNWIRED
 POST,api/v1/amial/admin/whatsapp/channel,amial.admin.whatsapp.channel,App\Http\Controllers\Api\V1\Amial\WhatsappAdminController@setChannel,api,,none,,,UNWIRED
 POST,api/v1/amial/admin/whatsapp/provider,amial.admin.whatsapp.provider,App\Http\Controllers\Api\V1\Amial\WhatsappAdminController@saveProvider,api,,none,,,UNWIRED
