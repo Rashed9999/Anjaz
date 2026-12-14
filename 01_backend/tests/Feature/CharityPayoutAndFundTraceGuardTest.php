@@ -447,8 +447,11 @@ class CharityPayoutAndFundTraceGuardTest extends TestCase
         $this->assertStringContainsString('amial-idempotency.js', $layout);
         $this->assertStringContainsString("typeof window.crypto.randomUUID === 'function'", $idempotency);
         $this->assertStringContainsString('Math.random()', $idempotency);
-        $this->assertStringContainsString('col-12 col-xl-1', $page,
-            'زر توليد التسوية يجب ألا ينضغط إلى زر ضيق في عرض الهاتف');
+        $this->assertMatchesRegularExpression(
+            '/<div class="col-12 d-flex flex-wrap gap-2">\s*<button[^>]*id="settlement-preview-button"[^>]*>[^<]*<\/button>\s*<button[^>]*type="submit"[^>]*>[^<]*<\/button>/u',
+            $page,
+            'أزرار المعاينة والإنشاء في صف كامل قابل للالتفاف على الهاتف'
+        );
     }
 
     public function test_the_donations_page_can_create_organizations_and_campaigns(): void
