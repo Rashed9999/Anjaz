@@ -41,6 +41,7 @@ run "دورة الحادث الأمنيّ (J)"            "SecurityAlertLifecycl
 run "الدفع الآمن: الحسم مرّة واحدة (H)"   "SafePaymentAdminAuditTest"
 run "سجلّ التصنيف وحارساه"              "OwnerActionRegistryTest"
 run "أسماء المسارات في القوالب"          "AdminRouteReferenceGuardTest"
+run "عزل التجار المجمّدين"                "MerchantAdminFreezeIsolationTest"
 
 echo
 echo "النتيجة: ${PASS} حزمة ناجحة · ${FAIL} ساقطة"
