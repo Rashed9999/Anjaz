@@ -231,6 +231,44 @@ php artisan test --filter="ViewAssetIntegrity|AdminPanelReachabilityGuard|OwnerA
 - انحدار KYC والتحقق → **131 passed (486 assertions)**.
 **وبالعكس:** أُعيد `record()` فسقط اختبار التراجُع، ثم أُعيد فمرّ.
 
+## J — دورة الحادث الأمنيّ + K — الإشعارات (منجز)
+
+**J:** `security_alerts` كانت تُكتب وتُعدّ في «يتطلب انتباهك» ولا كودَ يحوّل حالتها،
+فالعدّاد لا ينزل أبدًا. صار: `new → acknowledged → resolved` وإعادةُ فتح، بقفل صفّ،
+ورفض الانتقال القديم، وتدقيق حرج يتراجع معه الانتقال. شاشة: `/amial/sentinel/alerts`
+برابط من لوحة المراقبة **ومن لوحة التحكم**.
+القياس: `SecurityAlertLifecycleTest` → 6 passed.
+
+**K:** تعديلُ إشعارٍ كان يُعيد بثّه لكلّ هاتف. صار الحفظُ حفظًا، والإرسالُ فعلًا صريحًا
+(`resend`) بسببٍ إلزاميّ وتدقيقٍ حرج وعدّادِ تسليم (زمن/عدد/نتيجة/من أرسل).
+القياس: `NotificationAdminDeliveryTest` → 4 passed (10 assertions).
+
+## H — الدفع الآمن مُثبت (منجز)
+
+الحسمُ مرّةٌ واحدة: بعد قرارٍ ينتقل الضمان خارج `disputed`، فيرفض `assertDisputed`
+أيّ محاولةٍ ثانية — والحصّتان تساويان المحتجز. اختبارٌ جديد يثبت رفض الاسترداد الثاني.
+القياس: `SafePaymentAdminAuditTest` → 10 passed (78 assertions).
+
+## G · M · E — مقيسة بالحزم القائمة
+
+```
+AmialControlCenterTest | OperationalControlPlaneV2Test | ReportOperationsTest | ReportingCenterTest | Muwathaq
+→ 158 passed (985 assertions)
+
+Aml | AML → 90 passed (228 assertions)
+```
+
+## المجموعة الكاملة — الجولة الثانية (نتيجة مسجَّلة)
+
+```
+4925 passed · 8 failed · 18 risky · 14 skipped · 61005 assertions · 4025s
+```
+
+الإخفاقات الثمانية أُغلقت: اختباران أُصلحا (سياسة المعتمِد المؤهّل · تسمية مسار `fund`)،
+وأربعةٌ كانت تضرب حدّ المعدّل الأمنيّ (12/دقيقة) فأصبح الاختبار يمسح العدّاد ولا يخفّض
+الحدّ، وواحدٌ أثرُ تحميلِ صنفٍ أثناء التعديل، وواحدٌ بيئيّ (قناة أثر MariaDB).
+إعادة تشغيلها على قاعدة معزولة: **58 passed (427 assertions)**.
+
 ## التالي
 
 - إكمال الجرد: ربط كل مفتاح إجراء بمساره (المصفوفة الآن على مستوى المسار والصلاحية، لا على مستوى المفتاح).
