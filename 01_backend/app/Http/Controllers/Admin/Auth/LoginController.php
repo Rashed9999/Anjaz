@@ -211,17 +211,18 @@ class LoginController extends Controller
         // otherwise the public endpoint could become a PIN-guessing oracle.
         $reason = 'استعادة رمز PIN للمالك بعد نسيانه والتحقق من كلمة المرور والمصادقة الثنائية';
         try {
-            $fingerprint = app(\App\Services\OwnerDirectiveService::class)->verify(
-                $owner, 'platform.staff.manage', $data['recovery_code'], $reason
-            );
-
-            DB::transaction(function () use ($owner, $data, $reason, $fingerprint): void {
+            DB::transaction(function () use ($owner, $data, $reason): void {
                 $locked = User::whereKey($owner->id)->lockForUpdate()->firstOrFail();
                 if (! $locked->isPlatformOwner()
                     || ! Hash::check($data['recovery_password'], (string) $locked->password)) {
                     throw new \DomainException('OWNER_FORBIDDEN');
                 }
 
+                // Verify inside the same transaction so a one-time recovery
+                // code is not consumed if the PIN update or audit insert rolls back.
+                $fingerprint = app(\App\Services\OwnerDirectiveService::class)->verify(
+                    $locked, 'platform.staff.manage', $data['recovery_code'], $reason
+                );
                 app(\App\Services\OwnerDirectiveService::class)->assertCurrent(
                     $locked, 'platform.staff.manage', $fingerprint
                 );
