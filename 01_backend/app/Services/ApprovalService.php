@@ -184,7 +184,7 @@ class ApprovalService
                 throw new \DomainException('EXPIRED');
             }
 
-            $this->execute($req, $checker, $identity, $handoff, $ownerProfitApproval);
+            $this->execute($req, $checker, $identity, $handoff, $ownerProfitApproval, $fingerprint, (string) $note, $ownerProfitContext);
 
             $req->update([
                 'status' => 'approved',
@@ -274,7 +274,7 @@ class ApprovalService
     }
 
     /** التنفيذ الفعلي للإجراء المعتمد. */
-    private function execute(ApprovalRequest $req, User $checker, string $identity, string $handoff, bool $ownerProfitApproval = false): void
+    private function execute(ApprovalRequest $req, User $checker, string $identity, string $handoff, bool $ownerProfitApproval = false, ?string $ownerProfitProof = null, ?string $ownerProfitReason = null, ?array $ownerProfitContext = null): void
     {
         $user = in_array($req->action_type, ['reset_pin', 'clear_security_hold'], true)
             ? User::whereKey($req->subject_user_id)->lockForUpdate()->firstOrFail()
@@ -350,7 +350,7 @@ class ApprovalService
 
             'close_customer' => $this->closures->close($user, $req->reason, (int) $checker->id),
 
-            'profit_distribution', 'profit_distribution_paid' => app(PlatformProfitDistributionService::class)->execute($req, $checker, $ownerProfitApproval),
+            'profit_distribution', 'profit_distribution_paid' => app(PlatformProfitDistributionService::class)->execute($req, $checker, $ownerProfitApproval, $ownerProfitProof, $ownerProfitReason, $ownerProfitContext),
 
             'treasury_issuance' => app(\App\Services\PlatformTreasuryService::class)
                 ->issueAdminFloat(
