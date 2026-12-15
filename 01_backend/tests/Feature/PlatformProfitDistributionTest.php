@@ -125,7 +125,10 @@ class PlatformProfitDistributionTest extends TestCase
         $this->assertSame(0, DB::table('admin_user_roles')->where('user_id', $owner->id)->count());
 
         $this->mock(TwoFactorAuthService::class, function ($mock) use ($owner) {
-            $mock->shouldReceive('verify')->twice()
+            $mock->shouldReceive('verify')->once()
+                ->withArgs(fn ($candidate, $code) => (int) $candidate->id === (int) $owner->id && $code === '123456')
+                ->andReturn(true);
+            $mock->shouldReceive('verify')->once()
                 ->withArgs(fn ($candidate, $code) => (int) $candidate->id === (int) $owner->id && $code === 'ABCD-1234')
                 ->andReturn(true);
         });
@@ -138,7 +141,7 @@ class PlatformProfitDistributionTest extends TestCase
 
         $approval->approve(
             $owner, $allocation->id, 'Owner verifies available profit allocation and beneficiary',
-            ownerCode: 'ABCD-1234'
+            ownerCode: '123456'
         );
 
         $this->assertSame('approved', $allocation->fresh()->status);
@@ -175,7 +178,10 @@ class PlatformProfitDistributionTest extends TestCase
     {
         $owner = $this->soloOwner();
         $this->mock(TwoFactorAuthService::class, function ($mock) use ($owner) {
-            $mock->shouldReceive('verify')->twice()
+            $mock->shouldReceive('verify')->once()
+                ->withArgs(fn ($candidate, $code) => (int) $candidate->id === (int) $owner->id && $code === '123456')
+                ->andReturn(true);
+            $mock->shouldReceive('verify')->once()
                 ->withArgs(fn ($candidate, $code) => (int) $candidate->id === (int) $owner->id && $code === 'ABCD-1234')
                 ->andReturn(true);
         });
@@ -208,7 +214,7 @@ class PlatformProfitDistributionTest extends TestCase
         $this->post(route('admin.amial.fees.profits.decide', $request->id), [
             'decision' => 'approve',
             'note' => 'Owner approves the exact allocation after reviewing the financial assessment',
-            'owner_code' => 'ABCD-1234',
+            'owner_code' => '123456',
             'idempotency_key' => (string) \Illuminate\Support\Str::uuid(),
         ])->assertRedirect()->assertSessionHas('profit_decision');
 
