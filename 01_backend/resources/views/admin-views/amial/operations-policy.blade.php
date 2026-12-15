@@ -11,7 +11,7 @@
     <details class="card p-3 mb-2">
         <summary class="fw-bold">{{ $label }} ·
             <span class="{{ $paused ? 'text-danger' : 'text-success' }}">{{ $paused ? 'معلّق' : 'لا تعليق إضافي' }}</span>
-            @if($proposal !== null)<span class="badge bg-warning text-dark">بانتظار توقيع آخر</span>@endif
+            @if($proposal !== null)<span class="badge bg-warning text-dark">{{ $ownerDirect ? 'بانتظار قرار المالك' : 'بانتظار اعتماد مستقل' }}</span>@endif
         </summary>
         @foreach(['نافذ'=>$current,'مقترح'=>$proposal] as $title=>$settings)
             @if($settings !== null)
@@ -70,12 +70,16 @@
                 <div class="d-flex flex-wrap gap-2">
                     @if($proposal === null)
                         <button name="action" value="propose" class="btn btn-outline-primary">{{ $paused ? 'اقتراح رفع التعليق' : 'اقتراح الإعدادات للاعتماد' }}</button>
+                    @elseif($ownerDirect)
+                        <label class="d-block">رمز المصادقة الثنائية لاعتماد أو رفض المقترح
+                            <input type="password" name="owner_code" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6"
+                                   autocomplete="one-time-code" class="form-control" required>
+                        </label>
+                        <button name="action" value="approve" class="btn btn-success">اعتماد المقترح بقرار المالك</button>
+                        <button name="action" value="reject" class="btn btn-outline-dark">رفض المقترح بقرار المالك</button>
                     @elseif((int)$control->maker !== (int)$actor->id && $actor->hasPlatformPermission('platform.approvals.decide'))
                         <button name="action" value="approve" class="btn btn-success">اعتماد مقترح الموظف #{{ $control->maker }}</button>
                         <button name="action" value="reject" class="btn btn-outline-dark">رفض المقترح</button>
-                    @elseif($actor->isPlatformOwner() && app(\App\Services\OwnerGovernanceService::class)->allowsDirect())
-                        <label>رمز المصادقة لرفض مقترحك فقط<input type="password" name="owner_code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" class="form-control"></label>
-                        <button name="action" value="reject" class="btn btn-outline-dark">رفض المقترح بقرار المالك</button>
                     @endif
                     <button name="action" value="pause" class="btn btn-outline-danger">{{ $kind === 'escrow' ? 'تثبيت مهلة الحجز' : 'تعليق فوري وإلغاء أي مقترح' }}</button>
                 </div>
