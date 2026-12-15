@@ -402,6 +402,22 @@ class WrongTransferRecoveryGuardTest extends TestCase
      * يفعل شيئاً**. (القاعدة التاسعة.)
      */
     /** @test */
+    public function a_claim_without_its_own_ledger_hold_cannot_capture_another_hold(): void
+    {
+        $tx = $this->sendMoney('100000');
+        $claim = $this->svc->open($tx, '+967700111233');
+        $claim->forceFill(['held_amount' => '90000.0000'])->save();
+        $before = (string) $this->wallet($this->ahmed)->current_balance;
+        try {
+            $this->svc->resolve($claim, null, 'قرار تجريبي');
+            $this->fail('Mismatched hold accepted');
+        } catch (\DomainException $e) {
+            $this->assertStringContainsString('الحجز المحاسبي', $e->getMessage());
+        }
+        $this->assertSame($before, (string) $this->wallet($this->ahmed)->current_balance);
+    }
+
+    /** @test */
     public function a_stale_preview_cannot_move_money(): void
     {
         $tx = $this->sendMoney('100000');

@@ -741,12 +741,13 @@
                 <td class="small">${esc(c.hold_expires_at)}</td>
                 <td class="text-nowrap">${live(c) && CAN_WRONG_TRANSFER_DECIDE ? `
                     <button class="btn btn-sm btn-success" data-wtc-resolve="${esc(c.ulid)}" data-preview="${esc(c.decision_preview?.token)}" data-held="${esc(c.decision_preview?.recover_now)}" data-due="${esc(c.decision_preview?.remaining_after)}" data-testid="wtc-resolve">معاينة واعتماد الاسترداد</button>
+                    <button class="btn btn-sm btn-outline-primary" data-wtc-evidence="${esc(c.ulid)}">تسجيل دليل</button>
                     <button class="btn btn-sm btn-outline-danger" data-wtc-reject="${esc(c.ulid)}" data-testid="wtc-reject">رفض</button>
                 ` : (live(c)
                     ? '<span class="badge bg-secondary">بانتظار فريق النزاعات</span>'
                     : `<span class="text-muted small">${esc(c.resolution_note)}</span>`)}</td>
             </tr>
-            <tr><td colspan="9" class="small text-muted">إشاراتُ التقدير: ${Object.entries(c.risk_signals || {}).map(([k, v]) => `${esc(k)} = ${esc(v)}`).join(' · ') || '—'}</td></tr>`).join('');
+            <tr><td colspan="9" class="small text-muted">إشاراتُ التقدير: ${Object.entries(c.risk_signals || {}).map(([k, v]) => `${esc(k)} = ${esc(v)}`).join(' · ') || '—'}<div>مراجع الأدلة: ${(c.evidence || []).map(e => esc(e.reference) + ' — ' + esc(e.finding)).join(' · ') || 'لا توجد أدلة مسجلة'}</div></td></tr>`).join('');
 
         const opener = CAN_WRONG_TRANSFER_OPEN && meta.wrong_transfer_claimable && !claims.some(live) ? `
             <div class="border rounded p-2 mb-3">
@@ -772,6 +773,18 @@
         const open = ev.target.closest('#wtc-open');
         const resolve = ev.target.closest('[data-wtc-resolve]');
         const reject = ev.target.closest('[data-wtc-reject]');
+        const evidence = ev.target.closest('[data-wtc-evidence]');
+        if (evidence) {
+            const reference = prompt('مرجع المستند أو البلاغ المحفوظ في النظام (لا تدخل بيانات حساسة)');
+            if (!reference || reference.trim().length < 3) return;
+            const finding = prompt('نتيجة التحقيق والأساس الذي يدعم القرار');
+            if (!finding || finding.trim().length < 10) return;
+            const j = await post('/wrong-transfer/' + encodeURIComponent(evidence.dataset.wtcEvidence) + '/evidence',
+                {reference: reference.trim(), finding: finding.trim(), idempotency_key: crypto.randomUUID()});
+            alert(j.message);
+            if (j.success) document.getElementById('btn-tx').click();
+            return;
+        }
         if (!open && !resolve && !reject) return;
 
         ev.preventDefault();

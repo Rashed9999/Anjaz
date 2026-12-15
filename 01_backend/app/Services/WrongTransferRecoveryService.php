@@ -157,6 +157,7 @@ class WrongTransferRecoveryService
             // قيودُ النزاع مربوطةٌ برقم العمليّة، وقيودُ الدعوى بمفتاحها؛ فمن
             // نظر إلى مفتاحه وحده لم يرَ الآخر. والسقفُ هنا على العمليّة.
             Transaction::where('transaction_id', $transactionId)->lockForUpdate()->firstOrFail();
+            $this->assertBaseCurrency($transactionId);
             $refunds = app(\App\Services\Ledger\TransactionRefundInvariant::class);
             if ($refunds->hasRecoveryFromOtherPath($transactionId, 'wrong_transfer_recovery')) {
                 throw new \RuntimeException(
@@ -353,6 +354,68 @@ class WrongTransferRecoveryService
      * بقي الملفُّ يقول «حُلّ» ولا ريالَ تحرّك. **وسجلٌّ ماليٌّ يكذب أسوأ
      * من سجلٍّ لا يوجد.**
      */
+    /** A claim may spend only its own posted hold, never another claim's ledger allocation. */
+    private function assertClaimHold(WrongTransferClaim $claim, string $amount): void
+    {
+        $entries = \App\Models\Ledger\LedgerJournalEntry::query()
+            ->where('source_id', $claim->claim_ulid)->where('status', 'posted')
+            ->whereIn('source_type', ['wrong_transfer_hold', 'wrong_transfer_release', 'wrong_transfer_recovery'])
+            ->lockForUpdate()->get();
+        $allocated = '0.0000';
+        foreach ($entries as $entry) {
+            if ($entry->currency !== \App\Support\Money\Currencies::BASE) {
+                throw new \DomainException('عملة الحجز غير مدعومة في هذا المسار.');
+            }
+            $allocated = $entry->source_type === 'wrong_transfer_hold'
+                ? MoneyService::add($allocated, $entry->total_amount)
+                : MoneyService::sub($allocated, $entry->total_amount);
+        }
+        $wallet = $this->guard()->lockWallet((int) $claim->recipient_user_id);
+        if (MoneyService::compare($allocated, $amount) !== 0
+            || MoneyService::compare($wallet->held_balance, $amount) < 0) {
+            throw new \DomainException('الحجز المحاسبي لا يطابق المطالبة؛ يلزم تحقيق ومطابقة قبل تحريك المال.');
+        }
+    }
+
+    private function assertBaseCurrency(string $transactionId): void
+    {
+        // This legacy engine and its ledger helpers are base-currency only.
+        // Do not interpret a known foreign-currency original as YER.
+        $currencies = \App\Models\Ledger\LedgerJournalEntry::query()
+            ->where('source_type', 'send_money')->where('source_id', $transactionId)
+            ->where('status', 'posted')->pluck('currency')->unique();
+        if ($currencies->contains(fn ($currency) => $currency !== \App\Support\Money\Currencies::BASE)) {
+            throw new \DomainException('استرداد هذه العملة يحتاج مسارًا محاسبيًا خاصًا؛ لا تحرك محفظة الريال.');
+        }
+    }
+
+    public function evidence(WrongTransferClaim $claim): array
+    {
+        return DB::table('wrong_transfer_evidence')->where('claim_id', $claim->id)
+            ->orderBy('id')->get(['id', 'reference', 'finding', 'actor_id', 'created_at'])->all();
+    }
+
+    public function addEvidence(WrongTransferClaim $claim, User $actor, string $reference, string $finding): void
+    {
+        DB::transaction(function () use ($claim, $actor, $reference, $finding) {
+            $claim = WrongTransferClaim::whereKey($claim->id)->lockForUpdate()->firstOrFail();
+            if (!in_array($claim->status, WrongTransferClaim::LIVE, true)
+                || !$actor->fresh()?->hasPlatformPermission('platform.disputes.decide')) {
+                throw new \DomainException('لا يمكن إضافة دليل لهذه المطالبة.');
+            }
+            $id = DB::table('wrong_transfer_evidence')->insertGetId([
+                'claim_id' => $claim->id, 'actor_id' => $actor->id, 'reference' => $reference,
+                'finding' => $finding, 'created_at' => now(),
+            ]);
+            $this->audit()->recordCritical([
+                'actor_type' => 'admin', 'actor_user_id' => $actor->id,
+                'subject_type' => 'wrong_transfer_claim', 'subject_id' => $claim->claim_ulid,
+                'action' => 'WRONG_TRANSFER_EVIDENCE_ADDED', 'decision_code' => 'RECORDED',
+                'severity' => 'notice', 'context' => ['evidence_id' => $id],
+            ]);
+        }, 3);
+    }
+
     public function decisionPreview(WrongTransferClaim $claim): array
     {
         $held = MoneyService::normalize($claim->held_amount);
@@ -360,7 +423,7 @@ class WrongTransferRecoveryService
         $snapshot = [(string) $claim->claim_ulid, (string) $claim->transaction_id,
             (int) $claim->claimant_user_id, (int) $claim->recipient_user_id, $claim->status,
             (string) $claim->amount, $held, (string) $claim->recovered_amount,
-            $claim->hold_expires_at?->toISOString()];
+            $claim->hold_expires_at?->toISOString(), array_map(fn ($row) => $row->id, $this->evidence($claim))];
         return ['recover_now' => $held, 'remaining_after' => $remaining,
             'token' => hash('sha256', json_encode($snapshot, JSON_THROW_ON_ERROR))];
     }
@@ -383,6 +446,7 @@ class WrongTransferRecoveryService
                     throw new \DomainException('OWNER_FORBIDDEN');
                 }
                 app(OwnerDirectiveService::class)->assertCurrent($owner, 'platform.disputes.decide', $ownerFingerprint);
+                if (!$this->evidence($claim)) throw new \DomainException('سجّل مرجع الدليل ونتيجة التحقيق قبل الاعتماد.');
             }
 
             if (! in_array($claim->status, WrongTransferClaim::LIVE, true)) {
@@ -398,7 +462,9 @@ class WrongTransferRecoveryService
             }
             $held = MoneyService::normalize($claim->held_amount);
 
+            $this->assertBaseCurrency((string) $claim->transaction_id);
             if (MoneyService::isPositive($held)) {
+                $this->assertClaimHold($claim, $held);
                 // AMIAL-OWNER-CONTROL-360 · P0-B — السقفُ على العمليّة لا على الدعوى:
                 // قد يكون النزاعُ ردّ جزءاً منها، فلا يُردّ الباقي مرّتين.
                 app(\App\Services\Ledger\TransactionRefundInvariant::class)->assertRoomFor(
@@ -538,6 +604,7 @@ class WrongTransferRecoveryService
             $took = DB::transaction(function () use ($row) {
                 Transaction::where('transaction_id', $row->transaction_id)->lockForUpdate()->firstOrFail();
                 $claim = WrongTransferClaim::whereKey($row->id)->lockForUpdate()->first();
+                $this->assertBaseCurrency((string) $claim->transaction_id);
                 $due = $claim->outstanding();
 
                 if (MoneyService::compare($due, '0') <= 0) {
@@ -685,9 +752,11 @@ class WrongTransferRecoveryService
             if (MoneyService::isPositive($held)) {
                 // **`releaseHoldUpTo` لا `releaseHold`** — فحجزٌ حُرّر من
                 // مسارٍ آخر يجب ألّا يترك الدعوى عالقةً إلى الأبد.
-                $released = $this->guard()->releaseHoldUpTo(
-                    (int) $claim->recipient_user_id, $held,
+                $this->assertBaseCurrency((string) $claim->transaction_id);
+                $this->assertClaimHold($claim, $held);
+                $this->guard()->releaseHold((int) $claim->recipient_user_id, $held,
                     'wrong_transfer_release:'.$claim->claim_ulid);
+                $released = $held;
                 if (MoneyService::isPositive($released)) {
                     $this->ledgerWrongTransferReleased((int) $claim->recipient_user_id, $released, $claim->claim_ulid);
                 }

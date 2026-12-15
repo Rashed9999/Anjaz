@@ -159,6 +159,8 @@ Route::group(['as' => 'admin.'], function () {
                 'middleware' => 'amial.idempotency'], function () use ($sc) {
                 Route::post('open', [$sc, 'openWrongTransferClaim'])
                     ->middleware('platform:platform.wrong_transfer.claim.open')->name('open');
+                Route::post('{ulid}/evidence', [$sc, 'addWrongTransferEvidence'])
+                    ->middleware('platform:platform.disputes.decide')->name('evidence');
                 Route::post('{ulid}/resolve', [$sc, 'resolveWrongTransferClaim'])
                     ->middleware('platform:platform.disputes.decide')->name('resolve');
                 Route::post('{ulid}/reject', [$sc, 'rejectWrongTransferClaim'])

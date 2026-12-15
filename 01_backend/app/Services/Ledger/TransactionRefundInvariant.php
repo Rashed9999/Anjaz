@@ -74,7 +74,7 @@ final class TransactionRefundInvariant
 
         $sum = $query->sum('total_amount');
 
-        return number_format((float) $sum, 4, '.', '');
+        return \App\Services\MoneyService::normalize((string) $sum);
     }
 
     /** المبلغُ الأصليّ المُرسَل في العمليّة — مصدرُ السقف. */
@@ -93,7 +93,7 @@ final class TransactionRefundInvariant
             $amount = (string) ($row->amount ?? '0');
         }
 
-        return number_format((float) $amount, 4, '.', '');
+        return \App\Services\MoneyService::normalize($amount);
     }
 
     /**
@@ -109,13 +109,13 @@ final class TransactionRefundInvariant
         }
 
         $already = $this->recoveredTotal($transactionId, $currency);
-        $total = bcadd($already, number_format((float) $amount, 4, '.', ''), 4);
+        $total = bcadd($already, \App\Services\MoneyService::normalize($amount), 4);
 
         if (bccomp($total, $original, 4) > 0) {
             throw new \DomainException(
                 'سقفُ الاسترداد على هذه العمليّة مستهلك: استُرِدّ '
                 .$already.' من '.$original
-                .'، والمطلوب الآن '.number_format((float) $amount, 4, '.', '')
+                .'، والمطلوب الآن '.\App\Services\MoneyService::normalize($amount)
                 .'. لا يُدفع المالُ مرّتين من مسارين مختلفين.'
             );
         }

@@ -1433,6 +1433,21 @@ class SupportConsoleController extends Controller
             'CLAIM_OPENED', 'فُتحت الدعوى');
     }
 
+    public function addWrongTransferEvidence(Request $request, string $ulid): JsonResponse
+    {
+        if ($resp = $this->requireAdmin($request)) return $resp;
+        $data = $request->validate(['reference' => 'required|string|min:3|max:160',
+            'finding' => 'required|string|min:10|max:1000']);
+        $claim = \App\Models\WrongTransferClaim::where('claim_ulid', $ulid)->firstOrFail();
+        try {
+            app(\App\Services\WrongTransferRecoveryService::class)->addEvidence(
+                $claim, $request->user(), trim($data['reference']), trim($data['finding']));
+        } catch (\DomainException $e) {
+            return $this->error('CLAIM_EVIDENCE_REFUSED', $e->getMessage(), 422);
+        }
+        return $this->ok(['claim' => $this->claimPayload($claim)], 'EVIDENCE_ADDED', 'سُجّل مرجع الدليل');
+    }
+
     /** POST /admin/support/wrong-transfer/{ulid}/resolve */
     public function resolveWrongTransferClaim(Request $request, string $ulid): JsonResponse
     {
@@ -1507,6 +1522,7 @@ class SupportConsoleController extends Controller
             'outstanding' => $c->outstanding(),
             'decision_preview' => in_array($c->status, \App\Models\WrongTransferClaim::LIVE, true)
                 ? app(\App\Services\WrongTransferRecoveryService::class)->decisionPreview($c) : null,
+            'evidence' => app(\App\Services\WrongTransferRecoveryService::class)->evidence($c),
             'risk_score' => (int) $c->risk_score,
             'risk_signals' => $c->risk_signals ?? [],
             'hold_expires_at' => $c->hold_expires_at,
