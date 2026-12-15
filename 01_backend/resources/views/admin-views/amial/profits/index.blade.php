@@ -66,11 +66,16 @@
         {{-- ما يمنع السحب الآن --}}
         @if (!$readiness['ready'] || !empty($assessment['blockers']))
             <div class="alert alert-warning">
-                <b>{{ translate('لماذا لا يمكن السحب الآن؟') }}</b>
+                <b>{{ translate('ما الذي يمنع إنشاء توزيع أرباح جديد؟') }}</b>
                 <ul class="mb-0 mt-1 small">
                     @foreach ($readiness['missing'] as $m) <li>{{ $m }}</li> @endforeach
                     @foreach ($assessment['blockers'] as $b) <li>{{ translate('مانع محاسبيّ') }}: <code>{{ $b }}</code></li> @endforeach
                 </ul>
+            </div>
+        @endif
+        @if (!($readiness['ready'] ?? false) && ($canPay ?? false))
+            <div class="alert alert-info">
+                {{ translate('التوزيع الجديد متوقف، لكن توجد أرباح معتمدة مستحقة. يمكنك تسجيل صرفها بعد تنفيذ التحويل الخارجي فعليًا، ما دام المستفيد والاحتياطي والمطابقة المالية سليمة.') }}
             </div>
         @endif
 
@@ -198,7 +203,7 @@
                                 </div>
                                 <div class="col-md-3 d-flex align-items-end">
                                     <button class="btn btn-outline-success w-100"
-                                            @disabled(!($readiness['ready'] ?? false) || !empty($assessment['blockers'] ?? []))>
+                                            @disabled(!($canPay ?? false))>
                                         {{ translate('تأكيد الصرف وتسجيله') }}
                                     </button>
                                 </div>
