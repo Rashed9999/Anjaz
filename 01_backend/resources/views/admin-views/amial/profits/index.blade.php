@@ -76,7 +76,8 @@
 
         @if ($canManage)
             <div class="row g-3">
-                {{-- سياسة التوزيع --}}
+                {{-- سياسة التوزيع: تعديلها للمالك في وضع فردي موثّق فقط --}}
+                @if ($canManageSettings ?? false)
                 <div class="col-lg-5">
                     <div class="card border-0 shadow-sm h-100" style="border-radius:14px">
                         <div class="card-header border-0 fw-bold">{{ translate('سياسة التوزيع (من اللوحة)') }}</div>
@@ -113,9 +114,22 @@
                         </div>
                     </div>
                 </div>
+                @else
+                    <div class="col-12">
+                        @if ($isOwner ?? false)
+                            @if (($governanceMode ?? 'team') === 'team')
+                                <div class="alert alert-info">{{ translate('لتغيير سياسة توزيع الأرباح أو تفعيلها، حوّل وضع حوكمة المالك إلى «إدارة فردية» من مركز التحكم، ثم أكمل المصادقة الثنائية.') }}</div>
+                            @else
+                                <div class="alert alert-warning">{{ translate('فعّل المصادقة الثنائية وأكّدها على حساب المالك قبل تعديل سياسة الأرباح.') }}</div>
+                            @endif
+                        @else
+                            <div class="alert alert-secondary">{{ translate('إعداد المستفيد والاحتياطي وتفعيل سياسة الأرباح محصور بالمالك؛ يمكنك تقديم طلبات السحب وإثبات الصرف حسب صلاحياتك.') }}</div>
+                        @endif
+                    </div>
+                @endif
 
                 {{-- طلب التوزيع --}}
-                <div class="col-lg-7">
+                <div class="{{ ($canManageSettings ?? false) ? 'col-lg-7' : 'col-12' }}">
                     <div class="card border-0 shadow-sm mb-3" style="border-radius:14px">
                         <div class="card-header border-0 fw-bold">{{ translate('سحب أرباح المنصة — بدء طلب السحب') }}</div>
                         <div class="card-body">
