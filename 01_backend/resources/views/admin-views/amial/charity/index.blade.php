@@ -213,9 +213,9 @@
                 <strong>كيف يخرج مالُ التبرّعات:</strong>
                 يتبرّع المستخدمُ من محفظته فيُخصم فوراً ويُضاف إلى رصيد الحملة،
                 وتحتفظ المنصّةُ برسمها. ثمّ تُولَّد <strong>تسويةٌ لفترةٍ محدّدة</strong>
-                تجمع صافيَ ما استحقّته الجمعيةُ فيها، فتُصرف إلى حسابها البنكيّ
-                المسجَّل أو عبر وكيلٍ نقداً. <strong>ولا يُصرف قبل تسوية</strong> —
-                فالمالُ يبقى محسوباً في المنصّة إلى أن يُوثَّق خروجُه.
+                تجمع صافي المستحقات. <strong>إنشاء التسوية لا يصرف المال.</strong>
+                يتولى الصرف مسؤول آخر لديه صلاحية تحريك الأموال. اختر محفظة الجمعية أو الوكيل للصرف الداخلي.
+                خيار البنك يوثّق حوالة منفذة سابقاً فقط.
             </div>
 
             <div class="card mb-3">
@@ -301,7 +301,7 @@
                 <label class="form-label small">رقم هاتف المستلم *</label>
                 <input name="recipient_phone" id="payout-recipient" class="form-control" dir="ltr"
                        placeholder="7XXXXXXXX">
-                <div class="form-text" id="payout-recipient-hint">صاحبُ المحفظة التي يدخلها المال.</div>
+                <div class="form-text" id="payout-recipient-hint">رقم محفظة الجمعية المطابق لرقمها الموثّق.</div>
               </div>
               <div class="mb-2" id="payout-reference-wrap">
                 <label class="form-label small">رقم مرجع الحوالة البنكية *</label>
@@ -412,7 +412,11 @@
             ...opts,
         });
         const j = await r.json();
-        if (!r.ok || j.success === false) throw new Error(j.message || ('خطأ ' + r.status));
+        if (!r.ok || j.success === false) {
+            const error = new Error(j.message || ('خطأ ' + r.status));
+            if (r.status === 422 && j.success === false) error.payoutCode = j.code;
+            throw error;
+        }
         return j;
     }
 
@@ -554,6 +558,18 @@
         }
     }
 
+    const payoutReasons = new Map([
+        ['SECOND_OPERATOR_REQUIRED', 'أنشأت هذه التسوية. يلزم أن يصرفها مسؤول آخر لديه صلاحية تحريك الأموال.'],
+        ['NO_PERMISSION', 'لا تملك صلاحية تحريك الأموال.'],
+        ['NO_BALANCE', 'لا يوجد صافي مستحق للصرف.'],
+        ['NOT_PENDING', 'التسوية غير معلقة. راجع حالتها ومرجعها.'],
+        ['RECIPIENT_NOT_FOUND', 'لم يُعثر على حساب بالرقم المدخل.'],
+        ['ORG_WALLET_MISMATCH', 'يجب أن يطابق رقم المحفظة رقم الجمعية الموثّق.'],
+        ['NOT_AGENT', 'الحساب المحدد ليس حساب وكيل.'],
+        ['BANK_REFERENCE_REQUIRED', 'أدخل مرجع الحوالة المنفذة في البنك.'],
+        ['VALIDATION_FAILED', 'راجع بيانات المستلم أو مرجع الحوالة.'],
+    ]);
+
     async function loadSettlements(page = settlePage) {
         settlePage = page;
         const tb = document.querySelector('#settleTable tbody');
@@ -576,6 +592,8 @@
                     <td><small>${esc(s.created_at ?? '')}</small></td>
                     <td>${paid
                         ? `<small class="text-muted">${esc(s.bank_transfer_reference ?? '')}</small>`
+                        : s.status !== 'pending' || s.payout_block !== null
+                        ? `<small class="text-muted" data-testid="payout-block">${esc(payoutReasons.get(s.payout_block) || 'تعذر التحقق من أهلية الصرف. حدّث القائمة.')}</small>`
                         : `<button class="btn btn-sm btn-success" data-payout="${esc(s.settlement_ulid)}"
                                    data-amount="${esc(s.payable_amount)}"
                                    data-testid="settlement-payout">صرف المال</button>`}</td>
@@ -770,7 +788,7 @@
         if (needed) reference.value = '';
         hint.textContent = m === 'agent'
             ? 'رقمُ الوكيل — يُشحن رصيدُه ويدفع النقدَ الورقيّ للجمعية.'
-            : 'صاحبُ المحفظة التي يدخلها المال.';
+            : 'رقم محفظة الجمعية المطابق لرقمها الموثّق.';
     }
     document.getElementById('payout-method').addEventListener('change', syncRecipient);
 
@@ -957,8 +975,8 @@
             if (JSON.stringify(data) !== JSON.stringify(formData(settleForm))) { await amialDialog.show('تغيرت البيانات، أعد المعاينة'); return; }
             await api(`${base}/settlements/generate`, {method: 'POST', body: JSON.stringify(data)});
             previewResult.textContent = '';
-            await amialDialog.show('وُلّدت التسوية — راجعها قبل الصرف');
-            loadSettlements();
+            await loadSettlements(1);
+            await amialDialog.show('أُنشئت التسوية ولم تُصرف. على مسؤول آخر مخوّل مراجعتها وصرفها من قائمة التسويات.');
         } catch (err) { await amialDialog.show(err.message); }
         finally { delete settleForm.dataset.busy; }
     });
@@ -989,7 +1007,7 @@
             loadSettlements();
         } catch (err) {
             bootstrap.Modal.getInstance(document.getElementById('payout-modal'))?.hide();
-            await amialDialog.show('لم يتأكد الصرف. راجع حالة التسوية والمرجع قبل أي محاولة أخرى.');
+            await amialDialog.show(payoutReasons.get(err.payoutCode) || 'لم يتأكد الصرف. راجع حالة التسوية والمرجع قبل أي محاولة أخرى.');
             await loadSettlements();
         } finally { delete e.target.dataset.busy; }
     });

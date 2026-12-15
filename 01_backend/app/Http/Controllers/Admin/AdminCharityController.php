@@ -543,6 +543,17 @@ class AdminCharityController extends Controller
         $query = CharitySettlement::with('organization:id,name_ar');
         if ($status = $request->query('status')) $query->where('status', $status);
         $items = $query->orderByDesc('id')->paginate(20);
+        $actor = $request->user();
+        $canMove = $actor->hasPlatformPermission('platform.money.move');
+        foreach ($items->items() as $row) {
+            $row->payout_block = match (true) {
+                $row->status !== 'pending' => 'NOT_PENDING',
+                !$canMove => 'NO_PERMISSION',
+                (int) $row->generated_by_admin_id === (int) $actor->id => 'SECOND_OPERATOR_REQUIRED',
+                bccomp((string) $row->payable_amount, '0', 4) <= 0 => 'NO_BALANCE',
+                default => null,
+            };
+        }
         return $this->ok([
             'pagination' => $this->pag($items),
             'items' => $items->items(),
@@ -670,6 +681,13 @@ class AdminCharityController extends Controller
         $settlement = CharitySettlement::where('settlement_ulid', $ulid)->first();
         if (!$settlement) return $this->error('NOT_FOUND', 'Not found', 404);
 
+        if ($settlement->status !== 'pending') {
+            return $this->error('NOT_PENDING', 'راجع حالة التسوية ومرجعها قبل اتخاذ أي إجراء.', 422);
+        }
+        if ((int) $settlement->generated_by_admin_id === (int) $request->user()->id) {
+            return $this->error('SECOND_OPERATOR_REQUIRED', 'يلزم مسؤول آخر مخوّل بالصرف لهذه التسوية.', 422);
+        }
+
         $method = (string) $request->input('method');
         $reference = trim((string) $request->input('reference'));
         if ($method === 'bank' && $reference === '') {
@@ -700,7 +718,13 @@ class AdminCharityController extends Controller
                 $request->input('notes'),
             );
         } catch (\RuntimeException $e) {
-            return $this->error('PAYOUT_FAILED', $e->getMessage(), 422);
+            if ($e->getMessage() === 'محفظة الصرف يجب أن تكون مرتبطة برقم الجمعية الموثّق') {
+                return $this->error('ORG_WALLET_MISMATCH', $e->getMessage(), 422);
+            }
+            if ($e->getMessage() === 'الحساب المحدَّد ليس وكيلاً') {
+                return $this->error('NOT_AGENT', $e->getMessage(), 422);
+            }
+            return $this->error('PAYOUT_FAILED', 'تعذر تأكيد الصرف. راجع حالة التسوية ومرجعها.', 422);
         }
 
         return $this->ok(

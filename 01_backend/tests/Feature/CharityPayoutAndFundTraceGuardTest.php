@@ -368,6 +368,27 @@ class CharityPayoutAndFundTraceGuardTest extends TestCase
         $this->charity->payoutSettlement($settlement, $this->payoutAdmin, 'wallet', 'REF-W-5', null);
     }
 
+    public function test_charity_payout_explains_the_second_operator_rule_before_and_after_submission(): void
+    {
+        $settlement = $this->pendingSettlement();
+        $url = '/admin/amial/charity/settlements';
+        $this->actingAs($this->admin, 'user')->getJson($url)->assertOk()
+            ->assertJsonPath('meta.items.0.settlement_ulid', $settlement->settlement_ulid)
+            ->assertJsonPath('meta.items.0.payout_block', 'SECOND_OPERATOR_REQUIRED');
+
+        $this->postJson($url.'/'.$settlement->settlement_ulid.'/payout', [
+            'method' => 'bank', 'reference' => 'TEST-ONLY-001',
+        ])->assertStatus(422)->assertJsonPath('code', 'SECOND_OPERATOR_REQUIRED');
+        $this->assertSame('pending', $settlement->refresh()->status);
+        $this->assertNull($settlement->payout_journal_entry_id);
+        $this->assertNull($settlement->transferred_at);
+
+        $this->actingAs($this->payoutAdmin, 'user')->getJson($url)->assertOk()
+            ->assertJsonPath('meta.items.0.settlement_ulid', $settlement->settlement_ulid)
+            ->assertJsonStructure(['meta' => ['items' => [['payout_block']]]])
+            ->assertJsonPath('meta.items.0.payout_block', null);
+    }
+
     public function test_wallet_payout_uses_a_platform_reference_without_manual_input(): void
     {
         $settlement = $this->pendingSettlement();
