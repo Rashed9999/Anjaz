@@ -59,6 +59,12 @@ class PlatformProfitController extends Controller
             'requests' => $requests,
             'entries' => $entries,
             'canManage' => (bool) ($operator?->hasPlatformPermission('platform.treasury.issue')),
+            'canPay' => (bool) ($operator?->hasPlatformPermission('platform.treasury.issue')
+                && $assessment
+                && empty($assessment['blockers'])
+                && bccomp((string) $assessment['payable'], '0', 4) > 0
+                && ($readiness['settings']['beneficiary'] ?? '') !== ''
+                && bccomp((string) ($readiness['settings']['reserve'] ?? '0'), '0', 4) > 0),
             'canManageSettings' => (bool) ($ownerStepUpReady
                 && $operator?->hasPlatformPermission('platform.treasury.issue')),
             'canDecide' => (bool) ($operator?->hasPlatformPermission('platform.treasury.issue')
