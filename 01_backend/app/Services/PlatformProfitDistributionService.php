@@ -157,7 +157,7 @@ class PlatformProfitDistributionService
         ];
     }
 
-    private function assertActor(User $actor, bool $checker = false): void
+    private function assertActor(User $actor, bool $checker = false, bool $requireEnabled = true): void
     {
         $fresh = User::find($actor->id);
         if (!$fresh || (int) $fresh->type !== ADMIN_TYPE || !(int) $fresh->is_active
@@ -165,7 +165,7 @@ class PlatformProfitDistributionService
             || ($checker && !$fresh->hasPlatformPermission('platform.approvals.decide'))) {
             throw new DomainException('PROFIT_PERMISSION_DENIED');
         }
-        if (! $this->settings()->current()['enabled']) {
+        if ($requireEnabled && ! $this->settings()->current()['enabled']) {
             throw new DomainException(
                 'PROFIT_DISTRIBUTION_DISABLED: توزيعُ الأرباح غيرُ مُفعَّل. افتح «أرباح المنصة» وفعّله '
                 .'بعد ضبط المستفيد والاحتياطي الأدنى — لا مفتاحَ بيئةٍ مطلوبٌ الآن.'
@@ -194,9 +194,18 @@ class PlatformProfitDistributionService
 
     public function requestPaymentRecord(User $maker, int $allocationId, string $cashAccount, string $proof, string $reason): ApprovalRequest
     {
-        $this->assertActor($maker);
+        // Disabling new profit allocations must not strand an already approved payable.
+        $this->assertActor($maker, false, false);
         $allocation = ApprovalRequest::whereKey($allocationId)->where('action_type', self::ALLOCATE)
             ->where('status', 'approved')->firstOrFail();
+        $settings = $this->settings()->current();
+        if (($settings['beneficiary'] ?? '') === ''
+            || ($allocation->payload['beneficiary'] ?? null) !== $settings['beneficiary']) {
+            throw new DomainException('PROFIT_BENEFICIARY_NOT_CONFIGURED');
+        }
+        if (MoneyService::compare((string) ($settings['reserve'] ?? '0'), '0') <= 0) {
+            throw new DomainException('PROFIT_RESERVE_NOT_CONFIGURED');
+        }
         if (!in_array($cashAccount, self::CASH, true) || trim($proof) === '' || trim($reason) === '') {
             throw new DomainException('PROFIT_INVALID_PAYMENT_PROOF');
         }
@@ -228,9 +237,10 @@ class PlatformProfitDistributionService
         ?string $ownerReason = null,
         ?array $ownerContext = null
     ): void {
-        $this->assertActor($checker, true);
+        $requireEnabled = $request->action_type === self::ALLOCATE;
+        $this->assertActor($checker, true, $requireEnabled);
         $maker = User::findOrFail($request->maker_admin_id);
-        $this->assertActor($maker);
+        $this->assertActor($maker, false, $requireEnabled);
 
         $ownerSolo = $ownerSoloApproval
             && $checker->isPlatformOwner()
@@ -314,7 +324,8 @@ class PlatformProfitDistributionService
                 throw new DomainException('PROFIT_DUPLICATE_OR_MISSING_ALLOCATION');
             }
             $cashAccount = $accounts->firstWhere('account_code', $credit);
-            if (!$cashAccount || $cashAccount->account_type !== 'asset'
+            if (MoneyService::compare($position['reserve'], '0') <= 0
+                || !$cashAccount || $cashAccount->account_type !== 'asset'
                 || MoneyService::compare((string) $cashAccount->current_balance, $amount) < 0
                 || MoneyService::compare($position['payable'], $amount) < 0
                 || MoneyService::compare($position['surplus'], $position['reserve']) < 0) {
