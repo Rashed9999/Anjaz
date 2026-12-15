@@ -7,6 +7,7 @@ use App\Models\ApprovalRequest;
 use App\Services\ApprovalService;
 use App\Models\Ledger\LedgerJournalEntry;
 use App\Services\PlatformProfitDistributionService;
+use App\Services\OwnerGovernanceService;
 use App\Services\Treasury\ProfitDistributionSettings;
 use Brian2694\Toastr\Facades\Toastr;
 use Illuminate\Contracts\View\View;
@@ -56,6 +57,8 @@ class PlatformProfitController extends Controller
             'canManage' => (bool) ($operator?->hasPlatformPermission('platform.treasury.issue')),
             'canDecide' => (bool) ($operator?->hasPlatformPermission('platform.treasury.issue')
                 && $operator?->hasPlatformPermission('platform.approvals.decide')),
+            'ownerSolo' => (bool) ($operator?->isPlatformOwner()
+                && app(OwnerGovernanceService::class)->allowsDirect()),
         ]);
     }
 
@@ -67,7 +70,7 @@ class PlatformProfitController extends Controller
             'reserve' => ['nullable', 'string', 'max:32'],
             'revision' => ['required', 'integer', 'min:0'],
             'reason' => ['required', 'string', 'min:10', 'max:255'],
-            'owner_code' => ['required', 'string', 'regex:/^[0-9]{6}$/D'],
+            'owner_code' => ['required', 'string', 'regex:/^(?:[0-9]{6}|[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4})$/D'],
         ]);
 
         try {
@@ -102,7 +105,7 @@ class PlatformProfitController extends Controller
             $approval = app(PlatformProfitDistributionService::class)->requestAllocation(
                 $request->user(), $data['amount'], $data['reason'], $data['reference']
             );
-            $message = 'رُفع طلب توزيع برقم '.$approval->request_number.' — لا يخرج مالٌ قبل اعتماد مشرفٍ ثانٍ.';
+            $message = 'رُفع طلب توزيع برقم '.$approval->request_number.' — لا يُسجَّل التخصيص قبل اعتمادٍ مستوفٍ لوضع الحوكمة.';
             Toastr::success($message);
             return back()->with('profit_approval', $message);
         } catch (\DomainException|\RuntimeException $e) {
@@ -116,6 +119,7 @@ class PlatformProfitController extends Controller
         $data = $request->validate([
             'decision' => ['required', 'in:approve,reject'],
             'note' => ['required', 'string', 'min:5', 'max:500'],
+            'owner_code' => ['nullable', 'string', 'regex:/^(?:[0-9]{6}|[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4})$/D'],
         ]);
 
         $approval = ApprovalRequest::whereKey($id)
@@ -125,8 +129,8 @@ class PlatformProfitController extends Controller
         try {
             $service = app(ApprovalService::class);
             $data['decision'] === 'approve'
-                ? $service->approve($request->user(), $approval->id, $data['note'])
-                : $service->reject($request->user(), $approval->id, $data['note']);
+                ? $service->approve($request->user(), $approval->id, $data['note'], ownerCode: $data['owner_code'] ?? null)
+                : $service->reject($request->user(), $approval->id, $data['note'], $data['owner_code'] ?? null);
             $message = 'سُجّل القرار وقُيّد في الدفتر إن كان اعتمادًا.';
             Toastr::success($message);
             return back()->with('profit_decision', $message);
@@ -149,7 +153,7 @@ class PlatformProfitController extends Controller
             $approval = app(PlatformProfitDistributionService::class)->requestPaymentRecord(
                 $request->user(), (int) $data['allocation_id'], $data['cash_account'], $data['proof'], $data['reason']
             );
-            $message = 'رُفع إثبات الصرف برقم '.$approval->request_number.' — ينتظر اعتمادًا ثانيًا.';
+            $message = 'رُفع إثبات الصرف برقم '.$approval->request_number.' — ينتظر اعتمادًا مستوفيًا لوضع الحوكمة.';
             Toastr::success($message);
             return back()->with('profit_approval', $message);
         } catch (\DomainException|\RuntimeException $e) {
