@@ -18,8 +18,10 @@ final class OwnerDirectiveService
         if (mb_strlen(trim($reason)) < 10 || mb_strlen($reason) > ($permission === 'platform.settings.update' ? 1000 : 500)) {
             throw new DomainException('OWNER_REASON_REQUIRED');
         }
+        $code = strtoupper(trim($code));
+        $validCodeShape = preg_match('/^(?:[0-9]{6}|[A-F0-9]{4}-[A-F0-9]{4})$/D', $code) === 1;
         if (!$owner->two_factor_enabled || !$owner->two_factor_confirmed_at
-            || !$owner->two_factor_secret || !preg_match('/^[0-9]{6}$/D', $code)) {
+            || !$owner->two_factor_secret || !$validCodeShape) {
             throw new DomainException('OWNER_CODE_INVALID');
         }
         try {
