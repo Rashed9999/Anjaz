@@ -152,8 +152,22 @@
                                     <label class="form-label small">{{ translate('السبب (10 أحرف)') }}</label>
                                     <input name="reason" class="form-control" maxlength="500" required minlength="10">
                                 </div>
+                                @if ($ownerStepUpReady ?? false)
+                                    <div class="col-12">
+                                        <label class="form-label small">{{ translate('رمز المصادقة أو رمز الاسترداد لتأكيد السحب') }}</label>
+                                        <input name="owner_code" type="password" class="form-control" inputmode="text"
+                                               pattern="([0-9]{6}|[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4})" maxlength="9"
+                                               required autocomplete="one-time-code">
+                                    </div>
+                                @endif
                             </form>
-                            <div class="form-text mt-2">{{ translate('هذا ينشئ أمر سحب محاسبيًا. في وضع الإدارة الفردية تستطيع اعتماده بنفسك بعد رمز المصادقة؛ وفي وضع الفريق يعتمد موظف آخر. لا يُرسل البنك تحويلًا آليًا من هذه الشاشة.') }}</div>
+                            @if (($ownerStepUpReady ?? false))
+                                <div class="form-text mt-2">{{ translate('في وضع الإدارة الفردية، إدخال رمز المالك يعتمد تخصيص الأرباح فورًا في نفس العملية. التحويل البنكي الفعلي لا يتم من داخل المنصة.') }}</div>
+                            @elseif (($governanceMode ?? 'team') === 'solo')
+                                <div class="form-text mt-2">{{ translate('فعّل المصادقة الثنائية على حساب المالك لاعتماد السحب مباشرة؛ وإلا سيبقى الطلب بانتظار معتمد مخوّل.') }}</div>
+                            @else
+                                <div class="form-text mt-2">{{ translate('في وضع الفريق يبقى الطلب بانتظار اعتماد مسؤول آخر. لا يُرسل البنك تحويلًا آليًا من هذه الشاشة.') }}</div>
+                            @endif
                         </div>
                     </div>
 
@@ -180,12 +194,20 @@
                                     <input name="proof" class="form-control" maxlength="160" required placeholder="SWIFT/إشعار تحويل">
                                 </div>
                                 <div class="col-md-3 d-flex align-items-end">
-                                    <button class="btn btn-outline-success w-100">{{ translate('رفع الإثبات') }}</button>
+                                    <button class="btn btn-outline-success w-100">{{ translate('تأكيد الصرف وتسجيله') }}</button>
                                 </div>
                                 <div class="col-12">
                                     <label class="form-label small">{{ translate('السبب') }}</label>
                                     <input name="reason" class="form-control" maxlength="500" required minlength="10">
                                 </div>
+                                @if ($ownerStepUpReady ?? false)
+                                    <div class="col-12">
+                                        <label class="form-label small">{{ translate('رمز المصادقة أو رمز الاسترداد لتأكيد الصرف') }}</label>
+                                        <input name="owner_code" type="password" class="form-control" inputmode="text"
+                                               pattern="([0-9]{6}|[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4})" maxlength="9"
+                                               required autocomplete="one-time-code">
+                                    </div>
+                                @endif
                             </form>
                         </div>
                     </div>
