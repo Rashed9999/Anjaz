@@ -121,16 +121,17 @@ class WrongTransferRecoveryGuardTest extends TestCase
         $claim = $this->svc->resolve($this->svc->open($tx, '+967700111233'), null, 'ثبت الخطأ');
         $this->assertSame('60000.0000', $claim->outstanding());
 
-        // دخل سالماً ٢٥ ألفاً بعد أسبوع.
-        $this->creditWallet($this->salem, '25000');
+        // تفويض محدود مع رصيد محمي.
+        $this->authorizeCollection($claim);
+        $this->creditWallet($this->salem, '26000');
 
         $collected = $this->svc->collectReceivables();
 
         $this->assertSame('25000.0000', $collected,
             '**دخل المالُ ولم يُقتطَع منه ريال** — فالذمّةُ سطرٌ في جدولٍ لا أثرَ له.');
 
-        $this->assertSame('0.0000', (string) $this->wallet($this->salem)->current_balance,
-            'اقتُطع أقلُّ ممّا وجب أو أكثر.');
+        $this->assertSame('1000.0000', (string) $this->wallet($this->salem)->current_balance,
+            'يجب حفظ الرصيد المحمي.');
 
         $this->assertSame('65000.0000', (string) $this->wallet($this->ahmed)->current_balance,
             'المُقتطَعُ لم يصل أحمد.');
@@ -152,7 +153,8 @@ class WrongTransferRecoveryGuardTest extends TestCase
         $tx = $this->sendMoney('100000');
         $this->spendAtMerchant($this->salem, '60000');
         $claim = $this->svc->resolve($this->svc->open($tx, '+967700111233'), null, 'ثبت الخطأ');
-        $this->creditWallet($this->salem, '2000');
+        $this->authorizeCollection($claim);
+        $this->creditWallet($this->salem, '3000');
         $this->assertSame('2000.0000', $this->svc->collectReceivables());
         $notices = \App\Models\AmialNotification::where('type', 'wrong_transfer_claim_notice')
             ->where('data->claim_ulid', $claim->claim_ulid)->where('data->event', 'collected')->get();
@@ -175,6 +177,7 @@ class WrongTransferRecoveryGuardTest extends TestCase
         $this->spendAtMerchant($this->salem, '60000');
         $claim = $this->svc->resolve($this->svc->open($tx, '+967700111233'), null, 'ثبت الخطأ');
 
+        $this->authorizeCollection($claim);
         $this->creditWallet($this->salem, '1000000');
 
         $this->assertSame('60000.0000', $this->svc->collectReceivables(),
@@ -358,7 +361,8 @@ class WrongTransferRecoveryGuardTest extends TestCase
         $before = $this->totalMoney();
 
         $claim = $this->svc->resolve($this->svc->open($tx, '+967700111233'), null, 'ثبت الخطأ');
-        $this->creditWallet($this->salem, '25000');
+        $this->authorizeCollection($claim);
+        $this->creditWallet($this->salem, '26000');
         $afterCredit = $this->totalMoney();
 
         $this->svc->collectReceivables();
@@ -368,7 +372,7 @@ class WrongTransferRecoveryGuardTest extends TestCase
             .'ريالاتٍ خُلقت أو أُبيدت. وهو أخطرُ ما يقع في نظام دفع.');
 
         $this->assertSame(
-            MoneyService::add($before, '25000.0000'), $afterCredit,
+            MoneyService::add($before, '26000.0000'), $afterCredit,
             'حسابُ الشحن نفسُه غيرُ متّزن — فالقياسُ الذي يليه لا معنى له.');
 
         // **وما لم يُحصَّل يبقى ذمّةً ولا يُمحى.** دخل سالماً ٢٥ من ٦٠،
@@ -542,6 +546,28 @@ class WrongTransferRecoveryGuardTest extends TestCase
     // ═════════════════════════════════════════════════════════════════
 
     /** تحويلٌ حقيقيٌّ من أحمد إلى سالم: يُشحَن أحمدُ ثمّ يُنقَل المال. */
+    private function authorizeCollection(WrongTransferClaim $claim, string $cap = '100000', string $floor = '1000'): void
+    {
+        app(\App\Services\WrongTransferProtectionService::class)->authorize($claim, $this->salem, $cap, $floor, $claim->outstanding());
+    }
+
+    /** @test */
+    public function future_funds_are_not_taken_without_authorization_and_daily_cap_is_not_repeated(): void
+    {
+        $tx = $this->sendMoney('100000');
+        $this->spendAtMerchant($this->salem, '60000');
+        $claim = $this->svc->resolve($this->svc->open($tx, '+967700111233'), null, 'ثبت الخطأ');
+        $this->creditWallet($this->salem, '10000');
+        $this->assertSame('0.0000', $this->svc->collectReceivables());
+        $this->authorizeCollection($claim, '2000', '1000');
+        $this->assertSame('2000.0000', $this->svc->collectReceivables());
+        $this->assertSame('0.0000', $this->svc->collectReceivables());
+        app(\App\Services\WrongTransferProtectionService::class)->object($claim, $this->salem, 'أعترض على أساس المطالبة');
+        $this->travel(1)->days();
+        $this->assertSame('0.0000', $this->svc->collectReceivables());
+        $this->assertSame('58000.0000', $claim->fresh()->outstanding());
+    }
+
     private function sendMoney(string $amount, $at = null): string
     {
         $ref = 'TX'.strtoupper(uniqid());
