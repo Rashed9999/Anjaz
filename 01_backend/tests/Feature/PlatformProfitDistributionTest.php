@@ -174,7 +174,7 @@ class PlatformProfitDistributionTest extends TestCase
     }
 
     /** @test */
-    public function owner_profit_withdrawal_button_and_decision_endpoint_work_from_the_profit_center(): void
+    public function owner_profit_withdrawal_button_executes_guarded_solo_workflow_from_the_profit_center(): void
     {
         $owner = $this->soloOwner();
         $this->mock(TwoFactorAuthService::class, function ($mock) use ($owner) {
@@ -194,29 +194,18 @@ class PlatformProfitDistributionTest extends TestCase
         $this->actingAs($owner, 'user')
             ->get('/admin/amial/fees/profits')
             ->assertOk()
-            ->assertSee('بدء سحب الأرباح');
+            ->assertSee('بدء سحب الأرباح')
+            ->assertSee('رمز المصادقة أو رمز الاسترداد لتأكيد السحب');
 
         $this->post(route('admin.amial.fees.profits.request'), [
             'amount' => '25',
             'reference' => 'OWNER-WEB-WITHDRAW-001',
             'reason' => 'Owner requests a platform profit withdrawal after reviewing the ledger',
-            'idempotency_key' => (string) \Illuminate\Support\Str::uuid(),
-        ])->assertRedirect()->assertSessionHas('profit_approval');
-
-        $request = ApprovalRequest::where('action_type', PlatformProfitDistributionService::ALLOCATE)->firstOrFail();
-
-        $this->actingAs($owner, 'user')
-            ->get('/admin/amial/fees/profits')
-            ->assertOk()
-            ->assertSee('placeholder="رمز 2FA أو رمز الاسترداد"', false)
-            ->assertSee('اعتماد السحب');
-
-        $this->post(route('admin.amial.fees.profits.decide', $request->id), [
-            'decision' => 'approve',
-            'note' => 'Owner approves the exact allocation after reviewing the financial assessment',
             'owner_code' => '123456',
             'idempotency_key' => (string) \Illuminate\Support\Str::uuid(),
         ])->assertRedirect()->assertSessionHas('profit_decision');
+
+        $request = ApprovalRequest::where('action_type', PlatformProfitDistributionService::ALLOCATE)->firstOrFail();
 
         $this->assertSame('approved', $request->fresh()->status);
         $this->assertSame('25.0000', $this->balance('PLATFORM_PROFIT_PAYABLE'));
@@ -226,22 +215,11 @@ class PlatformProfitDistributionTest extends TestCase
             'cash_account' => 'TREASURY_CASH_RESERVE',
             'proof' => 'BANK-OWNER-WEB-001',
             'reason' => 'Owner confirms the external bank transfer was completed',
-            'idempotency_key' => (string) \Illuminate\Support\Str::uuid(),
-        ])->assertRedirect()->assertSessionHas('profit_approval');
-
-        $payment = ApprovalRequest::where('action_type', PlatformProfitDistributionService::PAID)->firstOrFail();
-
-        $this->actingAs($owner, 'user')
-            ->get('/admin/amial/fees/profits')
-            ->assertOk()
-            ->assertSee('اعتماد السحب');
-
-        $this->post(route('admin.amial.fees.profits.decide', $payment->id), [
-            'decision' => 'approve',
-            'note' => 'Owner verifies the external bank reference and confirms the amount',
             'owner_code' => 'ABCD-1234',
             'idempotency_key' => (string) \Illuminate\Support\Str::uuid(),
         ])->assertRedirect()->assertSessionHas('profit_decision');
+
+        $payment = ApprovalRequest::where('action_type', PlatformProfitDistributionService::PAID)->firstOrFail();
 
         $this->assertSame('approved', $payment->fresh()->status);
         $this->assertSame('0.0000', $this->balance('PLATFORM_PROFIT_PAYABLE'));
