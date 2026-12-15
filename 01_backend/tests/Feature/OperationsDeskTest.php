@@ -90,7 +90,7 @@ class OperationsDeskTest extends TestCase
 
         // A later proposal is independently rejected; the active settings remain unchanged.
         $this->post($url,$data+['action'=>'propose','revision'=>3,'cap'=>'120'])->assertRedirect();
-        $this->post($url,$data+['action'=>'reject','revision'=>4,'owner_code'=>'123456'])->assertRedirect();
+        $this->post($url,$data+['action'=>'reject','revision'=>4,'owner_code'=>'ABCD-1234'])->assertRedirect();
         $settings = OperationControl::read('withdraw:all');
         $this->assertFalse($settings['paused'] ?? false);
         $this->assertSame('100', $settings['cap'] ?? null);
