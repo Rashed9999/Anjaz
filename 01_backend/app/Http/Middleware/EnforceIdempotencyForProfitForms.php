@@ -21,13 +21,14 @@ class EnforceIdempotencyForProfitForms
         $actor = $request->user('user');
         abort_unless($actor, 403);
         $endpoint = 'POST '.$request->path();
-        $notice = $request->routeIs('*.distribution.decide') ? 'profit_decision' : 'profit_approval';
+        $notice = $request->routeIs('*.distribution.decide', '*.profits.decide') ? 'profit_decision' : 'profit_approval';
+        $destination = $request->routeIs('*.profits.*') ? 'admin.amial.fees.profits.index' : 'admin.amial.fees.profit';
 
         try {
-            return DB::transaction(function () use ($key, $actor, $endpoint, $notice, $request, $next) {
+            return DB::transaction(function () use ($key, $actor, $endpoint, $notice, $destination, $request, $next) {
                 $claim = $this->keys->begin($key, $actor->id, $endpoint, $request->except('_token'));
                 if ($claim['status'] === 'replay') {
-                    return redirect()->route('admin.amial.fees.profit')->with($notice, $claim['response']['notice']);
+                    return redirect()->route($destination)->with($notice, $claim['response']['notice']);
                 }
                 abort_unless($claim['status'] === 'new', 409);
 

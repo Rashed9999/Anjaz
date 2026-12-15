@@ -1417,8 +1417,12 @@ class SupportConsoleController extends Controller
         $data = $request->validate([
             'transaction_id' => 'required|string|max:64',
             'intended_phone' => 'nullable|string|max:32',
+            'claim_type' => 'required|in:wrong_recipient,unauthorized,fraud,technical_error,commercial_dispute',
         ]);
 
+        if ($data['claim_type'] !== 'wrong_recipient') {
+            return $this->error('CLAIM_TYPE_REQUIRES_SPECIALIST', 'هذا البلاغ يحتاج مسار التحقيق المختص؛ لم يُفتح حجز تحويل خاطئ.', 422);
+        }
         try {
             $claim = app(\App\Services\WrongTransferRecoveryService::class)->open(
                 $data['transaction_id'],
@@ -1431,6 +1435,106 @@ class SupportConsoleController extends Controller
 
         return $this->ok(['claim' => $this->claimPayload($claim)],
             'CLAIM_OPENED', 'فُتحت الدعوى');
+    }
+
+    public function addWrongTransferEvidence(Request $request, string $ulid): JsonResponse
+    {
+        if ($resp = $this->requireAdmin($request)) return $resp;
+        $data = $request->validate(['reference' => 'required_without:document|nullable|string|min:3|max:160',
+            'document' => 'required_without:reference|nullable|file|mimes:pdf,jpg,jpeg,png|max:5120',
+            'finding' => 'required|string|min:10|max:1000']);
+        $claim = \App\Models\WrongTransferClaim::where('claim_ulid', $ulid)->firstOrFail();
+        try {
+            $service = app(\App\Services\WrongTransferRecoveryService::class);
+            if ($request->hasFile('document')) {
+                if (!$request->user()->hasPlatformPermission('platform.disputes.decide')
+                    || !in_array($claim->status, \App\Models\WrongTransferClaim::LIVE, true)) {
+                    throw new \DomainException('لا يمكن إيداع دليل لهذه المطالبة.');
+                }
+                $file = $request->file('document');
+                $mime = $file->getMimeType();
+                $extension = match ($mime) {
+                    'application/pdf' => 'pdf', 'image/jpeg' => 'jpg', 'image/png' => 'png',
+                    default => throw new \DomainException('نوع المستند غير مدعوم.'),
+                };
+                $doc = app(\App\Services\Vault\DigitalVaultService::class)->depositContent(
+                    category: 'investigation_minutes', titleAr: 'دليل تحقيق تحويل خاطئ',
+                    subjectType: 'wrong_transfer_claim', subjectId: $claim->claim_ulid,
+                    sourceType: 'wrong_transfer_claim', sourceId: $claim->claim_ulid,
+                    rawBytes: $file->get(), mimeType: $mime, extension: $extension,
+                    issuedByUserId: (int) $request->user()->id);
+                $data['reference'] = $doc->vault_ulid;
+            }
+            $service->addEvidence($claim, $request->user(), trim($data['reference']), trim($data['finding']));
+        } catch (\DomainException $e) {
+            return $this->error('CLAIM_EVIDENCE_REFUSED', $e->getMessage(), 422);
+        }
+        return $this->ok(['claim' => $this->claimPayload($claim)], 'EVIDENCE_ADDED', 'سُجّل مرجع الدليل');
+    }
+
+    public function wrongTransferRiskList(Request $request): JsonResponse
+    {
+        if ($resp = $this->requireAdmin($request)) return $resp;
+        return $this->ok(['accounts' => app(\App\Services\WrongTransferAbuseService::class)->listing()], 'RISK_LIST', 'قائمة مراجعة المطالبات');
+    }
+
+    public function reviewWrongTransferRisk(Request $request, string $ulid): JsonResponse
+    {
+        if ($resp = $this->requireAdmin($request)) return $resp;
+        $data = $request->validate(['decision' => 'required|in:review,clear,confirmed_abuse', 'note' => 'required|string|min:15|max:1000']);
+        $claim = \App\Models\WrongTransferClaim::where('claim_ulid', $ulid)->firstOrFail();
+        try {
+            app(\App\Services\WrongTransferAbuseService::class)->review($claim, $request->user(), $data['decision'], $data['note']);
+        } catch (\DomainException $e) { return $this->error('RISK_REVIEW_REFUSED', $e->getMessage(), 422); }
+        return $this->ok([], 'RISK_REVIEWED', 'تم تحديث تقييد مطالبات الحساب دون تجميد المحفظة');
+    }
+
+    public function reviewWrongTransferObjection(Request $request, string $ulid): JsonResponse
+    {
+        if ($resp = $this->requireAdmin($request)) return $resp;
+        $data = $request->validate(['note' => 'required|string|min:10|max:500']);
+        $claim = \App\Models\WrongTransferClaim::where('claim_ulid', $ulid)->firstOrFail();
+        try {
+            app(\App\Services\WrongTransferProtectionService::class)->review($claim, $request->user(), $data['note']);
+        } catch (\DomainException $e) { return $this->error('REVIEW_REFUSED', $e->getMessage(), 422); }
+        return $this->ok([], 'OBJECTION_REVIEWED', 'تم تسجيل مراجعة الاعتراض دون تحريك أموال');
+    }
+
+    public function pauseWrongTransferCollection(Request $request, string $ulid): JsonResponse
+    {
+        if ($resp = $this->requireAdmin($request)) return $resp;
+        $data = $request->validate(['note' => 'required|string|min:10|max:500']);
+        $claim = \App\Models\WrongTransferClaim::where('claim_ulid', $ulid)->firstOrFail();
+        try {
+            app(\App\Services\WrongTransferProtectionService::class)->pause($claim, $request->user(), $data['note'], true);
+        } catch (\DomainException $e) { return $this->error('PAUSE_REFUSED', $e->getMessage(), 422); }
+        return $this->ok([], 'COLLECTION_PAUSED', 'تم إيقاف التحصيل');
+    }
+
+    public function retryWrongTransferNotice(Request $request, string $ulid): JsonResponse
+    {
+        if ($resp = $this->requireAdmin($request)) return $resp;
+        $data = $request->validate(['notification_id' => 'required|integer|min:1']);
+        $claim = \App\Models\WrongTransferClaim::where('claim_ulid', $ulid)->firstOrFail();
+        try {
+            app(\App\Services\WrongTransferNoticeService::class)->retry($claim, $request->user(), (int) $data['notification_id']);
+        } catch (\DomainException $e) {
+            return $this->error('NOTICE_RETRY_REFUSED', $e->getMessage(), 422);
+        }
+        return $this->ok([], 'NOTICE_REQUEUED', 'تمت جدولة إعادة إرسال الإشعار فقط');
+    }
+
+    public function requestWrongTransferEvidence(Request $request, string $ulid): JsonResponse
+    {
+        if ($resp = $this->requireAdmin($request)) return $resp;
+        $data = $request->validate(['party' => 'required|in:claimant,recipient', 'reason' => 'required|string|min:10|max:500']);
+        $claim = \App\Models\WrongTransferClaim::where('claim_ulid', $ulid)->firstOrFail();
+        try {
+            app(\App\Services\WrongTransferNoticeService::class)->requestEvidence($claim, $request->user(), $data['party'], trim($data['reason']));
+        } catch (\DomainException $e) {
+            return $this->error('EVIDENCE_REQUEST_REFUSED', $e->getMessage(), 422);
+        }
+        return $this->ok([], 'EVIDENCE_REQUESTED', 'تم تسجيل طلب الأدلة وإشعار الطرف المحدد');
     }
 
     /** POST /admin/support/wrong-transfer/{ulid}/resolve */
@@ -1454,7 +1558,8 @@ class SupportConsoleController extends Controller
         // **السببُ مطلوبٌ في الحسم لا في الفتح.** فالفتحُ إجراءٌ عاجلٌ
         // يرجع من تلقائه، والحسمُ ينقل مالاً ولا يرجع — ومن نقل مالَ
         // إنسانٍ إلى آخرَ يكتب لماذا.
-        $data = $request->validate(['note' => 'required|string|min:5|max:500']);
+        $data = $request->validate(['note' => 'required|string|min:5|max:500',
+            'preview_token' => 'nullable|string|size:64', 'owner_code' => 'nullable|string|regex:/^[0-9]{6}$/D']);
 
         $claim = \App\Models\WrongTransferClaim::where('claim_ulid', $ulid)->first();
 
@@ -1465,8 +1570,18 @@ class SupportConsoleController extends Controller
         $svc = app(\App\Services\WrongTransferRecoveryService::class);
 
         try {
+            $actor = $request->user();
+            $owner = $inFavour && $actor->isPlatformOwner() ? $actor : null;
+            $fingerprint = null;
+            if ($owner !== null) {
+                if (empty($data['preview_token']) || !hash_equals($svc->decisionPreview($claim)['token'], $data['preview_token'])) {
+                    throw new \DomainException('أعد معاينة الاسترداد قبل التنفيذ.');
+                }
+                $fingerprint = app(\App\Services\OwnerDirectiveService::class)->verifyRecovery(
+                    $owner, $data['owner_code'] ?? '', $data['note'], $svc->decisionPreview($claim));
+            }
             $claim = $inFavour
-                ? $svc->resolve($claim, (int) $request->user()->id, $data['note'])
+                ? $svc->resolve($claim, (int) $actor->id, $data['note'], $data['preview_token'] ?? null, $owner, $fingerprint)
                 : $svc->reject($claim, (int) $request->user()->id, $data['note']);
         } catch (\Throwable $e) {
             return $this->error('CLAIM_DECISION_FAILED', $e->getMessage(), 422);
@@ -1486,7 +1601,7 @@ class SupportConsoleController extends Controller
             'status_ar' => [
                 'open' => 'مفتوحة — بلا حجز',
                 'holding' => 'محجوزة',
-                'recovered' => 'استُرِدَّت',
+                'recovered' => bccomp($c->outstanding(), '0', 4) > 0 ? 'استرداد غير مكتمل — ذمة متبقية' : 'استرداد كامل',
                 'rejected' => 'مرفوضة',
                 'expired' => 'انقضت المهلة',
             ][$c->status] ?? $c->status,
@@ -1494,6 +1609,12 @@ class SupportConsoleController extends Controller
             'held_amount' => (string) $c->held_amount,
             'recovered_amount' => (string) $c->recovered_amount,
             'outstanding' => $c->outstanding(),
+            'decision_preview' => in_array($c->status, \App\Models\WrongTransferClaim::LIVE, true)
+                ? app(\App\Services\WrongTransferRecoveryService::class)->decisionPreview($c) : null,
+            'evidence' => app(\App\Services\WrongTransferRecoveryService::class)->evidence($c),
+            'notices' => app(\App\Services\WrongTransferNoticeService::class)->history($c),
+            'protection' => app(\App\Services\WrongTransferProtectionService::class)->snapshot($c),
+            'abuse' => app(\App\Services\WrongTransferAbuseService::class)->current((int) $c->claimant_user_id),
             'risk_score' => (int) $c->risk_score,
             'risk_signals' => $c->risk_signals ?? [],
             'hold_expires_at' => $c->hold_expires_at,

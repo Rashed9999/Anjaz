@@ -153,6 +153,25 @@ class PlatformProfitDistributionTest extends TestCase
         $this->assertSame(1, \App\Models\ApprovalRequest::where('action_type', PlatformProfitDistributionService::PAID)->count());
     }
 
+    public function test_profit_center_payment_form_creates_one_request_and_rejects_changed_evidence(): void
+    {
+        $allocation = $this->service()->requestAllocation($this->maker, '10', 'Distribution', 'RESOLUTION-5');
+        app(ApprovalService::class)->approve($this->checker, $allocation->id);
+        $route = route('admin.amial.fees.profit.payment-record');
+        $form = [
+            'allocation_id' => $allocation->id,
+            'cash_account' => 'TREASURY_CASH_RESERVE',
+            'proof' => 'BANK-0001',
+            'reason' => 'Verified evidence',
+            'idempotency_key' => (string) \Illuminate\Support\Str::uuid(),
+        ];
+        $this->actingAs($this->maker, 'user');
+        $this->post($route, $form)->assertRedirect()->assertSessionHas('profit_approval');
+        $this->post($route, $form)->assertRedirect()->assertSessionHas('profit_approval');
+        $this->post($route, array_replace($form, ['proof' => 'BANK-0002']))->assertConflict();
+        $this->assertSame(1, \App\Models\ApprovalRequest::where('action_type', PlatformProfitDistributionService::PAID)->count());
+    }
+
     /** @test */
     public function competing_requests_are_rechecked_at_approval(): void
     {

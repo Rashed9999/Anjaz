@@ -78,6 +78,42 @@ final class OwnerDirectiveService
         }
     }
 
+    public function verifyCharityPayout(User $actor, string $code, string $reason, array $subject): string
+    {
+        $action = 'charity.payout.settlement';
+        $revision = app(OwnerGovernanceService::class)->assertDirective($action);
+        $fingerprint = $this->verify($actor,'platform.money.move',$code,$reason);
+        return $this->actionProof($fingerprint,$actor,$action,$reason,$subject,$revision);
+    }
+
+    public function assertCharityPayoutCurrent(User $actor, string $reason, array $subject, string $proof): void
+    {
+        if (DB::transactionLevel() === 0) throw new DomainException('OWNER_FORBIDDEN');
+        $owner = User::whereKey($actor->id)->lockForUpdate()->firstOrFail();
+        $fingerprint = $this->currentFingerprint($owner,'platform.money.move');
+        $revision = app(OwnerGovernanceService::class)->assertDirective('charity.payout.settlement',true);
+        if (!hash_equals($this->actionProof($fingerprint,$actor,'charity.payout.settlement',$reason,$subject,$revision),$proof)) {
+            throw new DomainException('OWNER_FORBIDDEN');
+        }
+    }
+
+    public function verifyRecovery(User $actor, string $code, string $reason, array $subject): string
+    {
+        $fingerprint = $this->verify($actor, 'platform.disputes.decide', $code, $reason);
+        return $this->actionProof($fingerprint, $actor, 'wrong_transfer.resolve.claim', $reason, $subject, app(OwnerGovernanceService::class)->state()['revision']);
+    }
+
+    public function assertRecoveryCurrent(User $actor, string $reason, array $subject, string $proof): void
+    {
+        if (DB::transactionLevel() === 0) throw new DomainException('OWNER_FORBIDDEN');
+        $owner = User::whereKey($actor->id)->lockForUpdate()->firstOrFail();
+        $fingerprint = $this->currentFingerprint($owner, 'platform.disputes.decide');
+        $revision = app(OwnerGovernanceService::class)->state(true)['revision'];
+        if (!hash_equals($this->actionProof($fingerprint, $actor, 'wrong_transfer.resolve.claim', $reason, $subject, $revision), $proof)) {
+            throw new DomainException('OWNER_FORBIDDEN');
+        }
+    }
+
     private function actionProof(string $fingerprint, User $actor, string $action, string $reason, array $subject, int $revision): string
     {
         return hash_hmac('sha256', json_encode([(int) $actor->id, $action, $reason, $subject, $revision], JSON_THROW_ON_ERROR), $fingerprint);

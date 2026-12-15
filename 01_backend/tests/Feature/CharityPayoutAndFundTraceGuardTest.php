@@ -368,6 +368,64 @@ class CharityPayoutAndFundTraceGuardTest extends TestCase
         $this->charity->payoutSettlement($settlement, $this->payoutAdmin, 'wallet', 'REF-W-5', null);
     }
 
+    public function test_charity_payout_explains_the_second_operator_rule_before_and_after_submission(): void
+    {
+        $settlement = $this->pendingSettlement();
+        $url = '/admin/amial/charity/settlements';
+        $this->actingAs($this->admin, 'user')->getJson($url)->assertOk()
+            ->assertJsonPath('meta.items.0.settlement_ulid', $settlement->settlement_ulid)
+            ->assertJsonPath('meta.items.0.payout_block', 'SECOND_OPERATOR_REQUIRED');
+
+        $this->postJson($url.'/'.$settlement->settlement_ulid.'/payout', [
+            'method' => 'bank', 'reference' => 'TEST-ONLY-001',
+        ])->assertStatus(422)->assertJsonPath('code', 'SECOND_OPERATOR_REQUIRED');
+        $this->assertSame('pending', $settlement->refresh()->status);
+        $this->assertNull($settlement->payout_journal_entry_id);
+        $this->assertNull($settlement->transferred_at);
+
+        $this->actingAs($this->payoutAdmin, 'user')->getJson($url)->assertOk()
+            ->assertJsonPath('meta.items.0.settlement_ulid', $settlement->settlement_ulid)
+            ->assertJsonStructure(['meta' => ['items' => [['payout_block']]]])
+            ->assertJsonPath('meta.items.0.payout_block', null);
+    }
+
+    public function test_owner_payout_is_bound_to_solo_mode_amount_identity_and_one_ledger_entry(): void
+    {
+        $row = $this->pendingSettlement();
+        $recipient = User::factory()->create(['phone' => '967100000077', 'is_active' => true]);
+        EMoney::create(['user_id' => $recipient->id, 'current_balance' => '0.0000']);
+        config()->set('amial.control_owner_id', $this->admin->id);
+        $this->admin->forceFill(['two_factor_enabled' => true, 'two_factor_confirmed_at' => now(),
+            'two_factor_secret' => 'test-only-secret', 'is_active' => true])->save();
+        $this->mock(\App\Services\TwoFactorAuthService::class, function ($mock) {
+            $mock->shouldReceive('verify')->once()->withArgs(fn ($u, $code) => $u->id === $this->admin->id && $code === '000000')->andReturn(false);
+            $mock->shouldReceive('verify')->once()->withArgs(fn ($u, $code) => $u->id === $this->admin->id && $code === '123456')->andReturn(true);
+        });
+        $this->actingAs($this->admin->fresh(), 'user');
+        $list = '/admin/amial/charity/settlements';
+        $url = $list.'/'.$row->settlement_ulid.'/payout';
+        $body = ['method' => 'wallet', 'recipient_phone' => $recipient->phone,
+            'expected_amount' => (string) $row->payable_amount, 'owner_code' => '123456',
+            'owner_reason' => 'Verified charity settlement'];
+        $mode = DB::table('operational_settings')->where('key', \App\Services\OwnerGovernanceService::KEY);
+        $mode->update(['value_json' => json_encode('team'), 'version' => 2]);
+        $this->postJson($url, $body)->assertStatus(422)->assertJsonPath('code', 'SECOND_OPERATOR_REQUIRED');
+        $mode->update(['value_json' => json_encode('solo'), 'version' => 3]);
+        $this->getJson($list)->assertOk()->assertJsonPath('meta.items.0.owner_payout', true)
+            ->assertJsonPath('meta.items.0.payout_block', null);
+        $this->postJson($url, ['expected_amount' => '0.01'] + $body)->assertStatus(422)->assertJsonPath('code', 'STALE_PAYOUT');
+        $this->postJson($url, ['owner_code' => '000000'] + $body)->assertStatus(422)->assertJsonPath('code', 'OWNER_CODE_INVALID');
+        $this->assertSame('pending', $row->refresh()->status);
+        $this->assertNull($row->payout_journal_entry_id);
+        $this->postJson($url, $body)->assertOk()->assertJsonPath('code', 'PAID');
+        $journal = $row->refresh()->payout_journal_entry_id;
+        $this->assertNotNull($journal);
+        $this->postJson($url, $body)->assertStatus(422)->assertJsonPath('code', 'NOT_PENDING');
+        $this->assertSame($journal, $row->refresh()->payout_journal_entry_id);
+        $this->assertSame(0, bccomp((string) EMoney::where('user_id', $recipient->id)->value('current_balance'),
+            (string) $row->payable_amount, 4));
+    }
+
     public function test_wallet_payout_uses_a_platform_reference_without_manual_input(): void
     {
         $settlement = $this->pendingSettlement();

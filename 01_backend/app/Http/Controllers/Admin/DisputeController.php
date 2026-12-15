@@ -107,6 +107,9 @@ class DisputeController extends Controller
                     throw new \DomainException('تغيّرت حالة البلاغ. حدّث الصفحة قبل اتخاذ القرار.');
                 }
                 if ($request->status === 'disputed') {
+                    if ($before !== 'approved' || $request->input('expected_status') !== 'approved') {
+                        throw new \DomainException('اقبل البلاغ أولاً ثم راجع المبلغ من قائمة البلاغات المقبولة.');
+                    }
                     $original = \App\Models\Transaction::whereKey($dispute->transaction_id)
                         ->where('transaction_id',$dispute->trx_id)->lockForUpdate()->first();
                     if (!$original || (int)$original->from_user_id !== (int)$dispute->sender_id
@@ -116,6 +119,11 @@ class DisputeController extends Controller
                         || \App\Models\Ledger\LedgerJournalEntry::where('source_type','dispute_resolution')
                             ->where('source_id',$dispute->trx_id)->lockForUpdate()->first()) {
                         throw new \DomainException('العملية الأصلية غير مطابقة أو سبق رد المبلغ. راجع القيود.');
+                    }
+
+                    if (\App\Models\WrongTransferClaim::where('transaction_id', $dispute->trx_id)
+                        ->whereIn('status', ['open', 'holding', 'recovered'])->lockForUpdate()->first()) {
+                        throw new \DomainException('توجد مطالبة تحويل خاطئ قائمة أو محسومة؛ تابعها من مسارها دون رد موازٍ.');
                     }
 
                     // AMIAL-OWNER-CONTROL-360 · P0-B — **السقف على العمليّة لا على المسار.**

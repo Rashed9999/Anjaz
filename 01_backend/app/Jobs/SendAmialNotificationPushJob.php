@@ -43,6 +43,9 @@ class SendAmialNotificationPushJob implements ShouldQueue
         NotificationDeliveryLogService $delivery,
     ): void {
         $attempt = max(1, $this->attempts());
+        if ($this->type === 'wrong_transfer_claim_notice' && \Illuminate\Support\Facades\DB::table('notification_delivery_logs')
+            ->where('notification_id', $this->notificationId)->where('channel', 'fcm')
+            ->where('status', 'provider_accepted')->exists()) return;
         $user = \App\Models\User::find($this->userId);
 
         if (!$user) {

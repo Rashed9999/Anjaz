@@ -296,7 +296,17 @@ class NightlyReconciliationAuditFixTest extends TestCase
         app(AgentNetworkService::class)->rejectSettlement($agentSettlement, $admin, 'رفض لاختبار فك الحجز');
         $this->assertSame('0.0000', $this->ledgerBalance('AGENT_PAYOUT_HOLD'));
 
-        app(WrongTransferRecoveryService::class)->resolve($claim, $admin->id, 'حسم الدعوى لصالح المدعي');
+        app(\App\Services\PlatformRoleService::class)->assign($admin, \App\Services\PlatformRoleService::ADMIN);
+        \Illuminate\Support\Facades\Storage::fake((string) config('amial_vault.disk', 'private'));
+        $evidence = app(\App\Services\Vault\DigitalVaultService::class)->depositContent(
+            'investigation_minutes', 'دليل اختبار المطابقة', 'wrong_transfer_claim', $claim->claim_ulid,
+            'wrong_transfer_claim', $claim->claim_ulid, '{"synthetic":true}', 'application/json', 'json',
+            issuedByUserId: $admin->id
+        );
+        $recovery = app(WrongTransferRecoveryService::class);
+        $recovery->addEvidence($claim, $admin->fresh(), $evidence->vault_ulid, 'ثبت خطأ التحويل في بيانات الاختبار');
+        $this->travel(25)->hours();
+        $recovery->resolve($claim->fresh(), $admin->id, 'حسم الدعوى لصالح المدعي');
         $this->assertSame('0.0000', $this->ledgerBalance('WRONG_TRANSFER_HOLD'));
 
         $mockSuccess = $this->createMock(BillProviderInterface::class);

@@ -75,6 +75,8 @@
                     <button class="btn btn-primary" id="btn-tx" data-testid="btn-tx">فحص</button>
                 </div>
                 <div id="tx-result" class="mt-3"></div>
+                <button type="button" id="wtc-risk-list" class="btn btn-outline-warning mt-3">قائمة مراجعة إساءة استخدام المطالبات</button>
+                <div id="wtc-risk-results" class="mt-2"></div>
             </div>
         </div>
 
@@ -144,6 +146,7 @@
     const CAN_DEVICES_VIEW = @json($capabilities['devices_view']);
     const CAN_DEVICE_CONTROL = @json($capabilities['device_control']);
     const IS_PLATFORM_OWNER = @json((bool) auth('user')->user()?->isPlatformOwner() && app(\App\Services\OwnerGovernanceService::class)->allowsDirect());
+    const IS_WRONG_TRANSFER_OWNER = @json((bool) auth('user')->user()?->isPlatformOwner());
     const CAN_WRONG_TRANSFER_OPEN = @json($capabilities['wrong_transfer_open']);
     const CAN_WRONG_TRANSFER_DECIDE = @json($capabilities['wrong_transfer_decide']);
     const CAN_RECOVERY_VIEW = @json($capabilities['recovery_view']);
@@ -164,6 +167,23 @@
         });
         return r.json();
     }
+
+    document.getElementById('wtc-risk-list')?.addEventListener('click', async () => {
+        const box = document.getElementById('wtc-risk-results');
+        box.textContent = 'جارٍ التحميل…';
+        const j = await get('/wrong-transfer/risk-list').catch(() => null);
+        if (!j?.success) { box.textContent = j?.message || 'تعذر تحميل القائمة'; return; }
+        const accounts = j.meta?.accounts || j.data?.accounts;
+        if (!Array.isArray(accounts)) { box.textContent = 'تعذر قراءة نتيجة القائمة'; return; }
+        box.innerHTML = accounts.map(a => '<div class="border rounded p-2 mb-1">حساب ' + esc(a.user_id) + ' — ' + esc(a.state) + ' — ' + esc(a.reason) +
+            (a.transaction_id ? ' <button class="btn btn-sm btn-outline-primary" data-risk-tx="' + esc(a.transaction_id) + '">مراجعة المعاملة</button>' : '') + '</div>').join('') || 'لا توجد حسابات مقيدة';
+    });
+    document.getElementById('wtc-risk-results')?.addEventListener('click', e => {
+        const b = e.target.closest('[data-risk-tx]');
+        if (!b) return;
+        document.getElementById('tx-ref').value = b.dataset.riskTx;
+        document.getElementById('btn-tx').click();
+    });
 
     // ---------- دليل الدعم التشغيلي ----------
     const pbSearch = document.getElementById('pb-q');
@@ -709,6 +729,13 @@
             <ul class="list-group">${j.meta.timeline.map(e => `<li class="list-group-item d-flex justify-content-between gap-3"><span><strong>${esc(e.event)}</strong> — ${esc(e.detail)}</span><span class="text-muted small text-nowrap">${esc(e.at)}</span></li>`).join('')}</ul>`;
     };
 
+    const initialTransaction = new URLSearchParams(window.location.search).get('transaction_ref');
+    if (initialTransaction && document.querySelector('[data-bs-target="#tab-tx"]')) {
+        document.querySelector('[data-bs-target="#tab-tx"]').click();
+        document.getElementById('tx-ref').value = initialTransaction;
+        document.getElementById('btn-tx').click();
+    }
+
     // ══════════════════════════════════════════════════════════════════
     // AMIAL-WRONG-TRANSFER-001 — **حوّل إلى الرقم الخطأ: من الشاشة نفسِها.**
     //
@@ -727,24 +754,29 @@
                 <td>${esc(c.status_ar)}</td>
                 <td class="money">${esc(c.amount)}</td>
                 <td class="money">${esc(c.held_amount)}</td>
+                <td class="money">${esc(c.recovered_amount)}</td>
                 <td class="money">${esc(c.outstanding)}</td>
                 <td>${esc(c.risk_score)}/100</td>
                 <td class="small">${esc(c.hold_expires_at)}</td>
                 <td class="text-nowrap">${live(c) && CAN_WRONG_TRANSFER_DECIDE ? `
-                    <button class="btn btn-sm btn-success" data-wtc-resolve="${esc(c.ulid)}" data-testid="wtc-resolve">استرداد</button>
+                    <button class="btn btn-sm btn-success" data-wtc-resolve="${esc(c.ulid)}" data-preview="${esc(c.decision_preview?.token)}" data-held="${esc(c.decision_preview?.recover_now)}" data-due="${esc(c.decision_preview?.remaining_after)}" data-testid="wtc-resolve">معاينة واعتماد الاسترداد</button>
+                    <button class="btn btn-sm btn-outline-primary" data-wtc-evidence="${esc(c.ulid)}">ربط دليل من الخزنة</button>
+                    <button class="btn btn-sm btn-outline-primary" data-wtc-upload="${esc(c.ulid)}">إيداع مستند</button>
+                    <button class="btn btn-sm btn-outline-primary" data-wtc-request="${esc(c.ulid)}">طلب أدلة من أحد الطرفين</button>
                     <button class="btn btn-sm btn-outline-danger" data-wtc-reject="${esc(c.ulid)}" data-testid="wtc-reject">رفض</button>
                 ` : (live(c)
                     ? '<span class="badge bg-secondary">بانتظار فريق النزاعات</span>'
                     : `<span class="text-muted small">${esc(c.resolution_note)}</span>`)}</td>
             </tr>
-            <tr><td colspan="8" class="small text-muted">إشاراتُ التقدير: ${Object.entries(c.risk_signals || {}).map(([k, v]) => `${esc(k)} = ${esc(v)}`).join(' · ') || '—'}</td></tr>`).join('');
+            <tr><td colspan="9" class="small text-muted">إشاراتُ التقدير: ${Object.entries(c.risk_signals || {}).map(([k, v]) => `${esc(k)} = ${esc(v)}`).join(' · ') || '—'}<div>مراجع الأدلة: ${(c.evidence || []).map(e => esc(e.reference) + ' — ' + esc(e.finding)).join(' · ') || 'لا توجد أدلة مسجلة'}</div><div>مراجعة إساءة الاستخدام: ${esc(c.abuse?.state || 'clear')} ${CAN_WRONG_TRANSFER_DECIDE ? `<button class="btn btn-sm btn-outline-warning" data-wtc-risk="review" data-claim="${esc(c.ulid)}">تقييد الحجز الآلي</button> <button class="btn btn-sm btn-outline-secondary" data-wtc-risk="clear" data-claim="${esc(c.ulid)}">رفع التقييد بعد المراجعة</button> <button class="btn btn-sm btn-outline-danger" data-wtc-risk="confirmed_abuse" data-claim="${esc(c.ulid)}">توثيق إساءة مثبتة</button>` : ''}</div><div>حماية التحصيل: ${esc(c.protection?.state || 'غير مفوض')} — ${esc(c.protection?.objection || '')} ${CAN_WRONG_TRANSFER_DECIDE && c.protection?.pending ? `<button class="btn btn-sm btn-outline-primary" data-wtc-protection="review-objection" data-claim="${esc(c.ulid)}">مراجعة الاعتراض</button>` : ''} ${CAN_WRONG_TRANSFER_DECIDE && c.protection?.state === 'authorized' ? `<button class="btn btn-sm btn-outline-danger" data-wtc-protection="pause-collection" data-claim="${esc(c.ulid)}">إيقاف التحصيل</button>` : ''}</div><div>آخر الإشعارات (قبول المزود لا يعني القراءة): ${(c.notices || []).map(n => `<div>${esc(n.party)} — ${esc(n.title)} — ${esc(n.status)} — ${esc(n.created_at)} ${CAN_WRONG_TRANSFER_DECIDE && n.retryable ? `<button class="btn btn-sm btn-outline-secondary" data-wtc-retry="${esc(c.ulid)}" data-notice-id="${esc(n.id)}">إعادة إرسال</button>` : ''}</div>`).join('') || 'لا توجد إشعارات مسجلة'}</div></td></tr>`).join('');
 
         const opener = CAN_WRONG_TRANSFER_OPEN && meta.wrong_transfer_claimable && !claims.some(live) ? `
             <div class="border rounded p-2 mb-3">
-                <div class="small text-muted mb-2">يفتح الدعم بلاغاً احترازياً فقط: يُحجز المتاح مؤقتاً ويُسجّل الباقي ذمّة. قرار الاسترداد أو الرفض النهائي يبقى لفريق النزاعات.</div>
+                <div class="small text-muted mb-2">يفتح الدعم بلاغاً احترازياً فقط: يُحجز المتاح مؤقتاً وفق تقييم المخاطر. لا تُسجّل ذمة إلا بعد اعتماد المطالبة وفق الأدلة والأساس النظامي.</div>
                 <div class="input-group input-group-sm">
                     <span class="input-group-text">الرقم الذي قصده</span>
                     <input class="form-control" id="wtc-phone" placeholder="اختياري — وهو أقوى إشارةٍ في التقدير">
+                    <select id="wtc-type" class="form-control mb-2"><option value="">حدد نوع البلاغ</option><option value="wrong_recipient">خطأ في رقم المستلم</option><option value="unauthorized">عملية غير مصرح بها</option><option value="fraud">احتيال</option><option value="technical_error">خطأ تقني</option><option value="commercial_dispute">نزاع تجاري</option></select>
                     <button class="btn btn-warning" id="wtc-open" data-wtc-tx="${esc(t.transaction_id)}" data-testid="wtc-open">فتح بلاغ تحويل خاطئ</button>
                 </div>
             </div>` : '';
@@ -753,7 +785,7 @@
 
         return `<h6>بلاغات التحويل إلى مستلم خاطئ</h6>${opener}${claims.length ? `
             <div class="table-responsive mb-3"><table class="table table-sm align-middle">
-            <thead><tr><th>الدعوى</th><th>الحالة</th><th>المبلغ</th><th>المحجوز</th><th>الذمّة</th><th>التقدير</th><th>تنتهي المهلة</th><th>الإجراء</th></tr></thead>
+            <thead><tr><th>الدعوى</th><th>الحالة</th><th>المبلغ</th><th>المحجوز</th><th>المسترد فعليًا</th><th>الذمّة</th><th>التقدير</th><th>تنتهي المهلة</th><th>الإجراء</th></tr></thead>
             <tbody>${rows}</tbody></table></div>` : ''}`;
     }
 
@@ -763,6 +795,81 @@
         const open = ev.target.closest('#wtc-open');
         const resolve = ev.target.closest('[data-wtc-resolve]');
         const reject = ev.target.closest('[data-wtc-reject]');
+        const risk = ev.target.closest('[data-wtc-risk]');
+        if (risk) {
+            const note = prompt('سبب القرار ونتيجة مراجعة الأدلة (15 حرفًا على الأقل)');
+            if (!note || note.trim().length < 15) return;
+            risk.disabled = true;
+            try {
+                const j = await post('/wrong-transfer/' + encodeURIComponent(risk.dataset.claim) + '/risk-review',
+                    {decision: risk.dataset.wtcRisk, note: note.trim(), idempotency_key: crypto.randomUUID()});
+                alert(j.message); if (j.success) document.getElementById('btn-tx').click();
+            } finally { risk.disabled = false; }
+            return;
+        }
+        const protection = ev.target.closest('[data-wtc-protection]');
+        if (protection) {
+            const note = prompt('سبب القرار ونتيجة المراجعة');
+            if (!note || note.trim().length < 10) return;
+            const j = await post('/wrong-transfer/' + encodeURIComponent(protection.dataset.claim) + '/' + protection.dataset.wtcProtection,
+                {note: note.trim(), idempotency_key: crypto.randomUUID()});
+            alert(j.message); if (j.success) document.getElementById('btn-tx').click();
+            return;
+        }
+        const retry = ev.target.closest('[data-wtc-retry]');
+        if (retry) {
+            retry.disabled = true;
+            try {
+                const j = await post('/wrong-transfer/' + encodeURIComponent(retry.dataset.wtcRetry) + '/notice-retry',
+                    {notification_id: Number(retry.dataset.noticeId), idempotency_key: crypto.randomUUID()});
+                alert(j.message); if (j.success) document.getElementById('btn-tx').click();
+            } finally { retry.disabled = false; }
+            return;
+        }
+        const requestEvidence = ev.target.closest('[data-wtc-request]');
+        if (requestEvidence) {
+            const party = confirm('طلب الدليل من المستلم؟ موافق للمستلم، إلغاء للمرسل') ? 'recipient' : 'claimant';
+            const reason = prompt('المستند المطلوب وسبب الطلب (لا تدخل بيانات سرية)');
+            if (!reason || reason.trim().length < 10) return;
+            const j = await post('/wrong-transfer/' + encodeURIComponent(requestEvidence.dataset.wtcRequest) + '/request-evidence',
+                {party, reason: reason.trim(), idempotency_key: crypto.randomUUID()});
+            alert(j.message); if (j.success) document.getElementById('btn-tx').click();
+            return;
+        }
+        const upload = ev.target.closest('[data-wtc-upload]');
+        if (upload) {
+            const input = document.createElement('input');
+            input.type = 'file'; input.accept = 'application/pdf,image/jpeg,image/png';
+            input.onchange = async () => {
+                const file = input.files[0];
+                if (!file || file.size > 5 * 1024 * 1024) { alert('الحد الأقصى 5 ميغابايت'); return; }
+                const finding = prompt('نتيجة التحقيق وما الذي يثبته المستند');
+                if (!finding || finding.trim().length < 10) return;
+                const body = new FormData();
+                body.append('document', file); body.append('finding', finding.trim());
+                body.append('idempotency_key', crypto.randomUUID());
+                const response = await fetch(BASE + '/wrong-transfer/' + encodeURIComponent(upload.dataset.wtcUpload) + '/evidence', {
+                    method: 'POST', headers: {'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF}, body
+                });
+                const j = await response.json();
+                alert(j.message);
+                if (j.success) document.getElementById('btn-tx').click();
+            };
+            input.click();
+            return;
+        }
+        const evidence = ev.target.closest('[data-wtc-evidence]');
+        if (evidence) {
+            const reference = prompt('رقم وثيقة الخزنة الرقمية (Vault ULID) المرتبطة بالمعاملة أو المطالبة');
+            if (!reference || reference.trim().length < 3) return;
+            const finding = prompt('نتيجة التحقيق والأساس الذي يدعم القرار');
+            if (!finding || finding.trim().length < 10) return;
+            const j = await post('/wrong-transfer/' + encodeURIComponent(evidence.dataset.wtcEvidence) + '/evidence',
+                {reference: reference.trim(), finding: finding.trim(), idempotency_key: crypto.randomUUID()});
+            alert(j.message);
+            if (j.success) document.getElementById('btn-tx').click();
+            return;
+        }
         if (!open && !resolve && !reject) return;
 
         ev.preventDefault();
@@ -774,19 +881,30 @@
         if (open) {
             j = await post('/wrong-transfer/open', {
                 transaction_id: open.dataset.wtcTx,
+                claim_type: (document.getElementById('wtc-type') || {}).value || '',
                 intended_phone: (document.getElementById('wtc-phone') || {}).value || null,
                 idempotency_key: 'wtc-open-' + open.dataset.wtcTx,
             });
         } else {
             const ulid = (resolve || reject).dataset[resolve ? 'wtcResolve' : 'wtcReject'];
+            if (resolve && !confirm('المبلغ المتوقع إعادته الآن: ' + resolve.dataset.held +
+                '\nالمتبقي المتوقع بعد القرار: ' + resolve.dataset.due +
+                '\nهذه معاينة للمحجوز الحالي، وليست ضمانًا للتحصيل. تأكد من الأدلة والأساس النظامي قبل الموافقة.')) return;
             const note = prompt(resolve
                 ? 'سببُ الاسترداد (يُسجَّل في التدقيق):'
                 : 'سببُ الرفض (يُسجَّل في التدقيق):');
-            if (!note || note.trim().length < 5) { alert('السببُ مطلوبٌ ولا يقلّ عن خمسة أحرف.'); return; }
+            if (!note || note.trim().length < (resolve && IS_WRONG_TRANSFER_OWNER ? 10 : 5)) { alert('السبب مطلوب: عشرة أحرف للمالك عند الاسترداد، وخمسة لبقية القرارات.'); return; }
             // **والمفتاحُ مشتقٌّ من الدعوى لا عشوائيّ** — فعشوائيٌّ جديدٌ
             // مع كلّ ضغطةٍ لا يمنع التكرار، وهو ما يُراد منعُه بالضبط.
+            let ownerCode = null;
+            if (resolve && IS_WRONG_TRANSFER_OWNER) {
+                ownerCode = prompt('رمز المصادقة للمالك (6 أرقام)');
+                if (!ownerCode || !/^[0-9]{6}$/.test(ownerCode)) return;
+            }
             j = await post('/wrong-transfer/' + encodeURIComponent(ulid) + (resolve ? '/resolve' : '/reject'),
-                {note: note.trim(), idempotency_key: (resolve ? 'wtc-res-' : 'wtc-rej-') + ulid});
+                {note: note.trim(), ...(resolve ? {preview_token: resolve.dataset.preview} : {}),
+                 ...(ownerCode ? {owner_code: ownerCode} : {}),
+                 idempotency_key: (resolve ? 'wtc-res-' : 'wtc-rej-') + ulid});
         }
 
         alert(j.message || (j.success ? 'تمّ' : 'تعذّر التنفيذ'));

@@ -891,6 +891,24 @@ Route::prefix('fees')->name('fees.')->group(function () {
         Route::post('/profit/payment-record', [App\Http\Controllers\Admin\FeeSchemeController::class, 'recordProfitPayment'])->name('profit.payment-record');
     });
 
+    // AMIAL-OWNER-CONTROL-360 · C — **مركز أرباح المنصّة**: مسارُ المال كاملًا
+    // (رسومٌ → حقوق ملكية → مستحقٌّ للمالك → صرفٌ خارجيّ بإثبات) وإعدادُ
+    // السياسة من اللوحة بدل مفاتيح البيئة المعطّلة افتراضًا.
+    Route::prefix('profits')->name('profits.')->group(function () {
+        Route::get('/', [App\Http\Controllers\Admin\PlatformProfitController::class, 'index'])
+            ->middleware('platform:platform.money.view')->name('index');
+        Route::post('/settings', [App\Http\Controllers\Admin\PlatformProfitController::class, 'updateSettings'])
+            ->middleware('platform:platform.treasury.issue')->name('settings');
+        Route::post('/request', [App\Http\Controllers\Admin\PlatformProfitController::class, 'request'])
+            ->middleware(['platform:platform.money.view', 'platform:platform.treasury.issue', 'throttle:6,1', \App\Http\Middleware\EnforceIdempotencyForProfitForms::class])->name('request');
+        Route::post('/pay', [App\Http\Controllers\Admin\PlatformProfitController::class, 'pay'])
+            ->middleware(['platform:platform.money.view', 'platform:platform.treasury.issue', 'throttle:6,1', \App\Http\Middleware\EnforceIdempotencyForProfitForms::class])->name('pay');
+        Route::post('/{id}/decide', [App\Http\Controllers\Admin\PlatformProfitController::class, 'decide'])
+            ->whereNumber('id')
+            ->middleware(['platform:platform.money.view', 'platform:platform.treasury.issue', 'platform:platform.approvals.decide', 'throttle:6,1', \App\Http\Middleware\EnforceIdempotencyForProfitForms::class])
+            ->name('decide');
+    });
+
     Route::post('/profit/distribution/{id}/decide', [App\Http\Controllers\Admin\FeeSchemeController::class, 'decideProfitDistribution'])
         ->whereNumber('id')->middleware(['platform:platform.fees.view', 'platform:platform.money.view',
             'platform:platform.treasury.issue', 'platform:platform.approvals.decide', 'throttle:6,1',
@@ -999,17 +1017,25 @@ Route::prefix('hub')->name('hub.')->middleware('amial.idempotency')->group(funct
         ->middleware('platform:platform.money.view')->name('finance');
 
     // JSON قوائم
+    // AMIAL-OWNER-CONTROL-360 · DATA-DOORS — **البياناتُ خلفَ الصلاحية نفسها.**
+    // كانت هذه النقاط تُرجع قوائمَ العملاء وحركاتهم وحالة KYC لأيّ مشرفٍ
+    // نشطٍ بلا `platform.customers.view`، بينما شاشاتُها محميّةٌ بها.
     Route::get('/{slug}/users.json', [$hc, 'usersJson'])
-        ->where('slug', 'customers|agents')->name('users.json');
+        ->where('slug', 'customers|agents')
+        ->middleware('platform:platform.customers.view')->name('users.json');
     Route::get('/{slug}/kyc.json', [$hc, 'kycJson'])
-        ->where('slug', 'customers|agents')->name('kyc.json');
+        ->where('slug', 'customers|agents')
+        ->middleware('platform:platform.customers.view')->name('kyc.json');
     Route::get('/users/{id}/transactions.json', [$hc, 'userTransactionsJson'])
-        ->where('id', '[0-9]+')->name('users.transactions');
+        ->where('id', '[0-9]+')
+        ->middleware('platform:platform.customers.view')->name('users.transactions');
 
     // صفحة تفاصيل الحساب الكاملة (بيانات + وثائق + مخاطر AML + سجل + إضافات الدور)
-    Route::get('/account/{id}', [$hc, 'account'])->where('id', '[0-9]+')->name('account');
+    Route::get('/account/{id}', [$hc, 'account'])->where('id', '[0-9]+')
+        ->middleware('platform:platform.customers.view')->name('account');
     Route::get('/users/{id}/detail.json', [$hc, 'accountDetailJson'])
-        ->where('id', '[0-9]+')->name('users.detail');
+        ->where('id', '[0-9]+')
+        ->middleware('platform:platform.customers.view')->name('users.detail');
 
     // ورقة الحساب تحمل صور الوثائق المفكوكة، لذلك لا تكفي صلاحية رؤية
     // الحساب العامة: يلزم الباب نفسه الذي يجيز مراجعة مستندات KYC.
@@ -1050,18 +1076,24 @@ Route::prefix('hub')->name('hub.')->middleware('amial.idempotency')->group(funct
 
     // AMIAL-AGENT-SUPERVISION-001 — إشراف الإدارة على شبكة شركات الصرافة
     $asc = App\Http\Controllers\Admin\AgentSupervisionController::class;
-    Route::get('/agents/network.json', [$asc, 'network'])->name('agents.network');
-    Route::get('/agents/branches.json', [$asc, 'branches'])->name('agents.branches');
-    Route::get('/agents/movements.json', [$asc, 'movements'])->name('agents.movements');
+    Route::middleware('platform:platform.customers.view')->group(function () use ($asc) {
+        Route::get('/agents/network.json', [$asc, 'network'])->name('agents.network');
+        Route::get('/agents/branches.json', [$asc, 'branches'])->name('agents.branches');
+        Route::get('/agents/movements.json', [$asc, 'movements'])->name('agents.movements');
+    });
 
     // AMIAL-SETTLEMENT-ENGINE-001 — التوازن بين الرصيد والنقد
-    Route::get('/agents/settlement.json', [$asc, 'settlementScan'])->name('agents.settlement');
+    Route::get('/agents/settlement.json', [$asc, 'settlementScan'])
+        ->middleware('platform:platform.money.view')->name('agents.settlement');
     Route::get('/agents/{id}/settlement.json', [$asc, 'agentSettlement'])
-        ->where('id', '[0-9]+')->name('agents.settlement.one');
+        ->where('id', '[0-9]+')
+        ->middleware('platform:platform.money.view')->name('agents.settlement.one');
 
     // AMIAL-DAILY-SETTLEMENT-001 — إقفال يوم الشبكة والتحوّل ورقاً/رصيداً
-    Route::get('/agents/daily.json', [$asc, 'dailyBoard'])->name('agents.daily');
-    Route::get('/agents/daily/{ulid}.json', [$asc, 'dailyOne'])->name('agents.daily.one');
+    Route::get('/agents/daily.json', [$asc, 'dailyBoard'])
+        ->middleware('platform:platform.money.view')->name('agents.daily');
+    Route::get('/agents/daily/{ulid}.json', [$asc, 'dailyOne'])
+        ->middleware('platform:platform.money.view')->name('agents.daily.one');
     Route::post('/agents/daily/{ulid}/accept', [$asc, 'dailyAccept'])
         ->middleware('platform:platform.settlements.decide')->name('agents.daily.accept');
     Route::post('/agents/daily/{ulid}/reject', [$asc, 'dailyReject'])

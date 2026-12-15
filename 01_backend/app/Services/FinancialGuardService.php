@@ -365,7 +365,30 @@ class FinancialGuardService
      * يفكّ الحجز ويعيد المبلغ إلى الرصيد المتاح (إلغاء/انتهاء صلاحية).
      * held -= amount ، current += amount — صفر-sum.
      */
-    public function releaseHold(int $userId, string $amount, string $reason = 'release_hold'): EMoney
+    /** Wallet is already locked. Reserve live wrong-transfer holds from all other consumers. */
+    private function spendableHold(EMoney $wallet, ?string $claimUlid = null): string
+    {
+        $claims = \App\Models\WrongTransferClaim::query()
+            ->where('recipient_user_id', $wallet->user_id)
+            ->whereIn('status', \App\Models\WrongTransferClaim::LIVE)
+            ->orderBy('id')->lockForUpdate()->get(['claim_ulid', 'held_amount']);
+        $reserved = '0.0000';
+        $own = null;
+        foreach ($claims as $claim) {
+            $reserved = MoneyService::add($reserved, $claim->held_amount);
+            if ($claimUlid !== null && $claim->claim_ulid === $claimUlid) $own = (string) $claim->held_amount;
+        }
+        if (MoneyService::compare($wallet->held_balance, $reserved) < 0) {
+            throw new \DomainException('إجمالي الحجز لا يغطي المطالبات المسجلة؛ يلزم المطابقة.');
+        }
+        if ($claimUlid !== null) {
+            if ($own === null) throw new \DomainException('حجز المطالبة غير موجود.');
+            return $own;
+        }
+        return MoneyService::sub($wallet->held_balance, $reserved);
+    }
+
+    public function releaseHold(int $userId, string $amount, string $reason = 'release_hold', ?string $claimUlid = null): EMoney
     {
         $this->assertInTransaction();
         $amount = MoneyService::normalize($amount);
@@ -375,7 +398,7 @@ class FinancialGuardService
         }
 
         $wallet = $this->lockWallet($userId);
-        if (!MoneyService::gte($wallet->held_balance, $amount)) {
+        if (!MoneyService::gte($this->spendableHold($wallet, $claimUlid), $amount)) {
             throw new \RuntimeException("لا يوجد محجوز كافٍ لفكّه (user={$userId})");
         }
 
@@ -402,9 +425,8 @@ class FinancialGuardService
         $amount = MoneyService::normalize($amount);
 
         $wallet = $this->lockWallet($userId);
-        $toRelease = MoneyService::gte($wallet->held_balance, $amount)
-            ? $amount
-            : MoneyService::normalize($wallet->held_balance);
+        $available = $this->spendableHold($wallet);
+        $toRelease = MoneyService::gte($available, $amount) ? $amount : $available;
 
         if (MoneyService::compare($toRelease, '0') <= 0) {
             return MoneyService::normalize('0');
@@ -422,7 +444,7 @@ class FinancialGuardService
      * يصرف المبلغ المحجوز نهائياً (يخرج من المحفظة) — عند تنفيذ السحب.
      * held -= amount فقط (المال غادر؛ يُضاف للوكيل/الأدمن بعمليات منفصلة).
      */
-    public function captureHold(int $userId, string $amount, string $reason = 'capture_hold'): EMoney
+    public function captureHold(int $userId, string $amount, string $reason = 'capture_hold', ?string $claimUlid = null): EMoney
     {
         $this->assertInTransaction();
         $amount = MoneyService::normalize($amount);
@@ -432,7 +454,7 @@ class FinancialGuardService
         }
 
         $wallet = $this->lockWallet($userId);
-        if (!MoneyService::gte($wallet->held_balance, $amount)) {
+        if (!MoneyService::gte($this->spendableHold($wallet, $claimUlid), $amount)) {
             throw new \RuntimeException("لا يوجد محجوز كافٍ لصرفه (user={$userId})");
         }
 

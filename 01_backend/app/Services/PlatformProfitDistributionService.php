@@ -27,6 +27,17 @@ class PlatformProfitDistributionService
 
     public function __construct(private readonly LedgerService $ledger) {}
 
+    public function settings(): \App\Services\Treasury\ProfitDistributionSettings
+    {
+        return app(\App\Services\Treasury\ProfitDistributionSettings::class);
+    }
+
+    /** اللوحةُ تقرأ هذا لعرض «ما ينقص» بدل رسالةِ خطأٍ غامضة. */
+    public function readiness(): array
+    {
+        return $this->settings()->readiness();
+    }
+
     public function assessment(): array
     {
         return $this->assess(LedgerAccount::where('currency', 'YER')->orderBy('id')->get());
@@ -115,11 +126,14 @@ class PlatformProfitDistributionService
             || MoneyService::compare($payable, '0') < 0
             || MoneyService::compare($payable, $distributed) > 0) $reasons[] = 'DISTRIBUTION_LEDGER_MISMATCH';
 
-        $buffer = config('amial_profit_distribution.minimum_reserve');
-        $reserve = is_scalar($buffer) && preg_match('/^\d{1,16}(\.\d{1,4})?$/', (string) $buffer)
+        // AMIAL-OWNER-CONTROL-360 — الإعدادُ من اللوحة أولًا (operational_settings)
+        // ثم من config كخلفيّةٍ متوافقة. فلا يبقى «مفتاحٌ بيئيّ يمنع الزرّ».
+        $policy = $this->settings()->current();
+        $buffer = $policy['reserve'];
+        $reserve = preg_match('/^\d{1,16}(\.\d{1,4})?$/', (string) $buffer)
             ? MoneyService::normalize((string) $buffer) : null;
         if ($reserve === null || MoneyService::compare($reserve, '0') <= 0) $reasons[] = 'RESERVE_NOT_CONFIGURED';
-        if (trim((string) config('amial_profit_distribution.beneficiary_reference', '')) === '') $reasons[] = 'BENEFICIARY_NOT_CONFIGURED';
+        if ($policy['beneficiary'] === '') $reasons[] = 'BENEFICIARY_NOT_CONFIGURED';
         $surplus = MoneyService::sub($cash, $liabilities);
         $available = '0.0000';
         if (!$reasons) {
@@ -137,7 +151,9 @@ class PlatformProfitDistributionService
             'surplus' => $surplus, 'reserve' => $reserve, 'distributed' => $distributed,
             'payable' => $payable, 'available' => $available,
             'blockers' => array_values(array_unique($reasons)),
-            'enabled' => (bool) config('amial_profit_distribution.enabled', false),
+            'enabled' => $policy['enabled'],
+            'policy_source' => $policy['source'],
+            'policy_revision' => $policy['revision'],
         ];
     }
 
@@ -149,8 +165,11 @@ class PlatformProfitDistributionService
             || ($checker && !$fresh->hasPlatformPermission('platform.approvals.decide'))) {
             throw new DomainException('PROFIT_PERMISSION_DENIED');
         }
-        if (!config('amial_profit_distribution.enabled', false)) {
-            throw new DomainException('PROFIT_DISTRIBUTION_DISABLED');
+        if (! $this->settings()->current()['enabled']) {
+            throw new DomainException(
+                'PROFIT_DISTRIBUTION_DISABLED: توزيعُ الأرباح غيرُ مُفعَّل. افتح «أرباح المنصة» وفعّله '
+                .'بعد ضبط المستفيد والاحتياطي الأدنى — لا مفتاحَ بيئةٍ مطلوبٌ الآن.'
+            );
         }
     }
 
@@ -191,8 +210,12 @@ class PlatformProfitDistributionService
 
     private function beneficiary(): string
     {
-        $beneficiary = trim((string) config('amial_profit_distribution.beneficiary_reference', ''));
-        if ($beneficiary === '') throw new DomainException('PROFIT_BENEFICIARY_NOT_CONFIGURED');
+        $beneficiary = $this->settings()->current()['beneficiary'];
+        if ($beneficiary === '') {
+            throw new DomainException(
+                'PROFIT_BENEFICIARY_NOT_CONFIGURED: لم يُضبط مرجعُ المستفيد. اضبطه من «أرباح المنصة».'
+            );
+        }
         return $beneficiary;
     }
 

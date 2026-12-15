@@ -39,6 +39,7 @@ run "منع الترقية الذاتية (I)"           "OperatorRolesAssignmen
 run "الإشعارات: لا بثّ عند التحرير (K)"  "NotificationAdminDeliveryTest"
 run "دورة الحادث الأمنيّ (J)"            "SecurityAlertLifecycleTest"
 run "الدفع الآمن: الحسم مرّة واحدة (H)"   "SafePaymentAdminAuditTest"
+run "أرباح المنصّة: السياسة والسحب (C)"   "ProfitDistributionControlTest"
 run "سجلّ التصنيف وحارساه"              "OwnerActionRegistryTest"
 run "أسماء المسارات في القوالب"          "AdminRouteReferenceGuardTest"
 run "عزل التجار المجمّدين"                "MerchantAdminFreezeIsolationTest"

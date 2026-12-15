@@ -32,7 +32,7 @@
     </div>
 
     <div class="alert alert-light border small">
-        حسمُ البلاغ بـ«نقلُ المبلغ» يحرّك المال فعلاً بقيدٍ مزدوج.
+        بعد قبول البلاغ، افتح قائمة «مقبولة» لمراجعة المبلغ. حسمُ البلاغ بـ«نقلُ المبلغ» يحرّك المال فعلاً بقيدٍ مزدوج.
         وإن لم يكفِ رصيدُ الطرف الآخر <strong>لا يتغيّر شيء ولا يُحفَظ القرار</strong>،
         وتُقترَح عندها دعوى «تحويلٌ إلى رقمٍ خاطئ» من منصّة الدعم:
         تحجز الموجودَ فوراً وتسجّل الباقيَ ذمّةً تُقتطَع من الوارد.
@@ -119,7 +119,7 @@
                                     <input type="hidden" name="status" value="approved">
                                     <button class="btn btn-sm btn-outline-info" data-testid="dispute-approve">قبول البلاغ</button>
                                 </form>
-                                @endif
+                                @else
                                 <form method="POST" action="{{ route('admin.disputes.change-status') }}" class="d-inline">
                                     @csrf
                                     <input type="hidden" name="expected_status" value="{{ $d->status }}">
@@ -130,6 +130,7 @@
                                     </label>
                                     <button class="btn btn-sm btn-success" data-testid="dispute-resolve">نقلُ المبلغ</button>
                                 </form>
+                                @endif
                                 <form method="POST" action="{{ route('admin.disputes.change-status') }}" class="d-inline">
                                     @csrf
                                     <input type="hidden" name="expected_status" value="{{ $d->status }}">

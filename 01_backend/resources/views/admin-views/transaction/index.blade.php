@@ -99,6 +99,7 @@
                             <th class="text-end">{{ translate('الرسوم') }}</th>
                             <th class="text-end">{{ translate('الرصيد') }}</th>
                             <th>{{ translate('التاريخ') }}</th>
+                            <th>إدارة العملية</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -140,10 +141,11 @@
                                 <td class="text-end">{{ \App\CentralLogics\Helpers::set_symbol((float) ($trx->charge ?? 0)) }}</td>
                                 <td class="text-end fw-semibold">{{ is_null($trx->balance) ? '—' : \App\CentralLogics\Helpers::set_symbol((float) $trx->balance) }}</td>
                                 <td><small>{{ date('d M Y', strtotime($trx->created_at)) }}<br>{{ date('h:i A', strtotime($trx->created_at)) }}</small></td>
+                                <td>@if(auth('user')->user()?->hasPlatformPermission('platform.tickets.view') && auth('user')->user()?->hasPlatformPermission('platform.transactions.view'))<a class="btn btn-sm btn-outline-primary" data-testid="transaction-manage" href="{{ route('admin.support-center.index', ['transaction_ref' => $trx->transaction_id]) }}">إدارة / استرداد</a>@endif</td>
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="10" class="text-center py-5 text-muted">
+                                <td colspan="11" class="text-center py-5 text-muted">
                                     <i class="tio-search" style="font-size:2rem"></i><br>
                                     {{ translate('لا توجد معاملات مطابقة') }}
                                 </td>

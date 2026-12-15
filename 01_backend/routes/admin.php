@@ -159,6 +159,14 @@ Route::group(['as' => 'admin.'], function () {
                 'middleware' => 'amial.idempotency'], function () use ($sc) {
                 Route::post('open', [$sc, 'openWrongTransferClaim'])
                     ->middleware('platform:platform.wrong_transfer.claim.open')->name('open');
+                Route::post('{ulid}/evidence', [$sc, 'addWrongTransferEvidence'])
+                    ->middleware('platform:platform.disputes.decide')->name('evidence');
+                Route::post('{ulid}/notice-retry', [$sc, 'retryWrongTransferNotice'])->middleware('platform:platform.disputes.decide')->name('notice-retry');
+                Route::post('{ulid}/request-evidence', [$sc, 'requestWrongTransferEvidence'])->middleware('platform:platform.disputes.decide')->name('request-evidence');
+                Route::get('risk-list', [$sc, 'wrongTransferRiskList'])->middleware('platform:platform.disputes.decide')->name('risk-list');
+                Route::post('{ulid}/risk-review', [$sc, 'reviewWrongTransferRisk'])->middleware('platform:platform.disputes.decide')->name('risk-review');
+                Route::post('{ulid}/review-objection', [$sc, 'reviewWrongTransferObjection'])->middleware('platform:platform.disputes.decide')->name('review-objection');
+                Route::post('{ulid}/pause-collection', [$sc, 'pauseWrongTransferCollection'])->middleware('platform:platform.disputes.decide')->name('pause-collection');
                 Route::post('{ulid}/resolve', [$sc, 'resolveWrongTransferClaim'])
                     ->middleware('platform:platform.disputes.decide')->name('resolve');
                 Route::post('{ulid}/reject', [$sc, 'rejectWrongTransferClaim'])
