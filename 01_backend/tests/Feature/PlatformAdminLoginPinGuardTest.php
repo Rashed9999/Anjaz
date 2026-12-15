@@ -349,6 +349,34 @@ class PlatformAdminLoginPinGuardTest extends TestCase
     }
 
     /** @test */
+    public function configured_owner_can_reset_an_employee_pin_without_holding_platform_admin_role(): void
+    {
+        Mail::fake();
+        $owner = User::factory()->create([
+            'type' => ADMIN_TYPE, 'role' => 'admin', 'is_active' => 1,
+            'phone' => '9677' . random_int(100000000, 999999999),
+            'email' => 'owner-' . bin2hex(random_bytes(4)) . '@example.test',
+            'password' => Hash::make('StrongPass123!'),
+        ]);
+        config(['amial.control_owner_id' => $owner->id]);
+        app(PlatformLoginPinService::class)->issue($owner, '1234', null, 'bootstrap', false, 'not_required');
+
+        $target = $this->operator(PlatformRoleService::SUPPORT);
+        app(PlatformLoginPinService::class)->issue($target, '1111', null, 'test', false, 'sent');
+
+        $this->assertSame(0, DB::table('admin_user_roles')->where('user_id', $owner->id)->count());
+
+        $this->actingAs($owner, 'user')
+            ->post(route('admin.amial.ops.roles.update', $target->id), [
+                'operator_action' => 'reset_login_pin',
+            ])->assertRedirect();
+
+        Mail::assertSent(PlatformLoginPinMail::class, fn (PlatformLoginPinMail $mail) => $mail->hasTo($target->email)
+            && $mail->reason === 'reset'
+            && Hash::check($mail->pin, app(PlatformLoginPinService::class)->hashFor($target->id)));
+    }
+
+    /** @test */
     public function admin_can_change_the_default_pin_only_after_proving_the_current_pin(): void
     {
         $admin = $this->operator();
