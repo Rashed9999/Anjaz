@@ -13,6 +13,14 @@ final class OwnerActionPolicy
     public const OWNER_GUARDED = 'guarded';
     public const HARD_INVARIANT = 'hard_invariant';
 
+    /** Guarded financial approvals may be owner-decided only through a dedicated action-bound step-up proof in solo mode. */
+    public const GUARDED_SOLO_APPROVALS = ['profit_distribution', 'profit_distribution_paid'];
+
+    public static function supportsGuardedSoloApproval(string $actionType): bool
+    {
+        return in_array($actionType, self::GUARDED_SOLO_APPROVALS, true);
+    }
+
     public const APPROVAL_LEVELS = [
         'unfreeze_wallet' => self::OWNER_DIRECT,
         'reset_pin' => self::OWNER_DIRECT,
