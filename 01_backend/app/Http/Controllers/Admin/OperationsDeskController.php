@@ -154,8 +154,10 @@ final class OperationsDeskController extends Controller
         $alerts = DB::table('operation_alerts')->where('area',$area)->latest('created_at')->limit(15)->get();
         $actor = auth('user')->user();
         $canAct = $actor->hasPlatformPermission('platform.'.self::AREAS[$area][3]);
+        $ownerDirect = $actor->isPlatformOwner()
+            && app(\App\Services\OwnerGovernanceService::class)->allowsDirect();
         $areas = array_filter(self::AREAS,fn ($item)=>$actor->hasPlatformPermission('platform.'.$item[2]));
-        return response()->view('admin-views.amial.operations-desk', compact('area','areas','actor','canAct','record','items','files','file','events','summary','scopes','policies','alerts')
+        return response()->view('admin-views.amial.operations-desk', compact('area','areas','actor','canAct','ownerDirect','record','items','files','file','events','summary','scopes','policies','alerts')
             + $this->details($area,$record))->header('Cache-Control','private, no-store');
     }
 
@@ -188,13 +190,24 @@ final class OperationsDeskController extends Controller
             : ['paused'=>false] + array_filter($request->only($fields),fn ($value)=>$value!==null);
         $actor = auth('user')->user();
         $proof = null;
+        $ownerDecision = in_array($data['action'], ['approve', 'reject'], true);
+        $ownerDirect = $actor->isPlatformOwner()
+            && app(\App\Services\OwnerGovernanceService::class)->allowsDirect();
         try {
+            // In solo mode the owner is the final signer. Require fresh TOTP
+            // for both approval and rejection, even when another person made
+            // the proposal. The proof binds the exact scope/revision/maker/settings.
+            if ($ownerDirect && $ownerDecision && empty($data['owner_code'])) {
+                throw ValidationException::withMessages([
+                    'owner_code' => 'أدخل رمز المصادقة الثنائية لاعتماد أو رفض المقترح بقرار المالك.',
+                ]);
+            }
             if (!empty($data['owner_code'])) {
-                abort_unless($data['action'] === 'reject',403);
+                abort_unless($actor->isPlatformOwner() && $ownerDecision, 403);
                 $row = DB::table('operation_controls')->useWritePdo()->where('scope',$scope)->first();
                 abort_unless($row && $row->proposal !== null,422);
                 $proof = app(\App\Services\OwnerDirectiveService::class)->verifyAction(
-                    $actor,'operation.reject.'.$kind,$data['owner_code'],$data['reason'],
+                    $actor,'operation.'.$data['action'].'.'.$kind,$data['owner_code'],$data['reason'],
                     OperationControl::decisionSubject($scope,$row));
             }
             OperationControl::change($scope,$actor,(int)$data['revision'],$data['action'],$data['reason'],$values,$proof);
