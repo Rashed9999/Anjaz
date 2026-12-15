@@ -94,6 +94,20 @@ class PlatformAdminLoginPinGuardTest extends TestCase
         $service = app(PlatformLoginPinService::class);
         $service->issue($owner, '1234', null, 'bootstrap', true, 'not_required');
 
+        $sessionId = 'owner-session-' . bin2hex(random_bytes(6));
+        $hasDatabaseSessions = DB::getSchemaBuilder()->hasTable('sessions');
+        if ($hasDatabaseSessions) {
+            config(['session.driver' => 'database']);
+            DB::table('sessions')->insert([
+                'id' => $sessionId,
+                'user_id' => $owner->id,
+                'ip_address' => '127.0.0.1',
+                'user_agent' => 'owner-recovery-test',
+                'payload' => base64_encode(serialize([])),
+                'last_activity' => now()->timestamp,
+            ]);
+        }
+
         $this->assertSame(0, DB::table('admin_user_roles')->where('user_id', $owner->id)->count());
         $this->mock(\App\Services\TwoFactorAuthService::class, function ($mock) use ($owner) {
             $mock->shouldReceive('verify')->once()
@@ -113,6 +127,9 @@ class PlatformAdminLoginPinGuardTest extends TestCase
         $this->assertGuest('user');
         $this->assertTrue($service->verify($owner->fresh(), '8642')['ok']);
         $this->assertFalse((bool) DB::table('platform_login_pins')->where('user_id', $owner->id)->value('must_change'));
+        if ($hasDatabaseSessions) {
+            $this->assertDatabaseMissing('sessions', ['id' => $sessionId]);
+        }
         $this->assertDatabaseHas('audit_decisions', [
             'actor_user_id' => $owner->id,
             'subject_type' => 'operator',
