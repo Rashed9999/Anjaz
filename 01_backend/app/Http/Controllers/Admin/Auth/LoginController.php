@@ -248,7 +248,8 @@ class LoginController extends Controller
                 // A lost PIN may coincide with a lost device. Revoke any
                 // existing database-backed admin sessions for this owner.
                 $sessionsRevoked = false;
-                if (DB::getSchemaBuilder()->hasTable('sessions')) {
+                if (config('session.driver') === 'database'
+                    && DB::getSchemaBuilder()->hasTable('sessions')) {
                     DB::table('sessions')->where('user_id', $locked->id)->delete();
                     $sessionsRevoked = true;
                 }
