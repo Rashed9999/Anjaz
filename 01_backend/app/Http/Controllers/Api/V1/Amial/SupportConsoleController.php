@@ -1468,6 +1468,28 @@ class SupportConsoleController extends Controller
         return $this->ok(['claim' => $this->claimPayload($claim)], 'EVIDENCE_ADDED', 'سُجّل مرجع الدليل');
     }
 
+    public function reviewWrongTransferObjection(Request $request, string $ulid): JsonResponse
+    {
+        if ($resp = $this->requireAdmin($request)) return $resp;
+        $data = $request->validate(['note' => 'required|string|min:10|max:500']);
+        $claim = \App\Models\WrongTransferClaim::where('claim_ulid', $ulid)->firstOrFail();
+        try {
+            app(\App\Services\WrongTransferProtectionService::class)->review($claim, $request->user(), $data['note']);
+        } catch (\DomainException $e) { return $this->error('REVIEW_REFUSED', $e->getMessage(), 422); }
+        return $this->ok([], 'OBJECTION_REVIEWED', 'تم تسجيل مراجعة الاعتراض دون تحريك أموال');
+    }
+
+    public function pauseWrongTransferCollection(Request $request, string $ulid): JsonResponse
+    {
+        if ($resp = $this->requireAdmin($request)) return $resp;
+        $data = $request->validate(['note' => 'required|string|min:10|max:500']);
+        $claim = \App\Models\WrongTransferClaim::where('claim_ulid', $ulid)->firstOrFail();
+        try {
+            app(\App\Services\WrongTransferProtectionService::class)->pause($claim, $request->user(), $data['note'], true);
+        } catch (\DomainException $e) { return $this->error('PAUSE_REFUSED', $e->getMessage(), 422); }
+        return $this->ok([], 'COLLECTION_PAUSED', 'تم إيقاف التحصيل');
+    }
+
     public function retryWrongTransferNotice(Request $request, string $ulid): JsonResponse
     {
         if ($resp = $this->requireAdmin($request)) return $resp;
@@ -1570,6 +1592,7 @@ class SupportConsoleController extends Controller
                 ? app(\App\Services\WrongTransferRecoveryService::class)->decisionPreview($c) : null,
             'evidence' => app(\App\Services\WrongTransferRecoveryService::class)->evidence($c),
             'notices' => app(\App\Services\WrongTransferNoticeService::class)->history($c),
+            'protection' => app(\App\Services\WrongTransferProtectionService::class)->snapshot($c),
             'risk_score' => (int) $c->risk_score,
             'risk_signals' => $c->risk_signals ?? [],
             'hold_expires_at' => $c->hold_expires_at,

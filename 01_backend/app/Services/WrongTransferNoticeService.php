@@ -25,6 +25,10 @@ final class WrongTransferNoticeService
                 'resolved' => ['قرار مطالبة تحويل خاطئ', ($sender ? 'أضيف إلى محفظتك ' : 'خُصم من محجوز محفظتك ').$amount.' ريال بعد اعتماد المطالبة. الذمة المتبقية: '.$due.' ريال.'],
                 'collected' => ['تحصيل ذمة تحويل خاطئ', ($sender ? 'أضيف إلى محفظتك ' : 'اقتُطع من رصيدك ').$amount.' ريال لتسوية المطالبة. الذمة المتبقية: '.$due.' ريال.'],
                 'expired' => ['انتهاء مهلة المطالبة', 'انتهت مهلة الحجز دون اعتماد الاسترداد. المبلغ المحرر للمستلم: '.$amount.' ريال.'],
+                'objection' => ['اعتراض على المطالبة', 'سُجل اعتراض وأوقف التحصيل الآلي حتى المراجعة.'],
+                'objection_reviewed' => ['مراجعة اعتراض', 'تمت مراجعة الاعتراض. لا يستأنف التحصيل دون تفويض جديد.'],
+                'collection_paused' => ['إيقاف التحصيل', 'أوقف التحصيل الآلي. الذمة المسجلة لا تتغير.'],
+                'collection_authorized' => ['تفويض تحصيل', 'سُجل تفويض تحصيل محدود قابل للإلغاء.'],
                 'rejected' => ['رفض مطالبة تحويل خاطئ', 'رُفضت المطالبة. المبلغ المحرر للمستلم: '.$amount.' ريال.'],
                 default => throw new \LogicException('Unknown claim notice event'),
             };
@@ -35,7 +39,7 @@ final class WrongTransferNoticeService
         }
     }
 
-    private function send(WrongTransferClaim $claim, string $party, string $event, string $title, string $body, string $amount = '0.0000'): void
+    public function send(WrongTransferClaim $claim, string $party, string $event, string $title, string $body, string $amount = '0.0000'): void
     {
         $user = User::findOrFail($party === 'claimant' ? $claim->claimant_user_id : $claim->recipient_user_id);
         app(NotificationService::class)->dispatch($user, self::TYPE, $title,

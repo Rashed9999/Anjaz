@@ -142,6 +142,14 @@ Route::middleware(['auth:api', 'trackLastActiveAt', 'amial.pos-device'])->group(
     Route::get('/policy/session', [PolicyController::class, 'session'])
         ->name('amial.policy.session');
 
+    Route::prefix('wrong-transfer-claims')->name('amial.wrong-transfer-claims.')->group(function () {
+        $wc = \App\Http\Controllers\Api\V1\Amial\WrongTransferPartyController::class;
+        Route::get('/', [$wc, 'index'])->name('index');
+        Route::post('/{ulid}/objection', [$wc, 'object'])->middleware(['throttle:5,1', 'amial.idempotency'])->name('objection');
+        Route::post('/{ulid}/authorize', [$wc, 'authorize'])->middleware(['throttle:5,1', 'amial.idempotency'])->name('authorize');
+        Route::post('/{ulid}/pause', [$wc, 'pause'])->middleware(['throttle:5,1', 'amial.idempotency'])->name('pause');
+    });
+
     // -------- Notifications (AMIAL-NOTIFICATIONS-001) --------
     Route::prefix('notifications')->name('amial.notifications.')->group(function () {
         Route::get('/', [\App\Http\Controllers\Api\V1\Amial\NotificationController::class, 'index'])->name('index');
@@ -281,6 +289,8 @@ Route::middleware(['auth:api', 'trackLastActiveAt', 'amial.pos-device'])->group(
                         ->where('ulid', '[0-9A-Z]{26}')->middleware('platform:platform.disputes.decide')->name('evidence');
                     Route::post('/{ulid}/notice-retry', [$c, 'retryWrongTransferNotice'])->middleware('platform:platform.disputes.decide')->name('notice-retry');
                     Route::post('/{ulid}/request-evidence', [$c, 'requestWrongTransferEvidence'])->middleware('platform:platform.disputes.decide')->name('request-evidence');
+                    Route::post('/{ulid}/review-objection', [$c, 'reviewWrongTransferObjection'])->middleware('platform:platform.disputes.decide')->name('review-objection');
+                    Route::post('/{ulid}/pause-collection', [$c, 'pauseWrongTransferCollection'])->middleware('platform:platform.disputes.decide')->name('pause-collection');
                     Route::post('/{ulid}/resolve', [$c, 'resolveWrongTransferClaim'])
                         ->where('ulid', '[0-9A-Z]{26}')
                         ->middleware('platform:platform.disputes.decide')->name('resolve');

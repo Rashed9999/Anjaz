@@ -749,7 +749,7 @@
                     ? '<span class="badge bg-secondary">بانتظار فريق النزاعات</span>'
                     : `<span class="text-muted small">${esc(c.resolution_note)}</span>`)}</td>
             </tr>
-            <tr><td colspan="9" class="small text-muted">إشاراتُ التقدير: ${Object.entries(c.risk_signals || {}).map(([k, v]) => `${esc(k)} = ${esc(v)}`).join(' · ') || '—'}<div>مراجع الأدلة: ${(c.evidence || []).map(e => esc(e.reference) + ' — ' + esc(e.finding)).join(' · ') || 'لا توجد أدلة مسجلة'}</div><div>آخر الإشعارات (قبول المزود لا يعني القراءة): ${(c.notices || []).map(n => `<div>${esc(n.party)} — ${esc(n.title)} — ${esc(n.status)} — ${esc(n.created_at)} ${CAN_WRONG_TRANSFER_DECIDE && n.retryable ? `<button class="btn btn-sm btn-outline-secondary" data-wtc-retry="${esc(c.ulid)}" data-notice-id="${esc(n.id)}">إعادة إرسال</button>` : ''}</div>`).join('') || 'لا توجد إشعارات مسجلة'}</div></td></tr>`).join('');
+            <tr><td colspan="9" class="small text-muted">إشاراتُ التقدير: ${Object.entries(c.risk_signals || {}).map(([k, v]) => `${esc(k)} = ${esc(v)}`).join(' · ') || '—'}<div>مراجع الأدلة: ${(c.evidence || []).map(e => esc(e.reference) + ' — ' + esc(e.finding)).join(' · ') || 'لا توجد أدلة مسجلة'}</div><div>حماية التحصيل: ${esc(c.protection?.state || 'غير مفوض')} — ${esc(c.protection?.objection || '')} ${CAN_WRONG_TRANSFER_DECIDE && c.protection?.pending ? `<button class="btn btn-sm btn-outline-primary" data-wtc-protection="review-objection" data-claim="${esc(c.ulid)}">مراجعة الاعتراض</button>` : ''} ${CAN_WRONG_TRANSFER_DECIDE && c.protection?.state === 'authorized' ? `<button class="btn btn-sm btn-outline-danger" data-wtc-protection="pause-collection" data-claim="${esc(c.ulid)}">إيقاف التحصيل</button>` : ''}</div><div>آخر الإشعارات (قبول المزود لا يعني القراءة): ${(c.notices || []).map(n => `<div>${esc(n.party)} — ${esc(n.title)} — ${esc(n.status)} — ${esc(n.created_at)} ${CAN_WRONG_TRANSFER_DECIDE && n.retryable ? `<button class="btn btn-sm btn-outline-secondary" data-wtc-retry="${esc(c.ulid)}" data-notice-id="${esc(n.id)}">إعادة إرسال</button>` : ''}</div>`).join('') || 'لا توجد إشعارات مسجلة'}</div></td></tr>`).join('');
 
         const opener = CAN_WRONG_TRANSFER_OPEN && meta.wrong_transfer_claimable && !claims.some(live) ? `
             <div class="border rounded p-2 mb-3">
@@ -775,6 +775,15 @@
         const open = ev.target.closest('#wtc-open');
         const resolve = ev.target.closest('[data-wtc-resolve]');
         const reject = ev.target.closest('[data-wtc-reject]');
+        const protection = ev.target.closest('[data-wtc-protection]');
+        if (protection) {
+            const note = prompt('سبب القرار ونتيجة المراجعة');
+            if (!note || note.trim().length < 10) return;
+            const j = await post('/wrong-transfer/' + encodeURIComponent(protection.dataset.claim) + '/' + protection.dataset.wtcProtection,
+                {note: note.trim(), idempotency_key: crypto.randomUUID()});
+            alert(j.message); if (j.success) document.getElementById('btn-tx').click();
+            return;
+        }
         const retry = ev.target.closest('[data-wtc-retry]');
         if (retry) {
             retry.disabled = true;
