@@ -94,6 +94,26 @@ class OperatorRolesAssignmentTest extends TestCase
 
     // ── الضوابط ────────────────────────────────────────────────────────
 
+    /** المالك ليس موظفاً ولا يحتاج platform_admin كي تظهر أدوات PIN. */
+    public function test_configured_owner_sees_pin_controls_without_employee_admin_role(): void
+    {
+        $owner = $this->operator();
+        config(['amial.control_owner_id' => $owner->id]);
+        $employee = $this->operator('platform_support');
+
+        $this->assertTrue($owner->isPlatformOwner());
+        $this->assertSame(0, DB::table('admin_user_roles')->where('user_id', $owner->id)->count());
+
+        $this->actingAs($owner, 'user')
+            ->get(route('admin.amial.ops.roles.index'))
+            ->assertOk()
+            ->assertSee('own-login-pin-card', false)
+            ->assertSee('إعادة إصدار PIN')
+            ->assertSee('حساب المالك لا يُعامل كموظف');
+
+        $this->assertNotSame($owner->id, $employee->id);
+    }
+
     /** الدعم لا يمنح أدواراً — وإلّا منح نفسه ما يشاء. */
     public function test_a_support_agent_cannot_open_or_change_roles(): void
     {
