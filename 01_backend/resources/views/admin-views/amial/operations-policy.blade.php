@@ -70,13 +70,15 @@
                 <div class="d-flex flex-wrap gap-2">
                     @if($proposal === null)
                         <button name="action" value="propose" class="btn btn-outline-primary">{{ $paused ? 'اقتراح رفع التعليق' : 'اقتراح الإعدادات للاعتماد' }}</button>
-                    @elseif($ownerDirect)
+                    @elseif($ownerDirect && $ownerStepUpReady)
                         <label class="d-block">رمز المصادقة الثنائية لاعتماد أو رفض المقترح
                             <input type="password" name="owner_code" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6"
                                    autocomplete="one-time-code" class="form-control" required>
                         </label>
                         <button name="action" value="approve" class="btn btn-success">اعتماد المقترح بقرار المالك</button>
                         <button name="action" value="reject" class="btn btn-outline-dark">رفض المقترح بقرار المالك</button>
+                    @elseif($ownerDirect)
+                        <div class="alert alert-warning py-2">فعّل المصادقة الثنائية لحساب المالك قبل اعتماد أو رفض المقترح مباشرة.</div>
                     @elseif((int)$control->maker !== (int)$actor->id && $actor->hasPlatformPermission('platform.approvals.decide'))
                         <button name="action" value="approve" class="btn btn-success">اعتماد مقترح الموظف #{{ $control->maker }}</button>
                         <button name="action" value="reject" class="btn btn-outline-dark">رفض المقترح</button>
