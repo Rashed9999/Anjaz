@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Services\PlatformLoginPinService;
 use App\Services\TwoFactorAuthService;
+use Illuminate\Support\Facades\DB;
 use App\Support\Phone;
 use Gregwar\Captcha\CaptchaBuilder;
 use Gregwar\Captcha\PhraseBuilder;
@@ -164,6 +165,114 @@ class LoginController extends Controller
         $request->session()->regenerate();
 
         return redirect()->route('admin.dashboard');
+    }
+
+    /**
+     * Recover the configured platform owner's admin PIN before login.
+     * Requires the owner's existing password and a fresh 2FA code; it never
+     * sends the PIN to another employee and never creates an authenticated session.
+     */
+    public function recoverOwnerPin(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'recovery_phone' => 'required|string|min:5|max:20',
+            'recovery_password' => 'required|string|min:8|max:255',
+            'recovery_code' => ['required', 'regex:/^[0-9]{6}$/D'],
+            'new_login_pin' => ['required', 'regex:/^\\d{4}$/', 'confirmed'],
+        ], [
+            'recovery_code.regex' => 'أدخل رمز Google Authenticator المكوّن من 6 أرقام.',
+            'new_login_pin.regex' => 'PIN الجديد يجب أن يتكون من 4 أرقام.',
+            'new_login_pin.confirmed' => 'تأكيد PIN الجديد غير مطابق.',
+        ]);
+
+        $phone = Helpers::filter_phone($data['recovery_phone']);
+        $rateKey = 'owner-pin-recovery:' . hash('sha256', $request->ip() . '|' . $phone);
+        if (RateLimiter::tooManyAttempts($rateKey, PlatformLoginPinService::MAX_ATTEMPTS)) {
+            $seconds = max(1, RateLimiter::availableIn($rateKey));
+            return back()->withErrors([
+                'owner_recovery' => 'تم إيقاف محاولات الاستعادة مؤقتاً. أعد المحاولة بعد ' . $seconds . ' ثانية.',
+            ]);
+        }
+
+        $owner = User::query()
+            ->where('type', ADMIN_TYPE)
+            ->whereIn('phone', Phone::variants($phone))
+            ->first();
+
+        // Use one response for unknown, inactive, non-owner and wrong-password
+        // accounts so this public endpoint cannot enumerate the owner identity.
+        if (! $owner || ! $owner->isPlatformOwner()
+            || ! Hash::check($data['recovery_password'], (string) $owner->password)) {
+            RateLimiter::hit($rateKey, PlatformLoginPinService::LOCK_MINUTES * 60);
+            return back()->withErrors(['owner_recovery' => 'تعذّر التحقق من بيانات استعادة المالك.']);
+        }
+
+        $currentHash = $this->loginPins->hashFor((int) $owner->id);
+        if ($currentHash && Hash::check($data['new_login_pin'], $currentHash)) {
+            return back()->withErrors(['new_login_pin' => 'اختر PIN مختلفاً عن الرمز الحالي.']);
+        }
+
+        $reason = 'استعادة رمز PIN للمالك بعد نسيانه والتحقق من كلمة المرور والمصادقة الثنائية';
+        try {
+            $fingerprint = app(\App\Services\OwnerDirectiveService::class)->verify(
+                $owner, 'platform.staff.manage', $data['recovery_code'], $reason
+            );
+
+            DB::transaction(function () use ($owner, $data, $reason, $fingerprint): void {
+                $locked = User::whereKey($owner->id)->lockForUpdate()->firstOrFail();
+                if (! $locked->isPlatformOwner()
+                    || ! Hash::check($data['recovery_password'], (string) $locked->password)) {
+                    throw new \DomainException('OWNER_FORBIDDEN');
+                }
+
+                app(\App\Services\OwnerDirectiveService::class)->assertCurrent(
+                    $locked, 'platform.staff.manage', $fingerprint
+                );
+
+                $existingHash = $this->loginPins->hashFor((int) $locked->id);
+                if ($existingHash && Hash::check($data['new_login_pin'], $existingHash)) {
+                    throw new \DomainException('PIN_UNCHANGED');
+                }
+
+                $this->loginPins->issue(
+                    $locked,
+                    $data['new_login_pin'],
+                    (int) $locked->id,
+                    'owner_self_recovery',
+                    mustChange: false,
+                    deliveryStatus: 'not_required',
+                );
+
+                app(\App\Services\AuditService::class)->recordCritical([
+                    'actor_type' => 'admin',
+                    'actor_user_id' => $locked->id,
+                    'subject_type' => 'operator',
+                    'subject_id' => (string) $locked->id,
+                    'action' => 'PLATFORM_OWNER_LOGIN_PIN_RECOVERED',
+                    'decision_code' => 'PIN_RECOVERED',
+                    'reason' => $reason,
+                    'severity' => 'critical',
+                    'context' => [
+                        'self_service' => true,
+                        'password_reauthenticated' => true,
+                        'two_factor_verified' => true,
+                        'pin_disclosed' => false,
+                        'session_created' => false,
+                    ],
+                ]);
+            }, 3);
+        } catch (\DomainException $e) {
+            if ($e->getMessage() === 'PIN_UNCHANGED') {
+                return back()->withErrors(['new_login_pin' => 'اختر PIN مختلفاً عن الرمز الحالي.']);
+            }
+            RateLimiter::hit($rateKey, PlatformLoginPinService::LOCK_MINUTES * 60);
+            return back()->withErrors(['owner_recovery' => 'تعذّر التحقق من بيانات استعادة المالك أو انتهت صلاحية رمز المصادقة.']);
+        }
+
+        RateLimiter::clear($rateKey);
+
+        return redirect()->route('admin.auth.login')
+            ->with('success', 'تم استعادة PIN المالك. سجّل الدخول باستخدام الرمز الجديد.');
     }
 
     public function logout(Request $request): RedirectResponse
