@@ -78,7 +78,7 @@ class AdminCharityController extends Controller
     public function verifyOrg(Request $request, string $ulid): JsonResponse
     {
         $data = $request->validate([
-            'owner_code' => ['sometimes', 'required', 'string', 'regex:/^[0-9]{6}$/D'],
+            'owner_code' => ['sometimes', 'required', 'string', 'regex:/^(?:[0-9]{6}|[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4})$/D'],
             'owner_reason' => 'required_with:owner_code|string|min:10|max:255',
         ]);
         $org = CharityOrganization::where('org_ulid', $ulid)->first();
@@ -284,7 +284,7 @@ class AdminCharityController extends Controller
     public function approveCampaign(Request $request, string $ulid): JsonResponse
     {
         $data = $request->validate([
-            'owner_code' => ['sometimes', 'required', 'string', 'regex:/^[0-9]{6}$/D'],
+            'owner_code' => ['sometimes', 'required', 'string', 'regex:/^(?:[0-9]{6}|[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4})$/D'],
             'owner_reason' => 'required_with:owner_code|string|min:10|max:255',
         ]);
         $campaign = CharityCampaign::where('campaign_ulid', $ulid)->first();
@@ -355,7 +355,7 @@ class AdminCharityController extends Controller
             'deadline_at' => 'sometimes|nullable|date|after:now',
             'is_urgent' => 'sometimes|boolean',
             'reason' => 'sometimes|string|min:10|max:255',
-            'owner_code' => ['sometimes', 'required', 'string', 'regex:/^[0-9]{6}$/D'],
+            'owner_code' => ['sometimes', 'required', 'string', 'regex:/^(?:[0-9]{6}|[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4})$/D'],
         ]);
 
         $campaign = CharityCampaign::where('campaign_ulid', $ulid)->first();
@@ -374,7 +374,7 @@ class AdminCharityController extends Controller
     {
         $data = $request->validate([
             'reason' => 'required|string|min:10|max:500',
-            'owner_code' => ['sometimes', 'required', 'string', 'regex:/^[0-9]{6}$/D'],
+            'owner_code' => ['sometimes', 'required', 'string', 'regex:/^(?:[0-9]{6}|[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4})$/D'],
         ]);
 
         $campaign = CharityCampaign::where('campaign_ulid', $ulid)->first();
@@ -393,7 +393,7 @@ class AdminCharityController extends Controller
     {
         $data = $request->validate([
             'reason' => 'required|string|min:10|max:500',
-            'owner_code' => ['sometimes', 'required', 'string', 'regex:/^[0-9]{6}$/D'],
+            'owner_code' => ['sometimes', 'required', 'string', 'regex:/^(?:[0-9]{6}|[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4})$/D'],
         ]);
 
         $campaign = CharityCampaign::where('campaign_ulid', $ulid)->first();
@@ -412,7 +412,7 @@ class AdminCharityController extends Controller
     {
         $data = $request->validate([
             'reason' => 'required|string|min:10|max:500',
-            'owner_code' => ['sometimes', 'required', 'string', 'regex:/^[0-9]{6}$/D'],
+            'owner_code' => ['sometimes', 'required', 'string', 'regex:/^(?:[0-9]{6}|[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4})$/D'],
         ]);
 
         $campaign = CharityCampaign::where('campaign_ulid', $ulid)->first();
@@ -431,7 +431,7 @@ class AdminCharityController extends Controller
     {
         $data = $request->validate([
             'reason' => 'required|string|min:10|max:500',
-            'owner_code' => ['sometimes', 'required', 'string', 'regex:/^[0-9]{6}$/D'],
+            'owner_code' => ['sometimes', 'required', 'string', 'regex:/^(?:[0-9]{6}|[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4})$/D'],
         ]);
 
         $campaign = CharityCampaign::where('campaign_ulid', $ulid)->first();
@@ -450,7 +450,7 @@ class AdminCharityController extends Controller
     {
         $data = $request->validate([
             'reason' => 'required|string|min:10|max:500',
-            'owner_code' => ['sometimes', 'required', 'string', 'regex:/^[0-9]{6}$/D'],
+            'owner_code' => ['sometimes', 'required', 'string', 'regex:/^(?:[0-9]{6}|[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4})$/D'],
         ]);
 
         $campaign = CharityCampaign::where('campaign_ulid', $ulid)->first();
@@ -675,7 +675,7 @@ class AdminCharityController extends Controller
     {
         $v = Validator::make($request->all(), [
             'method' => 'required|string|in:bank,wallet,agent',
-            'owner_code' => ['sometimes','required','string','regex:/^[0-9]{6}$/D'],
+            'owner_code' => ['sometimes','required','string','regex:/^(?:[0-9]{6}|[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4})$/D'],
             'owner_reason' => 'required_with:owner_code|string|min:10|max:255',
             'expected_amount' => ['required_with:owner_code','string','regex:/^\d{1,20}(?:\.\d{1,4})?$/D'],
             'reference' => 'sometimes|nullable|string|min:3|max:100',
