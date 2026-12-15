@@ -245,6 +245,14 @@ class LoginController extends Controller
                     deliveryStatus: 'not_required',
                 );
 
+                // A lost PIN may coincide with a lost device. Revoke any
+                // existing database-backed admin sessions for this owner.
+                $sessionsRevoked = false;
+                if (DB::getSchemaBuilder()->hasTable('sessions')) {
+                    DB::table('sessions')->where('user_id', $locked->id)->delete();
+                    $sessionsRevoked = true;
+                }
+
                 app(\App\Services\AuditService::class)->recordCritical([
                     'actor_type' => 'admin',
                     'actor_user_id' => $locked->id,
@@ -260,6 +268,7 @@ class LoginController extends Controller
                         'two_factor_verified' => true,
                         'pin_disclosed' => false,
                         'session_created' => false,
+                        'existing_sessions_revoked' => $sessionsRevoked,
                     ],
                 ]);
             }, 3);
@@ -272,6 +281,7 @@ class LoginController extends Controller
         }
 
         RateLimiter::clear($rateKey);
+        RateLimiter::clear('admin-login:' . hash('sha256', $request->ip() . '|' . $phone));
 
         return redirect()->route('admin.auth.login')
             ->with('success', 'تم استعادة PIN المالك. سجّل الدخول باستخدام الرمز الجديد.');
