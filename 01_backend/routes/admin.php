@@ -38,6 +38,10 @@ Route::group(['as' => 'admin.'], function () {
         Route::get('/code/captcha/{tmp}', [LoginController::class, 'captcha'])->name('default-captcha');
         Route::get('login', [LoginController::class, 'login'])->name('login');
         Route::post('login', [LoginController::class, 'submit']);
+        // Owner-only recovery stays outside the authenticated admin group;
+        // it requires the configured owner's password and fresh 2FA.
+        Route::post('owner-pin-recovery', [LoginController::class, 'recoverOwnerPin'])
+            ->middleware('throttle:5,1')->name('owner-pin-recovery');
         Route::get('logout', [LoginController::class, 'logout'])->name('logout');
 
         // AMIAL-2FA-DOOR-001 — بوّابةُ الرمز الثاني.
