@@ -180,7 +180,7 @@ class LoginController extends Controller
             'recovery_code' => ['required', 'regex:/^(?:[0-9]{6}|[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4})$/D'],
             'new_login_pin' => ['required', 'regex:/^\\d{4}$/', 'confirmed'],
         ], [
-            'recovery_code.regex' => 'أدخل رمز Google Authenticator المكوّن من 6 أرقام.',
+            'recovery_code.regex' => 'أدخل رمز Google Authenticator من 6 أرقام أو رمز استرداد صالحاً.',
             'new_login_pin.regex' => 'PIN الجديد يجب أن يتكون من 4 أرقام.',
             'new_login_pin.confirmed' => 'تأكيد PIN الجديد غير مطابق.',
         ]);
