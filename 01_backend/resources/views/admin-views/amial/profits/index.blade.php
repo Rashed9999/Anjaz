@@ -91,8 +91,8 @@
                                     <input name="reason" class="form-control" maxlength="255" required minlength="10">
                                 </div>
                                 <div class="mb-3">
-                                    <label class="form-label small">{{ translate('رمز المالك (2FA)') }}</label>
-                                    <input name="owner_code" class="form-control" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code">
+                                    <label class="form-label small">{{ translate('رمز المصادقة أو رمز الاسترداد') }}</label>
+                                    <input name="owner_code" class="form-control" inputmode="text" pattern="([0-9]{6}|[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4})" maxlength="9" required autocomplete="one-time-code">
                                 </div>
                                 <button class="btn btn-primary w-100">{{ translate('حفظ السياسة') }}</button>
                                 <div class="form-text mt-2">{{ translate('كل تغيير يُكتب في التدقيق الحرج مع القيم قبل/بعد.') }}</div>
@@ -104,7 +104,7 @@
                 {{-- طلب التوزيع --}}
                 <div class="col-lg-7">
                     <div class="card border-0 shadow-sm mb-3" style="border-radius:14px">
-                        <div class="card-header border-0 fw-bold">{{ translate('طلب توزيع أرباح') }}</div>
+                        <div class="card-header border-0 fw-bold">{{ translate('سحب أرباح المنصة — بدء طلب السحب') }}</div>
                         <div class="card-body">
                             <form method="POST" action="{{ route('admin.amial.fees.profits.request') }}" class="row g-2">
                                 @csrf
@@ -119,20 +119,21 @@
                                     <input name="reference" class="form-control" maxlength="160" required placeholder="PROFIT-2026-01">
                                 </div>
                                 <div class="col-md-4 d-flex align-items-end">
-                                    <button class="btn btn-outline-primary w-100">{{ translate('رفع الطلب') }}</button>
+                                    <button class="btn btn-primary w-100">{{ translate('بدء سحب الأرباح') }}</button>
                                 </div>
                                 <div class="col-12">
                                     <label class="form-label small">{{ translate('السبب (10 أحرف)') }}</label>
                                     <input name="reason" class="form-control" maxlength="500" required minlength="10">
                                 </div>
                             </form>
-                            <div class="form-text mt-2">{{ translate('الطلب لا يحرّك مالًا: يُنشئ «أرباحًا مستحقة». الصرف يقع بإثباتٍ خارجيّ واعتمادٍ ثانٍ.') }}</div>
+                            <div class="form-text mt-2">{{ translate('هذا ينشئ أمر سحب محاسبيًا. في وضع الإدارة الفردية تستطيع اعتماده بنفسك بعد رمز المصادقة؛ وفي وضع الفريق يعتمد موظف آخر. لا يُرسل البنك تحويلًا آليًا من هذه الشاشة.') }}</div>
                         </div>
                     </div>
 
                     <div class="card border-0 shadow-sm" style="border-radius:14px">
-                        <div class="card-header border-0 fw-bold">{{ translate('إثبات صرفٍ خارجيّ') }}</div>
+                        <div class="card-header border-0 fw-bold">{{ translate('تأكيد وصول السحب وإثبات التحويل') }}</div>
                         <div class="card-body">
+                            <p class="small text-muted">{{ translate('بعد تنفيذ التحويل فعليًا إلى حساب المستفيد خارج المنصة، أدخل مرجع البنك أو سند الصرف هنا. لا تسجل صرفًا لم يحدث.') }}</p>
                             <form method="POST" action="{{ route('admin.amial.fees.profits.pay') }}" class="row g-2">
                                 @csrf
                                 <input type="hidden" name="idempotency_key" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
@@ -185,12 +186,18 @@
                                 <td class="money">{{ number_format((float) ($r->payload['amount'] ?? 0), 2) }}</td>
                                 <td><span class="badge bg-{{ $r->status === 'approved' ? 'success' : ($r->status === 'pending' ? 'warning' : 'secondary') }}">{{ $r->status }}</span></td>
                                 <td style="min-width:220px">
-                                    @if ($r->status === 'pending' && ($canDecide ?? false))
-                                        <form method="POST" action="{{ route('admin.amial.fees.profits.decide', $r->id) }}" class="d-flex gap-1">
+                                    @if ($r->status === 'pending' && ($canDecide ?? false)
+                                        && ((int) $r->maker_admin_id !== (int) auth('user')->id() || ($ownerSolo ?? false)))
+                                        <form method="POST" action="{{ route('admin.amial.fees.profits.decide', $r->id) }}" class="d-flex flex-wrap gap-1">
                                             @csrf
                                             <input type="hidden" name="idempotency_key" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
-                                            <input name="note" class="form-control form-control-sm" placeholder="{{ translate('ملاحظة القرار') }}" required minlength="5" maxlength="500">
-                                            <button name="decision" value="approve" class="btn btn-sm btn-success">{{ translate('اعتماد') }}</button>
+                                            <input name="note" class="form-control form-control-sm" placeholder="{{ translate('سبب القرار (10 أحرف على الأقل للمالك)') }}" required minlength="{{ ($ownerSolo ?? false) ? 10 : 5 }}" maxlength="500">
+                                            @if ($ownerSolo ?? false)
+                                                <input name="owner_code" type="password" class="form-control form-control-sm" inputmode="text"
+                                                       pattern="([0-9]{6}|[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4})" maxlength="9"
+                                                       placeholder="{{ translate('رمز 2FA أو رمز الاسترداد') }}" required autocomplete="one-time-code">
+                                            @endif
+                                            <button name="decision" value="approve" class="btn btn-sm btn-success">{{ translate('اعتماد السحب') }}</button>
                                             <button name="decision" value="reject" class="btn btn-sm btn-outline-danger">{{ translate('رفض') }}</button>
                                         </form>
                                     @else
