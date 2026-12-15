@@ -177,7 +177,7 @@ class LoginController extends Controller
         $data = $request->validate([
             'recovery_phone' => 'required|string|min:5|max:20',
             'recovery_password' => 'required|string|min:8|max:255',
-            'recovery_code' => ['required', 'regex:/^[0-9]{6}$/D'],
+            'recovery_code' => ['required', 'regex:/^(?:[0-9]{6}|[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4})$/D'],
             'new_login_pin' => ['required', 'regex:/^\\d{4}$/', 'confirmed'],
         ], [
             'recovery_code.regex' => 'أدخل رمز Google Authenticator المكوّن من 6 أرقام.',
