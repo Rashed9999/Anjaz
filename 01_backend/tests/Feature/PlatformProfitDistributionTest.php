@@ -181,6 +181,11 @@ class PlatformProfitDistributionTest extends TestCase
         });
 
         $this->actingAs($owner, 'user')
+            ->get('/admin/amial/fees/profit')
+            ->assertOk()
+            ->assertSee('سحب أرباح المنصة');
+
+        $this->actingAs($owner, 'user')
             ->get('/admin/amial/fees/profits')
             ->assertOk()
             ->assertSee('بدء سحب الأرباح');
@@ -197,7 +202,7 @@ class PlatformProfitDistributionTest extends TestCase
         $this->actingAs($owner, 'user')
             ->get('/admin/amial/fees/profits')
             ->assertOk()
-            ->assertSee('name="owner_code"', false)
+            ->assertSee('placeholder="رمز 2FA أو رمز الاسترداد"', false)
             ->assertSee('اعتماد السحب');
 
         $this->post(route('admin.amial.fees.profits.decide', $request->id), [
