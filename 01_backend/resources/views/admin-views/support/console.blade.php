@@ -741,7 +741,8 @@
                 <td class="small">${esc(c.hold_expires_at)}</td>
                 <td class="text-nowrap">${live(c) && CAN_WRONG_TRANSFER_DECIDE ? `
                     <button class="btn btn-sm btn-success" data-wtc-resolve="${esc(c.ulid)}" data-preview="${esc(c.decision_preview?.token)}" data-held="${esc(c.decision_preview?.recover_now)}" data-due="${esc(c.decision_preview?.remaining_after)}" data-testid="wtc-resolve">معاينة واعتماد الاسترداد</button>
-                    <button class="btn btn-sm btn-outline-primary" data-wtc-evidence="${esc(c.ulid)}">تسجيل دليل</button>
+                    <button class="btn btn-sm btn-outline-primary" data-wtc-evidence="${esc(c.ulid)}">ربط دليل من الخزنة</button>
+                    <button class="btn btn-sm btn-outline-primary" data-wtc-upload="${esc(c.ulid)}">إيداع مستند</button>
                     <button class="btn btn-sm btn-outline-danger" data-wtc-reject="${esc(c.ulid)}" data-testid="wtc-reject">رفض</button>
                 ` : (live(c)
                     ? '<span class="badge bg-secondary">بانتظار فريق النزاعات</span>'
@@ -751,7 +752,7 @@
 
         const opener = CAN_WRONG_TRANSFER_OPEN && meta.wrong_transfer_claimable && !claims.some(live) ? `
             <div class="border rounded p-2 mb-3">
-                <div class="small text-muted mb-2">يفتح الدعم بلاغاً احترازياً فقط: يُحجز المتاح مؤقتاً ويُسجّل الباقي ذمّة. قرار الاسترداد أو الرفض النهائي يبقى لفريق النزاعات.</div>
+                <div class="small text-muted mb-2">يفتح الدعم بلاغاً احترازياً فقط: يُحجز المتاح مؤقتاً وفق تقييم المخاطر. لا تُسجّل ذمة إلا بعد اعتماد المطالبة وفق الأدلة والأساس النظامي.</div>
                 <div class="input-group input-group-sm">
                     <span class="input-group-text">الرقم الذي قصده</span>
                     <input class="form-control" id="wtc-phone" placeholder="اختياري — وهو أقوى إشارةٍ في التقدير">
@@ -773,6 +774,28 @@
         const open = ev.target.closest('#wtc-open');
         const resolve = ev.target.closest('[data-wtc-resolve]');
         const reject = ev.target.closest('[data-wtc-reject]');
+        const upload = ev.target.closest('[data-wtc-upload]');
+        if (upload) {
+            const input = document.createElement('input');
+            input.type = 'file'; input.accept = 'application/pdf,image/jpeg,image/png';
+            input.onchange = async () => {
+                const file = input.files[0];
+                if (!file || file.size > 5 * 1024 * 1024) { alert('الحد الأقصى 5 ميغابايت'); return; }
+                const finding = prompt('نتيجة التحقيق وما الذي يثبته المستند');
+                if (!finding || finding.trim().length < 10) return;
+                const body = new FormData();
+                body.append('document', file); body.append('finding', finding.trim());
+                body.append('idempotency_key', crypto.randomUUID());
+                const response = await fetch(BASE + '/wrong-transfer/' + encodeURIComponent(upload.dataset.wtcUpload) + '/evidence', {
+                    method: 'POST', headers: {'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF}, body
+                });
+                const j = await response.json();
+                alert(j.message);
+                if (j.success) document.getElementById('btn-tx').click();
+            };
+            input.click();
+            return;
+        }
         const evidence = ev.target.closest('[data-wtc-evidence]');
         if (evidence) {
             const reference = prompt('رقم وثيقة الخزنة الرقمية (Vault ULID) المرتبطة بالمعاملة أو المطالبة');

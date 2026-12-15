@@ -780,8 +780,7 @@ class WrongTransferRecoveryService
             $released = MoneyService::normalize('0');
 
             if (MoneyService::isPositive($held)) {
-                // **`releaseHoldUpTo` لا `releaseHold`** — فحجزٌ حُرّر من
-                // مسارٍ آخر يجب ألّا يترك الدعوى عالقةً إلى الأبد.
+                // Release only the exact claim reservation. A mismatch requires reconciliation.
                 $this->assertBaseCurrency((string) $claim->transaction_id);
                 $this->assertClaimHold($claim, $held);
                 $this->guard()->releaseHold((int) $claim->recipient_user_id, $held,

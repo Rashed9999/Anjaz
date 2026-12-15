@@ -1436,12 +1436,32 @@ class SupportConsoleController extends Controller
     public function addWrongTransferEvidence(Request $request, string $ulid): JsonResponse
     {
         if ($resp = $this->requireAdmin($request)) return $resp;
-        $data = $request->validate(['reference' => 'required|string|min:3|max:160',
+        $data = $request->validate(['reference' => 'required_without:document|nullable|string|min:3|max:160',
+            'document' => 'required_without:reference|nullable|file|mimes:pdf,jpg,jpeg,png|max:5120',
             'finding' => 'required|string|min:10|max:1000']);
         $claim = \App\Models\WrongTransferClaim::where('claim_ulid', $ulid)->firstOrFail();
         try {
-            app(\App\Services\WrongTransferRecoveryService::class)->addEvidence(
-                $claim, $request->user(), trim($data['reference']), trim($data['finding']));
+            $service = app(\App\Services\WrongTransferRecoveryService::class);
+            if ($request->hasFile('document')) {
+                if (!$request->user()->hasPlatformPermission('platform.disputes.decide')
+                    || !in_array($claim->status, \App\Models\WrongTransferClaim::LIVE, true)) {
+                    throw new \DomainException('لا يمكن إيداع دليل لهذه المطالبة.');
+                }
+                $file = $request->file('document');
+                $mime = $file->getMimeType();
+                $extension = match ($mime) {
+                    'application/pdf' => 'pdf', 'image/jpeg' => 'jpg', 'image/png' => 'png',
+                    default => throw new \DomainException('نوع المستند غير مدعوم.'),
+                };
+                $doc = app(\App\Services\Vault\DigitalVaultService::class)->depositContent(
+                    category: 'investigation_minutes', titleAr: 'دليل تحقيق تحويل خاطئ',
+                    subjectType: 'wrong_transfer_claim', subjectId: $claim->claim_ulid,
+                    sourceType: 'wrong_transfer_claim', sourceId: $claim->claim_ulid,
+                    rawBytes: $file->get(), mimeType: $mime, extension: $extension,
+                    issuedByUserId: (int) $request->user()->id);
+                $data['reference'] = $doc->vault_ulid;
+            }
+            $service->addEvidence($claim, $request->user(), trim($data['reference']), trim($data['finding']));
         } catch (\DomainException $e) {
             return $this->error('CLAIM_EVIDENCE_REFUSED', $e->getMessage(), 422);
         }
