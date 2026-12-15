@@ -400,6 +400,7 @@ class CharityPayoutAndFundTraceGuardTest extends TestCase
         $this->mock(\App\Services\TwoFactorAuthService::class, function ($mock) {
             $mock->shouldReceive('verify')->once()->withArgs(fn ($u, $code) => $u->id === $this->admin->id && $code === '000000')->andReturn(false);
             $mock->shouldReceive('verify')->once()->withArgs(fn ($u, $code) => $u->id === $this->admin->id && $code === '123456')->andReturn(true);
+            $mock->shouldReceive('verify')->once()->withArgs(fn ($u, $code) => $u->id === $this->admin->id && $code === 'ABCD-1234')->andReturn(true);
         });
         $this->actingAs($this->admin->fresh(), 'user');
         $list = '/admin/amial/charity/settlements';
@@ -424,6 +425,18 @@ class CharityPayoutAndFundTraceGuardTest extends TestCase
         $this->assertSame($journal, $row->refresh()->payout_journal_entry_id);
         $this->assertSame(0, bccomp((string) EMoney::where('user_id', $recipient->id)->value('current_balance'),
             (string) $row->payable_amount, 4));
+
+        // The owner may also use a one-time recovery code when the authenticator device is unavailable.
+        $row2 = $this->pendingSettlement('200.0000');
+        $recoveryBody = [
+            'method' => 'wallet',
+            'recipient_phone' => $recipient->phone,
+            'expected_amount' => (string) $row2->payable_amount,
+            'owner_code' => 'ABCD-1234',
+            'owner_reason' => 'Owner recovers charity payout authorization',
+        ];
+        $this->postJson('/admin/amial/charity/settlements/' . $row2->settlement_ulid . '/payout', $recoveryBody)
+            ->assertOk()->assertJsonPath('code', 'PAID');
     }
 
     public function test_wallet_payout_uses_a_platform_reference_without_manual_input(): void
