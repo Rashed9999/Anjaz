@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:amial_pay/features/notification/screens/wrong_transfer_claims_screen.dart';
 import 'package:get/get.dart';
 import 'package:amial_pay/theme/amial_colors.dart';
 import 'package:amial_pay/helper/date_converter_helper.dart';
@@ -64,6 +65,7 @@ class _NotificationsCenterScreenState extends State<NotificationsCenterScreen> {
       appBar: AppBar(
         title: const Text('الإشعارات'),
         actions: [
+          IconButton(icon: const Icon(Icons.gavel), tooltip: 'مطالبات التحويل الخاطئ', onPressed: () => Get.to(() => const WrongTransferClaimsScreen())),
           IconButton(
             onPressed: _toggleVoice,
             tooltip: _voiceEnabled
@@ -165,6 +167,7 @@ class _NotificationsCenterScreenState extends State<NotificationsCenterScreen> {
         if (unread && n['id'] is int) {
           await c.markRead(n['id'] as int);
         }
+        if (n['type'] == 'wrong_transfer_claim_notice') { await Get.to(() => const WrongTransferClaimsScreen()); return; }
         await NotificationHelper.routeNotificationData(n);
       },
       child: Container(
