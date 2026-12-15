@@ -112,9 +112,9 @@ final class OperationControl
             } else {
                 abort_unless(in_array($action, ['approve','reject'], true) && $row->proposal !== null, 422);
                 if ($ownerProof !== null) {
-                    abort_unless($action === 'reject', 403);
+                    abort_unless(in_array($action, ['approve', 'reject'], true), 403);
                     $kind = explode(':', $scope, 2)[0];
-                    app(OwnerDirectiveService::class)->assertActionCurrent($actor, 'operation.reject.'.$kind,
+                    app(OwnerDirectiveService::class)->assertActionCurrent($actor, 'operation.'.$action.'.'.$kind,
                         $reason, self::decisionSubject($scope, $row), $ownerProof);
                 } else {
                     abort_if((int) $row->maker === (int) $actor->id, 403);
