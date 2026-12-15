@@ -389,6 +389,13 @@ class WrongTransferRecoveryService
                 throw new \RuntimeException('الدعوى حُسمت في هذه اللحظة من مسارٍ آخر.');
             }
 
+            if (app(\App\Services\Ledger\TransactionRefundInvariant::class)
+                ->hasRecoveryFromOtherPath((string) $claim->transaction_id, 'wrong_transfer_recovery')) {
+                throw new \DomainException('سبق رد العملية عبر النزاع؛ راجع المطالبة دون صرف موازٍ.');
+            }
+            if ($claim->hold_expires_at && $claim->hold_expires_at->isPast()) {
+                throw new \DomainException('انتهت مهلة الحجز؛ أعد مراجعة المطالبة.');
+            }
             $held = MoneyService::normalize($claim->held_amount);
 
             if (MoneyService::isPositive($held)) {

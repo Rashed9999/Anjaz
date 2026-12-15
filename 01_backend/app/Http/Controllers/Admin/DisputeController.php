@@ -118,6 +118,11 @@ class DisputeController extends Controller
                         throw new \DomainException('العملية الأصلية غير مطابقة أو سبق رد المبلغ. راجع القيود.');
                     }
 
+                    if (\App\Models\WrongTransferClaim::where('transaction_id', $dispute->trx_id)
+                        ->whereIn('status', ['open', 'holding', 'recovered'])->lockForUpdate()->first()) {
+                        throw new \DomainException('توجد مطالبة تحويل خاطئ قائمة أو محسومة؛ تابعها من مسارها دون رد موازٍ.');
+                    }
+
                     // AMIAL-OWNER-CONTROL-360 · P0-B — **السقف على العمليّة لا على المسار.**
                     // دعوى تحويلٍ خاطئٍ تقيد بمفتاح `claim_ulid`، فلا يراها فحصُ
                     // `dispute_resolution` أعلاه؛ فيُسأل الحارسُ الموحَّد قبل أيّ ردّ.
