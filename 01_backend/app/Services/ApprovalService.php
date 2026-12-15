@@ -26,7 +26,12 @@ class ApprovalService
 
     public function ownerMayApprove(ApprovalRequest $request): bool
     {
-        return OwnerActionPolicy::permitsSolo('approval.approve.'.$request->action_type);
+        if (OwnerActionPolicy::permitsSolo('approval.approve.'.$request->action_type)) {
+            return true;
+        }
+
+        return OwnerActionPolicy::supportsGuardedSoloApproval((string) $request->action_type)
+            && app(OwnerGovernanceService::class)->allowsDirect();
     }
 
     private function ownerSubject(ApprovalRequest $request, string $identity = '', string $handoff = ''): array
@@ -47,6 +52,11 @@ class ApprovalService
     private function ownerFingerprint(User $actor, ApprovalRequest $request, string $decision, ?string $code, ?string $note, string $identity = '', string $handoff = ''): ?string
     {
         if ($code === null) return null;
+        if ($decision === 'approve' && OwnerActionPolicy::supportsGuardedSoloApproval((string) $request->action_type)) {
+            return app(OwnerDirectiveService::class)->verifyProfitDistributionApproval(
+                $actor, $request, (string) $code, (string) $note
+            );
+        }
         if ($decision === 'approve' && (int) $request->subject_user_id === (int) $actor->id) {
             throw new \DomainException('OWNER_FORBIDDEN');
         }
@@ -119,9 +129,11 @@ class ApprovalService
         if ($ownerCode !== null && !$this->ownerMayApprove($probe)) {
             throw new \DomainException('INDEPENDENT_APPROVAL_REQUIRED');
         }
+        $ownerProfitApproval = $ownerCode !== null
+            && OwnerActionPolicy::supportsGuardedSoloApproval((string) $probe->action_type);
         $fingerprint = $this->ownerFingerprint($checker, $probe, 'approve', $ownerCode, $note, $identity, $handoff);
         try {
-            return $this->approveTx($checker, $requestId, $note, $identity, $handoff, $fingerprint);
+            return $this->approveTx($checker, $requestId, $note, $identity, $handoff, $fingerprint, $ownerProfitApproval);
         } catch (\DomainException $e) {
             throw $e;
         } catch (\Throwable $e) {
@@ -138,16 +150,28 @@ class ApprovalService
     }
 
     /** المعاملة الرئيسية: قفل + فحوصات + تنفيذ + اعتماد — ذرّياً. */
-    private function approveTx(User $checker, int $requestId, ?string $note, string $identity, string $handoff, ?string $fingerprint): ApprovalRequest
+    private function approveTx(User $checker, int $requestId, ?string $note, string $identity, string $handoff, ?string $fingerprint, bool $ownerProfitApproval = false): ApprovalRequest
     {
-        return DB::transaction(function () use ($checker, $requestId, $note, $identity, $handoff, $fingerprint) {
+        return DB::transaction(function () use ($checker, $requestId, $note, $identity, $handoff, $fingerprint, $ownerProfitApproval) {
+            // Lock owner and governance before the approval row for guarded solo-profit decisions.
+            $ownerProfitContext = $ownerProfitApproval
+                ? app(OwnerDirectiveService::class)->lockProfitDistributionApprovalContext($checker)
+                : null;
+
             /** @var ApprovalRequest $req */
             $req = ApprovalRequest::where('id', $requestId)->lockForUpdate()->firstOrFail();
 
             if ($req->status !== 'pending') {
                 throw new \DomainException('NOT_PENDING');
             }
-            if ($fingerprint !== null) {
+            if ($ownerProfitApproval) {
+                if ($fingerprint === null || $ownerProfitContext === null) {
+                    throw new \DomainException('OWNER_FORBIDDEN');
+                }
+                app(OwnerDirectiveService::class)->assertProfitDistributionApprovalCurrent(
+                    $checker, $req, (string) $note, $fingerprint, $ownerProfitContext
+                );
+            } elseif ($fingerprint !== null) {
                 if ((int) $req->subject_user_id === (int) $checker->id) throw new \DomainException('OWNER_FORBIDDEN');
                 app(FourEyesService::class)->assertRegisteredDecision(
                     [$req->maker_admin_id], $checker, 'approval.approve.'.$req->action_type, (string) $note,
@@ -160,7 +184,7 @@ class ApprovalService
                 throw new \DomainException('EXPIRED');
             }
 
-            $this->execute($req, $checker, $identity, $handoff);
+            $this->execute($req, $checker, $identity, $handoff, $ownerProfitApproval);
 
             $req->update([
                 'status' => 'approved',
@@ -183,7 +207,8 @@ class ApprovalService
                     'request_number' => $req->request_number,
                     'maker_admin_id' => $req->maker_admin_id,
                     'owner_directive' => $fingerprint !== null,
-                    'execution_mode' => $fingerprint !== null ? 'owner_direct' : 'independent',
+                    'owner_guarded_step_up' => $ownerProfitApproval,
+                    'execution_mode' => $ownerProfitApproval ? 'owner_guarded_step_up' : ($fingerprint !== null ? 'owner_direct' : 'independent'),
                     'action_key' => 'approval.approve.'.$req->action_type,
                 ],
             ]);
@@ -249,7 +274,7 @@ class ApprovalService
     }
 
     /** التنفيذ الفعلي للإجراء المعتمد. */
-    private function execute(ApprovalRequest $req, User $checker, string $identity, string $handoff): void
+    private function execute(ApprovalRequest $req, User $checker, string $identity, string $handoff, bool $ownerProfitApproval = false): void
     {
         $user = in_array($req->action_type, ['reset_pin', 'clear_security_hold'], true)
             ? User::whereKey($req->subject_user_id)->lockForUpdate()->firstOrFail()
@@ -325,7 +350,7 @@ class ApprovalService
 
             'close_customer' => $this->closures->close($user, $req->reason, (int) $checker->id),
 
-            'profit_distribution', 'profit_distribution_paid' => app(PlatformProfitDistributionService::class)->execute($req, $checker),
+            'profit_distribution', 'profit_distribution_paid' => app(PlatformProfitDistributionService::class)->execute($req, $checker, $ownerProfitApproval),
 
             'treasury_issuance' => app(\App\Services\PlatformTreasuryService::class)
                 ->issueAdminFloat(
