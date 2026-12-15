@@ -93,6 +93,29 @@ class OperationsDeskTest extends TestCase
         ]);
     }
 
+    public function test_solo_owner_sees_approve_and_reject_controls_for_own_proposal(): void
+    {
+        $owner = $this->officer();
+        config(['amial.control_owner_id'=>$owner->id]);
+        $owner->forceFill([
+            'two_factor_enabled'=>true,
+            'two_factor_confirmed_at'=>now(),
+            'two_factor_secret'=>'test-encrypted-secret',
+        ])->save();
+
+        OperationControl::change(
+            'withdraw:all', $owner, 0, 'propose', 'Owner proposes operational limits',
+            ['paused'=>false, 'cap'=>'100']
+        );
+
+        $this->actingAs($owner,'user')
+            ->get(route('admin.amial.operations.index','withdraw'))
+            ->assertOk()
+            ->assertSee('owner_code', false)
+            ->assertSee('اعتماد المقترح بقرار المالك')
+            ->assertSee('رفض المقترح بقرار المالك');
+    }
+
     public function test_different_area_cannot_change_issuance_and_support_cannot_move_money(): void
     {
         $data = ['revision'=>0,'scope'=>'issuance:YER','action'=>'pause','reason'=>'Independent test'];
