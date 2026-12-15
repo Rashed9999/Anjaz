@@ -294,9 +294,9 @@
                 <input type="hidden" name="expected_amount" id="payout-expected">
                 <label class="form-label" for="payout-reason">سبب الصرف (10 أحرف على الأقل)</label>
                 <textarea class="form-control" name="owner_reason" id="payout-reason" required minlength="10" maxlength="255"></textarea>
-                <label class="form-label mt-2" for="payout-code">رمز تطبيق المصادقة الجديد</label>
-                <input class="form-control" type="password" inputmode="numeric" id="payout-code" name="owner_code"
-                       autocomplete="one-time-code" required pattern="[0-9]{6}" maxlength="6">
+                <label class="form-label mt-2" for="payout-code">رمز المصادقة أو رمز الاسترداد</label>
+                <input class="form-control" type="password" inputmode="text" id="payout-code" name="owner_code"
+                       autocomplete="one-time-code" required pattern="([0-9]{6}|[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4})" maxlength="9">
               </fieldset>
               <div class="mb-2">
                 <label class="form-label small">قناة الصرف *</label>
@@ -350,8 +350,8 @@
     async function ownerDirective() {
         const reason = await amialDialog.request('سبب قرار المالك المباشر (10 أحرف على الأقل)', {title: 'قرار المالك'});
         if (!reason || reason.trim().length < 10 || reason.length > 255) return null;
-        const code = await amialDialog.request('أدخل رمز تطبيق المصادقة الجديد (6 أرقام)', {title: 'تأكيد هوية المالك', inputType: 'password'});
-        if (!code || !/^[0-9]{6}$/.test(code)) return null;
+        const code = await amialDialog.request('أدخل رمز المصادقة من 6 أرقام أو رمز الاسترداد', {title: 'تأكيد هوية المالك', inputType: 'password'});
+        if (!code || !/^(?:[0-9]{6}|[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4})$/.test(code)) return null;
         return {owner_code: code, owner_reason: reason.trim()};
     }
     let campaignSearch = '';
