@@ -34,6 +34,7 @@ final class TransactionRefundInvariant
     public const RECOVERY_SOURCES = [
         'dispute_resolution',
         'wrong_transfer_recovery',
+        'wrong_transfer_receivable',
     ];
 
     /**
@@ -60,7 +61,7 @@ final class TransactionRefundInvariant
 
                 if ($claimUlids !== []) {
                     $q->orWhere(function ($inner) use ($claimUlids) {
-                        $inner->where('source_type', 'wrong_transfer_recovery')
+                        $inner->whereIn('source_type', ['wrong_transfer_recovery', 'wrong_transfer_receivable'])
                             ->whereIn('source_id', $claimUlids);
                     });
                 }
@@ -131,7 +132,8 @@ final class TransactionRefundInvariant
             ->pluck('claim_ulid')
             ->all();
 
-        $types = array_values(array_diff(self::RECOVERY_SOURCES, [$ownSource]));
+        $ownSources = $ownSource === 'wrong_transfer_recovery' ? ['wrong_transfer_recovery', 'wrong_transfer_receivable'] : [$ownSource];
+        $types = array_values(array_diff(self::RECOVERY_SOURCES, $ownSources));
 
         return LedgerJournalEntry::query()
             ->whereIn('source_type', $types)

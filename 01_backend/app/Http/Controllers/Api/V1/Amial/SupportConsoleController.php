@@ -1454,7 +1454,8 @@ class SupportConsoleController extends Controller
         // **السببُ مطلوبٌ في الحسم لا في الفتح.** فالفتحُ إجراءٌ عاجلٌ
         // يرجع من تلقائه، والحسمُ ينقل مالاً ولا يرجع — ومن نقل مالَ
         // إنسانٍ إلى آخرَ يكتب لماذا.
-        $data = $request->validate(['note' => 'required|string|min:5|max:500']);
+        $data = $request->validate(['note' => 'required|string|min:5|max:500',
+            'preview_token' => 'nullable|string|size:64', 'owner_code' => 'nullable|string|regex:/^[0-9]{6}$/D']);
 
         $claim = \App\Models\WrongTransferClaim::where('claim_ulid', $ulid)->first();
 
@@ -1465,8 +1466,18 @@ class SupportConsoleController extends Controller
         $svc = app(\App\Services\WrongTransferRecoveryService::class);
 
         try {
+            $actor = $request->user();
+            $owner = $inFavour && $actor->isPlatformOwner() ? $actor : null;
+            $fingerprint = null;
+            if ($owner !== null) {
+                if (empty($data['preview_token']) || !hash_equals($svc->decisionPreview($claim)['token'], $data['preview_token'])) {
+                    throw new \DomainException('أعد معاينة الاسترداد قبل التنفيذ.');
+                }
+                $fingerprint = app(\App\Services\OwnerDirectiveService::class)->verify(
+                    $owner, 'platform.disputes.decide', $data['owner_code'] ?? '', $data['note']);
+            }
             $claim = $inFavour
-                ? $svc->resolve($claim, (int) $request->user()->id, $data['note'])
+                ? $svc->resolve($claim, (int) $actor->id, $data['note'], $data['preview_token'] ?? null, $owner, $fingerprint)
                 : $svc->reject($claim, (int) $request->user()->id, $data['note']);
         } catch (\Throwable $e) {
             return $this->error('CLAIM_DECISION_FAILED', $e->getMessage(), 422);
@@ -1486,7 +1497,7 @@ class SupportConsoleController extends Controller
             'status_ar' => [
                 'open' => 'مفتوحة — بلا حجز',
                 'holding' => 'محجوزة',
-                'recovered' => 'استُرِدَّت',
+                'recovered' => bccomp($c->outstanding(), '0', 4) > 0 ? 'استرداد غير مكتمل — ذمة متبقية' : 'استرداد كامل',
                 'rejected' => 'مرفوضة',
                 'expired' => 'انقضت المهلة',
             ][$c->status] ?? $c->status,
@@ -1494,6 +1505,8 @@ class SupportConsoleController extends Controller
             'held_amount' => (string) $c->held_amount,
             'recovered_amount' => (string) $c->recovered_amount,
             'outstanding' => $c->outstanding(),
+            'decision_preview' => in_array($c->status, \App\Models\WrongTransferClaim::LIVE, true)
+                ? app(\App\Services\WrongTransferRecoveryService::class)->decisionPreview($c) : null,
             'risk_score' => (int) $c->risk_score,
             'risk_signals' => $c->risk_signals ?? [],
             'hold_expires_at' => $c->hold_expires_at,

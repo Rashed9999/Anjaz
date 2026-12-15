@@ -156,6 +156,7 @@ class WrongTransferRecoveryService
             // AMIAL-OWNER-CONTROL-360 · P0-B — **لا دعوى على عمليّةٍ سبق ردُّها بنزاع.**
             // قيودُ النزاع مربوطةٌ برقم العمليّة، وقيودُ الدعوى بمفتاحها؛ فمن
             // نظر إلى مفتاحه وحده لم يرَ الآخر. والسقفُ هنا على العمليّة.
+            Transaction::where('transaction_id', $transactionId)->lockForUpdate()->firstOrFail();
             $refunds = app(\App\Services\Ledger\TransactionRefundInvariant::class);
             if ($refunds->hasRecoveryFromOtherPath($transactionId, 'wrong_transfer_recovery')) {
                 throw new \RuntimeException(
@@ -198,7 +199,7 @@ class WrongTransferRecoveryService
                 }
             }
 
-            $this->audit()->record([
+            $this->audit()->recordCritical([
                 'actor_type' => $openedBy ? 'admin' : 'system',
                 'actor_user_id' => $openedBy,
                 'subject_type' => 'wrong_transfer_claim',
@@ -352,14 +353,37 @@ class WrongTransferRecoveryService
      * بقي الملفُّ يقول «حُلّ» ولا ريالَ تحرّك. **وسجلٌّ ماليٌّ يكذب أسوأ
      * من سجلٍّ لا يوجد.**
      */
-    public function resolve(WrongTransferClaim $claim, ?int $adminId = null, string $note = ''): WrongTransferClaim
+    public function decisionPreview(WrongTransferClaim $claim): array
+    {
+        $held = MoneyService::normalize($claim->held_amount);
+        $remaining = MoneyService::sub($claim->amount, MoneyService::add($claim->recovered_amount, $held));
+        $snapshot = [(string) $claim->claim_ulid, (string) $claim->transaction_id,
+            (int) $claim->claimant_user_id, (int) $claim->recipient_user_id, $claim->status,
+            (string) $claim->amount, $held, (string) $claim->recovered_amount,
+            $claim->hold_expires_at?->toISOString()];
+        return ['recover_now' => $held, 'remaining_after' => $remaining,
+            'token' => hash('sha256', json_encode($snapshot, JSON_THROW_ON_ERROR))];
+    }
+
+    public function resolve(WrongTransferClaim $claim, ?int $adminId = null, string $note = '',
+        ?string $previewToken = null, ?User $owner = null, ?string $ownerFingerprint = null): WrongTransferClaim
     {
         if (! in_array($claim->status, WrongTransferClaim::LIVE, true)) {
             throw new \RuntimeException('الدعوى محسومةٌ سلفاً ('.$claim->status.').');
         }
 
-        return DB::transaction(function () use ($claim, $adminId, $note) {
+        return DB::transaction(function () use ($claim, $adminId, $note, $previewToken, $owner, $ownerFingerprint) {
+            Transaction::where('transaction_id', $claim->transaction_id)->lockForUpdate()->firstOrFail();
             $claim = WrongTransferClaim::whereKey($claim->id)->lockForUpdate()->first();
+            if ($previewToken !== null && !hash_equals($this->decisionPreview($claim)['token'], $previewToken)) {
+                throw new \DomainException('تغيّرت بيانات المطالبة؛ أعد المعاينة قبل الاسترداد.');
+            }
+            if ($owner !== null) {
+                if ($ownerFingerprint === null || $previewToken === null || (int) $owner->id !== $adminId) {
+                    throw new \DomainException('OWNER_FORBIDDEN');
+                }
+                app(OwnerDirectiveService::class)->assertCurrent($owner, 'platform.disputes.decide', $ownerFingerprint);
+            }
 
             if (! in_array($claim->status, WrongTransferClaim::LIVE, true)) {
                 throw new \RuntimeException('الدعوى حُسمت في هذه اللحظة من مسارٍ آخر.');
@@ -391,7 +415,7 @@ class WrongTransferRecoveryService
             $claim->hold_expires_at = null;
             $claim->save();
 
-            $this->audit()->record([
+            $this->audit()->recordCritical([
                 'actor_type' => $adminId ? 'admin' : 'system',
                 'actor_user_id' => $adminId,
                 'subject_type' => 'wrong_transfer_claim',
@@ -505,6 +529,7 @@ class WrongTransferRecoveryService
         // ══════════════════════════════════════════════════════════════
         foreach ($open as $row) {
             $took = DB::transaction(function () use ($row) {
+                Transaction::where('transaction_id', $row->transaction_id)->lockForUpdate()->firstOrFail();
                 $claim = WrongTransferClaim::whereKey($row->id)->lockForUpdate()->first();
                 $due = $claim->outstanding();
 
@@ -521,6 +546,7 @@ class WrongTransferRecoveryService
 
                 $take = MoneyService::compare($available, $due) >= 0 ? $due : $available;
 
+                app(\App\Services\Ledger\TransactionRefundInvariant::class)->assertRoomFor((string) $claim->transaction_id, $take);
                 $this->guard()->debit((int) $claim->recipient_user_id, $take,
                     'wrong_transfer_receivable:'.$claim->claim_ulid);
                 $this->guard()->credit((int) $claim->claimant_user_id, $take,
@@ -542,7 +568,7 @@ class WrongTransferRecoveryService
                 $claim->recovered_amount = MoneyService::add($claim->recovered_amount, $take);
                 $claim->save();
 
-                $this->audit()->record([
+                $this->audit()->recordCritical([
                     'actor_type' => 'system',
                     'subject_type' => 'wrong_transfer_claim',
                     'subject_id' => $claim->claim_ulid,
@@ -668,7 +694,7 @@ class WrongTransferRecoveryService
             $claim->hold_expires_at = null;
             $claim->save();
 
-            $this->audit()->record([
+            $this->audit()->recordCritical([
                 'actor_type' => $adminId ? 'admin' : 'system',
                 'actor_user_id' => $adminId,
                 'subject_type' => 'wrong_transfer_claim',

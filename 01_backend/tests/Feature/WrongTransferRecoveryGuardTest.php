@@ -402,6 +402,22 @@ class WrongTransferRecoveryGuardTest extends TestCase
      * يفعل شيئاً**. (القاعدة التاسعة.)
      */
     /** @test */
+    public function a_stale_preview_cannot_move_money(): void
+    {
+        $tx = $this->sendMoney('100000');
+        $claim = $this->svc->open($tx, '+967700111233');
+        $before = (string) $this->wallet($this->ahmed)->current_balance;
+        try {
+            $this->svc->resolve($claim, null, 'قرار تجريبي', str_repeat('0', 64));
+            $this->fail('Stale preview accepted');
+        } catch (\DomainException $e) {
+            $this->assertStringContainsString('المعاينة', $e->getMessage());
+        }
+        $this->assertSame($before, (string) $this->wallet($this->ahmed)->current_balance);
+        $this->assertSame($claim->status, $claim->fresh()->status);
+    }
+
+    /** @test */
     public function the_support_screen_can_actually_open_and_decide_a_claim(): void
     {
         $src = (string) file_get_contents(

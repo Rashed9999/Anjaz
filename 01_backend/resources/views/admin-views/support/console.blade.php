@@ -144,6 +144,7 @@
     const CAN_DEVICES_VIEW = @json($capabilities['devices_view']);
     const CAN_DEVICE_CONTROL = @json($capabilities['device_control']);
     const IS_PLATFORM_OWNER = @json((bool) auth('user')->user()?->isPlatformOwner() && app(\App\Services\OwnerGovernanceService::class)->allowsDirect());
+    const IS_WRONG_TRANSFER_OWNER = @json((bool) auth('user')->user()?->isPlatformOwner());
     const CAN_WRONG_TRANSFER_OPEN = @json($capabilities['wrong_transfer_open']);
     const CAN_WRONG_TRANSFER_DECIDE = @json($capabilities['wrong_transfer_decide']);
     const CAN_RECOVERY_VIEW = @json($capabilities['recovery_view']);
@@ -709,6 +710,13 @@
             <ul class="list-group">${j.meta.timeline.map(e => `<li class="list-group-item d-flex justify-content-between gap-3"><span><strong>${esc(e.event)}</strong> — ${esc(e.detail)}</span><span class="text-muted small text-nowrap">${esc(e.at)}</span></li>`).join('')}</ul>`;
     };
 
+    const initialTransaction = new URLSearchParams(window.location.search).get('transaction_ref');
+    if (initialTransaction && document.querySelector('[data-bs-target="#tab-tx"]')) {
+        document.querySelector('[data-bs-target="#tab-tx"]').click();
+        document.getElementById('tx-ref').value = initialTransaction;
+        document.getElementById('btn-tx').click();
+    }
+
     // ══════════════════════════════════════════════════════════════════
     // AMIAL-WRONG-TRANSFER-001 — **حوّل إلى الرقم الخطأ: من الشاشة نفسِها.**
     //
@@ -727,17 +735,18 @@
                 <td>${esc(c.status_ar)}</td>
                 <td class="money">${esc(c.amount)}</td>
                 <td class="money">${esc(c.held_amount)}</td>
+                <td class="money">${esc(c.recovered_amount)}</td>
                 <td class="money">${esc(c.outstanding)}</td>
                 <td>${esc(c.risk_score)}/100</td>
                 <td class="small">${esc(c.hold_expires_at)}</td>
                 <td class="text-nowrap">${live(c) && CAN_WRONG_TRANSFER_DECIDE ? `
-                    <button class="btn btn-sm btn-success" data-wtc-resolve="${esc(c.ulid)}" data-testid="wtc-resolve">استرداد</button>
+                    <button class="btn btn-sm btn-success" data-wtc-resolve="${esc(c.ulid)}" data-preview="${esc(c.decision_preview?.token)}" data-held="${esc(c.decision_preview?.recover_now)}" data-due="${esc(c.decision_preview?.remaining_after)}" data-testid="wtc-resolve">معاينة واعتماد الاسترداد</button>
                     <button class="btn btn-sm btn-outline-danger" data-wtc-reject="${esc(c.ulid)}" data-testid="wtc-reject">رفض</button>
                 ` : (live(c)
                     ? '<span class="badge bg-secondary">بانتظار فريق النزاعات</span>'
                     : `<span class="text-muted small">${esc(c.resolution_note)}</span>`)}</td>
             </tr>
-            <tr><td colspan="8" class="small text-muted">إشاراتُ التقدير: ${Object.entries(c.risk_signals || {}).map(([k, v]) => `${esc(k)} = ${esc(v)}`).join(' · ') || '—'}</td></tr>`).join('');
+            <tr><td colspan="9" class="small text-muted">إشاراتُ التقدير: ${Object.entries(c.risk_signals || {}).map(([k, v]) => `${esc(k)} = ${esc(v)}`).join(' · ') || '—'}</td></tr>`).join('');
 
         const opener = CAN_WRONG_TRANSFER_OPEN && meta.wrong_transfer_claimable && !claims.some(live) ? `
             <div class="border rounded p-2 mb-3">
@@ -753,7 +762,7 @@
 
         return `<h6>بلاغات التحويل إلى مستلم خاطئ</h6>${opener}${claims.length ? `
             <div class="table-responsive mb-3"><table class="table table-sm align-middle">
-            <thead><tr><th>الدعوى</th><th>الحالة</th><th>المبلغ</th><th>المحجوز</th><th>الذمّة</th><th>التقدير</th><th>تنتهي المهلة</th><th>الإجراء</th></tr></thead>
+            <thead><tr><th>الدعوى</th><th>الحالة</th><th>المبلغ</th><th>المحجوز</th><th>المسترد فعليًا</th><th>الذمّة</th><th>التقدير</th><th>تنتهي المهلة</th><th>الإجراء</th></tr></thead>
             <tbody>${rows}</tbody></table></div>` : ''}`;
     }
 
@@ -779,14 +788,24 @@
             });
         } else {
             const ulid = (resolve || reject).dataset[resolve ? 'wtcResolve' : 'wtcReject'];
+            if (resolve && !confirm('المبلغ المتوقع إعادته الآن: ' + resolve.dataset.held +
+                '\nالمتبقي المتوقع بعد القرار: ' + resolve.dataset.due +
+                '\nهذه معاينة للمحجوز الحالي، وليست ضمانًا للتحصيل. تأكد من الأدلة والأساس النظامي قبل الموافقة.')) return;
             const note = prompt(resolve
                 ? 'سببُ الاسترداد (يُسجَّل في التدقيق):'
                 : 'سببُ الرفض (يُسجَّل في التدقيق):');
             if (!note || note.trim().length < 5) { alert('السببُ مطلوبٌ ولا يقلّ عن خمسة أحرف.'); return; }
             // **والمفتاحُ مشتقٌّ من الدعوى لا عشوائيّ** — فعشوائيٌّ جديدٌ
             // مع كلّ ضغطةٍ لا يمنع التكرار، وهو ما يُراد منعُه بالضبط.
+            let ownerCode = null;
+            if (resolve && IS_WRONG_TRANSFER_OWNER) {
+                ownerCode = prompt('رمز المصادقة للمالك (6 أرقام)');
+                if (!ownerCode || !/^[0-9]{6}$/.test(ownerCode)) return;
+            }
             j = await post('/wrong-transfer/' + encodeURIComponent(ulid) + (resolve ? '/resolve' : '/reject'),
-                {note: note.trim(), idempotency_key: (resolve ? 'wtc-res-' : 'wtc-rej-') + ulid});
+                {note: note.trim(), ...(resolve ? {preview_token: resolve.dataset.preview} : {}),
+                 ...(ownerCode ? {owner_code: ownerCode} : {}),
+                 idempotency_key: (resolve ? 'wtc-res-' : 'wtc-rej-') + ulid});
         }
 
         alert(j.message || (j.success ? 'تمّ' : 'تعذّر التنفيذ'));
