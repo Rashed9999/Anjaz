@@ -115,6 +115,52 @@ class LegalTermsService
         return $acceptance;
     }
 
+    public const RECOVERY_RELEASE = 'AMIAL_RECOVERY_POLICY_20261215';
+
+    /**
+     * One-time release publication, using existing version/acceptance tables.
+     * Never rewrite an accepted version or overwrite later owner publications.
+     */
+    public function publishRecoveryRelease(): array
+    {
+        return \Illuminate\Support\Facades\Cache::lock('amial:recovery-policy:20261215', 120)->block(30, function () {
+            return DB::transaction(function () {
+                $published = [];
+                $arabic = file_get_contents(resource_path('legal/ar/terms.md'));
+                if ($arabic === false) throw new \RuntimeException('Bundled terms missing');
+                $heading = '## سياسة بلاغات التحويل الخاطئ والسداد';
+                $start = strpos($arabic, $heading);
+                $end = strpos($arabic, '## إنهاء الحساب', $start === false ? 0 : $start);
+                if ($start === false || $end === false || $end <= $start) throw new \RuntimeException('Recovery policy section missing');
+                $sectionAr = trim(substr($arabic, $start, $end - $start));
+                $sectionEn = file_get_contents(resource_path('legal/en/wrong-transfer.md'));
+                if ($sectionEn === false) throw new \RuntimeException('English recovery policy missing');
+
+                foreach (['ar' => $sectionAr, 'en' => trim($sectionEn)] as $locale => $section) {
+                    $current = LegalTerm::current()->forLocale($locale)->lockForUpdate()->first();
+                    if (!$current && $locale === 'en') continue; // existing Arabic fallback
+                    if (LegalTerm::where('locale', $locale)->where('changelog', self::RECOVERY_RELEASE)->exists()) continue;
+
+                    $version = $current ? $current->version.'.1' : '1.2';
+                    while (LegalTerm::where('locale', $locale)->where('version', $version)->exists()) {
+                        $version .= '.1';
+                    }
+                    if (strlen($version) > 32) throw new \RuntimeException('Recovery policy version exceeds supported length');
+                    $content = $current ? rtrim($current->content)."\n\n".$section."\n" : $arabic;
+                    $term = $this->publishNewVersion($version, $locale, $current?->title ?? 'شروط استخدام أميال باي',
+                        $content, self::RECOVERY_RELEASE, null);
+                    $this->audit->recordCritical([
+                        'actor_type' => 'system', 'subject_type' => 'legal_term', 'subject_id' => (string) $term->id,
+                        'action' => 'RECOVERY_POLICY_RELEASE_PUBLISHED', 'decision_code' => 'TERMS_PUBLISHED',
+                        'severity' => 'notice', 'context' => ['version' => $term->version, 'locale' => $locale],
+                    ]);
+                    $published[] = $term->version.' ('.$locale.')';
+                }
+                return $published;
+            }, 3);
+        });
+    }
+
     /**
      * Admin: ينشر إصدار جديد. يطفئ القديم في نفس الـ locale تلقائياً.
      *
@@ -126,7 +172,7 @@ class LegalTermsService
         string $title,
         string $content,
         ?string $changelog,
-        int $createdBy,
+        ?int $createdBy,
     ): LegalTerm {
         if (!preg_match('/^\d+(\.\d+)*$/', $version)) {
             throw new \InvalidArgumentException('Version must be like "1.0" or "2.1.3"');
@@ -154,7 +200,7 @@ class LegalTermsService
             ]);
 
             $this->audit->record([
-                'actor_type' => 'admin',
+                'actor_type' => $createdBy === null ? 'system' : 'admin',
                 'actor_user_id' => $createdBy,
                 'subject_type' => 'user',
                 'subject_id' => null,

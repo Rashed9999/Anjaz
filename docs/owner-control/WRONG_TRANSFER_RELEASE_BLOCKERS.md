@@ -23,3 +23,6 @@ Remaining conditions for automatic collection (not satisfied by this patch):
 - Unsupported currency/type and misclassified claims are referred to a persistent support ticket linked to the original local transaction, without moving funds. Actual external provider recall still requires a verified provider API, contractual authority and reconciliation; no provider operation is simulated.
 - Verify authenticated Flutter/backend journeys, notification delivery and
   real production configuration before public financial launch.
+
+## Recovery policy publication
+The release publishes the documented recovery policy once through the existing legal terms versioning and acceptance tables, preserving prior terms and acceptance history. Both production entrypoints invoke the command before serving requests. Public terms use the current published Arabic version; existing English terms receive the equivalent section. Voluntary settlement requires current terms acceptance, while notice acknowledgment and objections remain accessible. Policy acceptance is not consent to a specific claim or automatic deduction. This technical publication does not establish external regulatory approval.

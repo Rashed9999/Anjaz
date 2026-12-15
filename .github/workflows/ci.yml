@@ -211,7 +211,7 @@ jobs:
       # Fail early on money-route and reconciliation regressions before costly journeys.
       - name: Financial security preflight (idempotency and reconciliation)
         working-directory: 01_backend
-        run: php artisan test --compact tests/Feature/AppMoneyIdempotencyTest.php tests/Feature/NightlyReconciliationAuditFixTest.php tests/Feature/WrongTransferRecoveryGuardTest.php
+        run: php artisan test --compact tests/Feature/AppMoneyIdempotencyTest.php tests/Feature/NightlyReconciliationAuditFixTest.php tests/Feature/WrongTransferRecoveryGuardTest.php tests/Feature/LegalTermsTest.php
 
       - name: Verify teller retry after an interrupted response
         run: node --test 01_backend/tests/browser/agent-retry.test.cjs

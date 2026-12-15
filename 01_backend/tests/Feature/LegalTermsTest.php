@@ -25,6 +25,42 @@ class LegalTermsTest extends TestCase
     }
 
     /** @test */
+    public function recovery_release_preserves_prior_terms_and_requires_new_acceptance_only_once(): void
+    {
+        $admin = User::factory()->create(['type' => 0]);
+        $user = User::factory()->create(['type' => 2]);
+        $old = $this->svc->publishNewVersion('8.0', 'ar', 'Existing terms', str_repeat('original clause ', 10), null, $admin->id);
+        $english = $this->svc->publishNewVersion('8.0', 'en', 'Existing English', str_repeat('English clause ', 10), null, $admin->id);
+        $this->svc->accept($user, $old);
+        $this->assertCount(2, $this->svc->publishRecoveryRelease());
+        $current = $this->svc->currentTerm('ar');
+        $this->assertStringContainsString('original clause', $current->content);
+        $this->assertStringContainsString('72 ساعة', $current->content);
+        $this->assertStringContainsString('24 ساعة', $current->content);
+        $this->assertStringContainsString('no automatic debit', $this->svc->currentTerm('en')->content);
+        $this->assertFalse($old->fresh()->is_current);
+        $this->assertFalse($english->fresh()->is_current);
+        $this->assertTrue($this->svc->needsAcceptance($user, 'ar'));
+        $this->assertSame([], $this->svc->publishRecoveryRelease());
+        $this->svc->accept($user, $current);
+        $this->assertFalse($this->svc->needsAcceptance($user, 'ar'));
+        $response = app(\App\Http\Controllers\Api\V1\Amial\PublicLegalController::class)
+            ->show(\Illuminate\Http\Request::create('/'), 'terms')->getData(true);
+        $this->assertSame($current->version, $response['meta']['version']);
+        $this->assertSame($current->content, $response['meta']['content']);
+    }
+
+    /** @test */
+    public function recovery_release_bootstraps_arabic_if_no_terms_exist(): void
+    {
+        $this->assertCount(1, $this->svc->publishRecoveryRelease());
+        $term = $this->svc->currentTerm('ar');
+        $this->assertStringContainsString('سياسة بلاغات التحويل الخاطئ', $term->content);
+        $this->assertSame($term->id, $this->svc->currentTerm('en')->id);
+        $this->assertSame([], $this->svc->publishRecoveryRelease());
+    }
+
+    /** @test */
     public function publishing_new_version_supersedes_old_one(): void
     {
         $admin = User::factory()->create(['type' => 0]);

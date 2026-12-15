@@ -250,6 +250,9 @@ if [ -n "$DB_HOST" ] && [ "${RESET_DB_FORCE:-false}" != "true" ] && [ "${RESET_D
         sleep 4
     done
     echo "✓ بنية قاعدة البيانات جاهزة قبل استقبال الطلبات."
+    if [ "${APP_ENV:-production}" = "production" ]; then
+        php artisan amial:publish-recovery-policy
+    fi
 
     # AMIAL-LEDGER-OPENING-002 (تكافؤ مع entrypoint.prod.sh): إدخال المحافظ
     # القائمة التي بلا تاريخ دفتري في دفتر الأستاذ قبل استقبال أي حركة مالية.

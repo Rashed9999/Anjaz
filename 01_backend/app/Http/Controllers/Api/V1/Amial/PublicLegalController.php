@@ -27,8 +27,8 @@ class PublicLegalController extends AmialApiController // AMIAL-FIX-007
     private const DOCS = [
         'terms' => [
             'title' => 'شروط الاستخدام',
-            'version' => '1.1',
-            'updated_at' => '2026-12-03',
+            'version' => '1.2',
+            'updated_at' => '2026-12-15',
         ],
         'privacy' => [
             'title' => 'سياسة الخصوصية',
@@ -47,10 +47,20 @@ class PublicLegalController extends AmialApiController // AMIAL-FIX-007
         ],
     ];
 
+    private function termsInfo(array $fallback, ?\App\Models\LegalTerm $term = null): array
+    {
+        $term ??= \App\Models\LegalTerm::currentFor('ar');
+        return $term ? [
+            'title' => $term->title, 'version' => $term->version,
+            'updated_at' => $term->effective_at?->toDateString(),
+        ] : $fallback;
+    }
+
     public function index(): JsonResponse
     {
         $docs = [];
         foreach (self::DOCS as $slug => $info) {
+            if ($slug === 'terms') $info = $this->termsInfo($info);
             $docs[] = array_merge($info, [
                 'slug' => $slug,
                 'url' => url("/api/v1/amial/legal-docs/{$slug}"),
@@ -71,6 +81,12 @@ class PublicLegalController extends AmialApiController // AMIAL-FIX-007
                 'message' => 'الوثيقة غير موجودة',
                 'errors' => (object)[], 'meta' => (object)[],
             ], 404);
+        }
+
+        if ($slug === 'terms' && ($term = \App\Models\LegalTerm::currentFor('ar'))) {
+            return $this->ok(array_merge($this->termsInfo(self::DOCS['terms'], $term), [
+                'slug' => 'terms', 'content' => $term->content, 'format' => 'markdown',
+            ]));
         }
 
         $path = resource_path("legal/ar/{$slug}.md");

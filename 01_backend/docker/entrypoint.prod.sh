@@ -66,6 +66,7 @@ fi
 # ── Migrations (بلا seeders أبداً في الإنتاج) ────────────
 echo "🗄️  تطبيق الـ migrations..."
 php artisan migrate --force
+php artisan amial:publish-recovery-policy
 
 # ── AMIAL-LEDGER-OPENING-002: إدخال المحافظ القائمة في دفتر الأستاذ ────
 #
