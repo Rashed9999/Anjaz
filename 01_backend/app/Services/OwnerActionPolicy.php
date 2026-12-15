@@ -65,9 +65,11 @@ final class OwnerActionPolicy
         }
         // Rejecting a legacy profile request does not change the account or approve KYC.
         if ($domain === 'operation' && array_key_exists($subject, OperationControl::LABELS)) {
+            // A solo owner may approve or reject operational-policy proposals
+            // only through the action-bound TOTP proof enforced by the controller
+            // and revalidated against the locked proposal in OperationControl.
             return match ($operation) {
-                'reject' => self::OWNER_DIRECT,
-                'approve' => self::OWNER_GUARDED,
+                'approve', 'reject' => self::OWNER_DIRECT,
                 default => null,
             };
         }
