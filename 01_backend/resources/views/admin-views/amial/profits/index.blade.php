@@ -146,7 +146,10 @@
                                     <input name="reference" class="form-control" maxlength="160" required placeholder="PROFIT-2026-01">
                                 </div>
                                 <div class="col-md-4 d-flex align-items-end">
-                                    <button class="btn btn-primary w-100">{{ translate('بدء سحب الأرباح') }}</button>
+                                    <button class="btn btn-primary w-100"
+                                            @disabled(!($readiness['ready'] ?? false) || !empty($assessment['blockers'] ?? []))>
+                                        {{ translate('بدء سحب الأرباح') }}
+                                    </button>
                                 </div>
                                 <div class="col-12">
                                     <label class="form-label small">{{ translate('السبب (10 أحرف)') }}</label>
@@ -194,7 +197,10 @@
                                     <input name="proof" class="form-control" maxlength="160" required placeholder="SWIFT/إشعار تحويل">
                                 </div>
                                 <div class="col-md-3 d-flex align-items-end">
-                                    <button class="btn btn-outline-success w-100">{{ translate('تأكيد الصرف وتسجيله') }}</button>
+                                    <button class="btn btn-outline-success w-100"
+                                            @disabled(!($readiness['ready'] ?? false) || !empty($assessment['blockers'] ?? []))>
+                                        {{ translate('تأكيد الصرف وتسجيله') }}
+                                    </button>
                                 </div>
                                 <div class="col-12">
                                     <label class="form-label small">{{ translate('السبب') }}</label>
