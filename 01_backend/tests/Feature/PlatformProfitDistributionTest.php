@@ -213,6 +213,14 @@ class PlatformProfitDistributionTest extends TestCase
         $this->assertSame('approved', $request->fresh()->status);
         $this->assertSame('25.0000', $this->balance('PLATFORM_PROFIT_PAYABLE'));
 
+        // Pausing new allocations must not hide or block settlement of this approved payable.
+        config(['amial_profit_distribution.enabled' => false]);
+        $this->actingAs($owner, 'user')
+            ->get('/admin/amial/fees/profits')
+            ->assertOk()
+            ->assertSee('التوزيع الجديد متوقف')
+            ->assertSee('تأكيد الصرف وتسجيله');
+
         $this->post(route('admin.amial.fees.profits.pay'), [
             'allocation_id' => $request->id,
             'cash_account' => 'TREASURY_CASH_RESERVE',
