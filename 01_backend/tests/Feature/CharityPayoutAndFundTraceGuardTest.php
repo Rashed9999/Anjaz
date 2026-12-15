@@ -395,6 +395,9 @@ class CharityPayoutAndFundTraceGuardTest extends TestCase
         $recipient = User::factory()->create(['phone' => '967100000077', 'is_active' => true]);
         EMoney::create(['user_id' => $recipient->id, 'current_balance' => '0.0000']);
         config()->set('amial.control_owner_id', $this->admin->id);
+        // The configured owner must not need an employee RBAC role to use the solo-owner payout path.
+        DB::table('admin_user_roles')->where('user_id', $this->admin->id)->delete();
+        $this->assertSame(0, DB::table('admin_user_roles')->where('user_id', $this->admin->id)->count());
         $this->admin->forceFill(['two_factor_enabled' => true, 'two_factor_confirmed_at' => now(),
             'two_factor_secret' => 'test-only-secret', 'is_active' => true])->save();
         $this->mock(\App\Services\TwoFactorAuthService::class, function ($mock) {
