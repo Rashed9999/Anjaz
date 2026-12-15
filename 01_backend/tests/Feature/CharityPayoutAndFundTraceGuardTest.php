@@ -403,7 +403,6 @@ class CharityPayoutAndFundTraceGuardTest extends TestCase
         $this->mock(\App\Services\TwoFactorAuthService::class, function ($mock) {
             $mock->shouldReceive('verify')->once()->withArgs(fn ($u, $code) => $u->id === $this->admin->id && $code === '000000')->andReturn(false);
             $mock->shouldReceive('verify')->once()->withArgs(fn ($u, $code) => $u->id === $this->admin->id && $code === '123456')->andReturn(true);
-            $mock->shouldReceive('verify')->once()->withArgs(fn ($u, $code) => $u->id === $this->admin->id && $code === 'ABCD-1234')->andReturn(true);
         });
         $this->actingAs($this->admin->fresh(), 'user');
         $list = '/admin/amial/charity/settlements';
@@ -429,17 +428,48 @@ class CharityPayoutAndFundTraceGuardTest extends TestCase
         $this->assertSame(0, bccomp((string) EMoney::where('user_id', $recipient->id)->value('current_balance'),
             (string) $row->payable_amount, 4));
 
-        // The owner may also use a one-time recovery code when the authenticator device is unavailable.
-        $row2 = $this->pendingSettlement('200.0000');
-        $recoveryBody = [
-            'method' => 'wallet',
-            'recipient_phone' => $recipient->phone,
-            'expected_amount' => (string) $row2->payable_amount,
-            'owner_code' => 'ABCD-1234',
-            'owner_reason' => 'Owner recovers charity payout authorization',
-        ];
-        $this->postJson('/admin/amial/charity/settlements/' . $row2->settlement_ulid . '/payout', $recoveryBody)
-            ->assertOk()->assertJsonPath('code', 'PAID');
+    }
+
+    public function test_owner_can_pay_charity_settlement_with_a_one_time_2fa_recovery_code(): void
+    {
+        $row = $this->pendingSettlement('200.0000');
+        $recipient = User::factory()->create(['phone' => '967100000078', 'is_active' => true]);
+        EMoney::create(['user_id' => $recipient->id, 'current_balance' => '0.0000']);
+        config()->set('amial.control_owner_id', $this->admin->id);
+        DB::table('admin_user_roles')->where('user_id', $this->admin->id)->delete();
+        $this->assertSame(0, DB::table('admin_user_roles')->where('user_id', $this->admin->id)->count());
+        $this->admin->forceFill([
+            'two_factor_enabled' => true,
+            'two_factor_confirmed_at' => now(),
+            'two_factor_secret' => 'test-only-secret',
+            'is_active' => true,
+        ])->save();
+
+        DB::table('operational_settings')->where('key', \App\Services\OwnerGovernanceService::KEY)
+            ->update(['value_json' => json_encode('solo'), 'version' => 3]);
+
+        $this->mock(\App\Services\TwoFactorAuthService::class, function ($mock) {
+            $mock->shouldReceive('verify')->once()
+                ->withArgs(fn ($u, $code) => $u->id === $this->admin->id && $code === 'ABCD-1234')
+                ->andReturn(true);
+        });
+
+        $this->actingAs($this->admin->fresh(), 'user')
+            ->postJson('/admin/amial/charity/settlements/' . $row->settlement_ulid . '/payout', [
+                'method' => 'wallet',
+                'recipient_phone' => $recipient->phone,
+                'expected_amount' => (string) $row->payable_amount,
+                'owner_code' => 'ABCD-1234',
+                'owner_reason' => 'Owner authorizes charity payout using a recovery code',
+            ])->assertOk()->assertJsonPath('code', 'PAID');
+
+        $this->assertSame('transferred', $row->refresh()->status);
+        $this->assertNotNull($row->payout_journal_entry_id);
+        $this->assertSame(0, bccomp(
+            (string) EMoney::where('user_id', $recipient->id)->value('current_balance'),
+            (string) $row->payable_amount,
+            4
+        ));
     }
 
     public function test_wallet_payout_uses_a_platform_reference_without_manual_input(): void
