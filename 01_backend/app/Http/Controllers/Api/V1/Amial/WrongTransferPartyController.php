@@ -30,14 +30,15 @@ final class WrongTransferPartyController extends Controller
         return $this->act($r, $ulid, fn ($c) => app(WrongTransferProtectionService::class)->pause($c, $r->user(), 'إلغاء تفويض المستلم'));
     }
     public function authorizeCollection(Request $r, string $ulid) {
-        $d = $r->validate(['pin' => 'required|string|min:4|max:10', 'consent' => 'accepted',
-            'daily_cap' => 'required|string|regex:/^\d{1,16}(\.\d{1,4})?$/D',
-            'protected_floor' => 'required|string|regex:/^\d{1,16}(\.\d{1,4})?$/D',
-            'expected_due' => 'required|string|regex:/^\d{1,16}(\.\d{1,4})?$/D']);
-        if ($r->user()->pin_locked_until?->isFuture() || !\App\CentralLogics\Helpers::pin_check($r->user()->id, $d['pin'])) {
-            return response()->json(['success' => false, 'message' => 'تعذر التحقق من رمز المعاملات'], 403);
-        }
-        return $this->act($r, $ulid, fn ($c) => app(WrongTransferProtectionService::class)->authorize($c, $r->user(), $d['daily_cap'], $d['protected_floor'], $d['expected_due']));
+        // Preserve party isolation; never request or verify a PIN for a blocked action.
+        $this->claims($r)->where('recipient_user_id', $r->user()->id)
+            ->where('claim_ulid', $ulid)->firstOrFail();
+
+        return response()->json([
+            'success' => false,
+            'code' => WrongTransferProtectionService::COLLECTION_BLOCKER,
+            'message' => 'التحصيل التلقائي غير متاح؛ الذمة محفوظة دون خصم من الأموال الواردة. تواصل مع الدعم.',
+        ], 409);
     }
     private function act(Request $r, string $ulid, callable $fn) {
         $c = $this->claims($r)->where('recipient_user_id', $r->user()->id)->where('claim_ulid', $ulid)->firstOrFail();

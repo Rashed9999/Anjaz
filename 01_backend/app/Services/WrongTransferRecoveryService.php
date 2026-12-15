@@ -613,114 +613,13 @@ class WrongTransferRecoveryService
     }
 
     /**
-     * **يقتصّ الذممَ من الوارد.** لكلّ دعوى بقيت لها ذمّةٌ، إن صار لدى
-     * المستلِم رصيدٌ يُقتطَع منه ما أمكن ويُحوَّل إلى المدّعي.
-     *
-     * ══════════════════════════════════════════════════════════════════
-     * **وهذا هو جوابُ «صرفها عند التجّار» كاملاً.** الحجزُ يمسك ما بقي،
-     * والذمّةُ تمسك ما ذهب — فالمالُ يعود على دفعاتٍ كلّما دخل حسابَه
-     * ريال، ولا يضيع لأنّه أُنفق قبل البلاغ.
-     *
-     * **ولا يُقتطَع من محجوزٍ لدعوى أخرى**: الاقتطاعُ من
-     * `current_balance` وحدَه، و`held_balance` خارجَه بحكم بنية المحفظة.
-     * ══════════════════════════════════════════════════════════════════
-     *
-     * @return string إجماليُّ ما حُصِّل في هذه الجولة
+     * Receivables remain recorded. Background debits are prohibited until
+     * eligible funding provenance, wallet-wide protections and lawful authority
+     * are enforceable. Original claim-specific hold/release remains independent.
      */
     public function collectReceivables(): string
     {
-        $collected = MoneyService::normalize('0');
-
-        $open = WrongTransferClaim::where('status', WrongTransferClaim::RECOVERED)
-            ->whereColumn('receivable_settled', '<', 'receivable_amount')
-            ->orderBy('id')
-            ->get();
-
-        // ══════════════════════════════════════════════════════════════
-        // **ولا `try/catch` حول الاقتطاع — عن قصدٍ وبعد سقوطِ حارس.**
-        //
-        // أوّلُ صياغةٍ لفّت كلَّ دعوى بـ`try { … } catch { Log::error }`
-        // لئلّا توقف دعوى معطوبةٌ بقيّةَ الجولة. **وأسقطها
-        // `LedgerBlockingGuardTest` في أوّل تشغيلٍ للبوّابة**: نداءُ
-        // ترحيلٍ داخل `try` وcatch يكتفي بسطرٍ في السجلّ هو بعينه النمطُ
-        // الذي جعل الدفترَ معطَّلاً صامتاً من قبل — المالُ يتحرّك والقيدُ
-        // لا يُكتب، بلا خطأٍ ولا انهيار.
-        //
-        // **والعزلُ لم يكن يشتري ما ظننتُه.** معاملةُ كلّ دعوى مستقلّةٌ
-        // أصلاً، فسقوطُ واحدةٍ يردّها كاملةً ولا يترك نصفَ حركة. والجولةُ
-        // تتكرّر كلَّ خمس دقائق وهي ذرّيّةٌ، فما لم يُحصَّل اليوم يُحصَّل
-        // في الجولة التالية. أمّا الخطأُ المكتوم فيبقى مكتوماً إلى الأبد.
-        //
-        // فيصعد الاستثناءُ، ويسقط الأمرُ برمزٍ غيرِ صفر، **ويُرى**.
-        // ══════════════════════════════════════════════════════════════
-        foreach ($open as $row) {
-            $took = DB::transaction(function () use ($row) {
-                Transaction::where('transaction_id', $row->transaction_id)->lockForUpdate()->firstOrFail();
-                $claim = WrongTransferClaim::whereKey($row->id)->lockForUpdate()->first();
-                $this->assertBaseCurrency((string) $claim->transaction_id);
-                $due = $claim->outstanding();
-
-                if (MoneyService::compare($due, '0') <= 0) {
-                    return MoneyService::normalize('0');
-                }
-
-                $wallet = $this->guard()->lockWallet((int) $claim->recipient_user_id);
-                $available = MoneyService::normalize($wallet->current_balance);
-
-                if (MoneyService::compare($available, '0') <= 0) {
-                    return MoneyService::normalize('0');
-                }
-
-                $protection = app(WrongTransferProtectionService::class);
-                $take = $protection->collectible($claim, $available, $due);
-                if (!MoneyService::isPositive($take)) return MoneyService::normalize('0');
-
-                app(\App\Services\Ledger\TransactionRefundInvariant::class)->assertRoomFor((string) $claim->transaction_id, $take);
-                $this->guard()->debit((int) $claim->recipient_user_id, $take,
-                    'wrong_transfer_receivable:'.$claim->claim_ulid);
-                $this->guard()->credit((int) $claim->claimant_user_id, $take,
-                    'wrong_transfer_receivable:'.$claim->claim_ulid);
-
-                $this->recordBothSides($claim, $take, 'اقتطاعُ ذمّةِ تحويلٍ خاطئ');
-
-                $this->ledgerTransfer(
-                    fromUserId: (int) $claim->recipient_user_id,
-                    toUserId: (int) $claim->claimant_user_id,
-                    amount: $take,
-                    sourceType: 'wrong_transfer_receivable',
-                    sourceId: $claim->claim_ulid,
-                    description: 'اقتطاعُ ذمّةِ تحويلٍ خاطئ',
-                    idempotencyKey: 'wtc_recv_'.$claim->claim_ulid.'_'.$claim->receivable_settled,
-                );
-
-                $protection->recordCollection($claim, $take);
-                $claim->receivable_settled = MoneyService::add($claim->receivable_settled, $take);
-                $claim->recovered_amount = MoneyService::add($claim->recovered_amount, $take);
-                $claim->save();
-
-                $this->audit()->recordCritical([
-                    'actor_type' => 'system',
-                    'subject_type' => 'wrong_transfer_claim',
-                    'subject_id' => $claim->claim_ulid,
-                    'action' => 'WRONG_TRANSFER_RECEIVABLE_COLLECTED',
-                    'decision_code' => MoneyService::compare($claim->outstanding(), '0') > 0
-                        ? 'RECEIVABLE_PARTIAL' : 'RECEIVABLE_CLEARED',
-                    'transaction_id' => $claim->transaction_id,
-                    'severity' => 'notice',
-                    'context' => [
-                        'collected' => $take,
-                        'still_outstanding' => $claim->outstanding(),
-                    ],
-                ]);
-
-                app(WrongTransferNoticeService::class)->both($claim, 'collected', $take);
-                return $take;
-            }, 3);
-
-            $collected = MoneyService::add($collected, $took);
-        }
-
-        return $collected;
+        return MoneyService::normalize('0');
     }
 
     // ═════════════════════════════════════════════════════════════════

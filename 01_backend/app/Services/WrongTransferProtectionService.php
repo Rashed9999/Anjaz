@@ -8,16 +8,21 @@ use Illuminate\Support\Facades\DB;
 /** No future balance seizure by default, including pre-existing receivables. */
 final class WrongTransferProtectionService
 {
+    // No environment or owner override: consent alone does not prove eligible funds.
+    public const COLLECTION_BLOCKER = 'FUNDING_PROVENANCE_AND_LEGAL_BASIS_REQUIRED';
+
     private function row(WrongTransferClaim $claim) {
         return DB::table('wrong_transfer_protections')->where('claim_id', $claim->id);
     }
 
     public function snapshot(WrongTransferClaim $claim): array {
         $r = $this->row($claim)->first();
-        return ['state' => $r?->state ?? 'paused', 'pending' => (bool) ($r?->pending ?? false),
+        return ['state' => 'paused', 'automatic_collection_available' => false,
+            'collection_blocker' => self::COLLECTION_BLOCKER,
+            'legacy_authorization' => $r?->state === 'authorized', 'pending' => (bool) ($r?->pending ?? false),
             'objection' => $r?->objection, 'daily_cap' => (string) ($r?->daily_cap ?? '0'),
             'protected_floor' => (string) ($r?->protected_floor ?? '0'),
-            'authorized_at' => $r?->authorized_at, 'revision' => $r?->updated_at];
+            'authorized_at' => null, 'revision' => $r?->updated_at];
     }
 
     public function assertNoPendingObjection(WrongTransferClaim $claim): void {
@@ -65,37 +70,19 @@ final class WrongTransferProtectionService
         $this->change($claim, $actor, 'collection_paused', $note, fn () => ['state' => 'paused', 'authorized_at' => null], $admin);
     }
 
-    public function authorize(WrongTransferClaim $claim, User $actor, string $cap, string $floor, string $expectedDue): void {
-        $cap = MoneyService::normalize($cap); $floor = MoneyService::normalize($floor);
-        $this->change($claim, $actor, 'collection_authorized', 'تفويض المستلم المحدود القابل للإلغاء', function ($c, $r) use ($cap, $floor, $expectedDue) {
-            if ($c->status !== WrongTransferClaim::RECOVERED || ($r?->pending ?? false)
-                || !MoneyService::isPositive($cap) || !MoneyService::isPositive($floor)
-                || !MoneyService::eq($c->outstanding(), $expectedDue) || !MoneyService::isPositive($c->outstanding())) {
-                throw new \DomainException('لا يمكن تفويض التحصيل بهذه الشروط.');
-            }
-            return ['state' => 'authorized', 'daily_cap' => $cap, 'protected_floor' => $floor, 'authorized_at' => now()];
-        });
+    /** No legacy or new consent can enable unclassified balance deductions. */
+    public function authorize(WrongTransferClaim $claim, User $actor, string $cap, string $floor, string $expectedDue): void
+    {
+        throw new \DomainException(self::COLLECTION_BLOCKER);
     }
 
-    // Called under the claim and wallet locks in the financial transaction.
-    public function collectible(WrongTransferClaim $claim, string $available, string $due): string {
-        $r = $this->row($claim)->first();
-        if (!$r || $r->state !== 'authorized' || $r->pending || !$r->authorized_at) return '0.0000';
-        $today = now()->toDateString();
-        $spent = $r->collection_day === $today ? (string) $r->collected_today : '0';
-        $limit = MoneyService::sub($r->daily_cap, $spent);
-        $free = MoneyService::sub($available, $r->protected_floor);
-        if (!MoneyService::isPositive($limit) || !MoneyService::isPositive($free)) return '0.0000';
-        $take = $due;
-        foreach ([$limit, $free] as $max) if (MoneyService::compare($take, $max) > 0) $take = $max;
-        return $take;
+    public function collectible(WrongTransferClaim $claim, string $available, string $due): string
+    {
+        return '0.0000';
     }
 
-    public function recordCollection(WrongTransferClaim $claim, string $amount): void {
-        $r = $this->row($claim)->first();
-        $today = now()->toDateString();
-        $this->row($claim)->update(['collection_day' => $today,
-            'collected_today' => MoneyService::add($r->collection_day === $today ? $r->collected_today : '0', $amount),
-            'updated_at' => now()]);
+    public function recordCollection(WrongTransferClaim $claim, string $amount): void
+    {
+        throw new \DomainException(self::COLLECTION_BLOCKER);
     }
 }

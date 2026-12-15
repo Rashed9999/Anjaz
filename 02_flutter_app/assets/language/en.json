@@ -1400,6 +1400,7 @@
   "wtc_pending": "Objection under review",
   "wtc_authorized": "Collection authorized",
   "wtc_paused": "Collection paused",
+  "wtc_collection_blocked": "Outstanding amount remains recorded. No automatic deductions from incoming funds. Contact support for settlement.",
   "wtc_daily": "Daily cap: ",
   "wtc_protected": " — Protected balance: ",
   "wtc_object": "Object",

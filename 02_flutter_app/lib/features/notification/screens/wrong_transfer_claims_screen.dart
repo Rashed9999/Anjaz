@@ -57,25 +57,6 @@ class _WrongTransferClaimsScreenState extends State<WrongTransferClaimsScreen> {
     ctrl.dispose();
     if (reason != null && mounted) await act(claim, 'objection', {'reason': reason});
   }
-  Future<void> authorize(Map<String, dynamic> claim) async {
-    final cap = TextEditingController(), floor = TextEditingController(), pin = TextEditingController();
-    final data = await showDialog<Map<String, dynamic>>(context: context, builder: (ctx) => AlertDialog(
-      title: Text('wtc_consent_title'.tr),
-      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Text('wtc_due'.tr + claim['outstanding'].toString() + 'wtc_consent'.tr),
-        TextField(controller: cap, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: 'wtc_cap'.tr)),
-        TextField(controller: floor, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: 'wtc_floor'.tr)),
-        TextField(controller: pin, obscureText: true, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: 'wtc_pin'.tr)),
-      ])),
-      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: Text('wtc_cancel'.tr)),
-        TextButton(onPressed: () {
-          if ((num.tryParse(cap.text) ?? 0) <= 0 || (num.tryParse(floor.text) ?? 0) <= 0 || pin.text.length < 4) return;
-          Navigator.pop(ctx, {'daily_cap': cap.text.trim(), 'protected_floor': floor.text.trim(), 'pin': pin.text,
-            'expected_due': claim['outstanding'].toString(), 'consent': true});
-        }, child: Text('wtc_agree'.tr))]));
-    cap.dispose(); floor.dispose(); pin.dispose();
-    if (data != null && mounted) await act(claim, 'authorize', data);
-  }
   Widget tile(Map<String, dynamic> c) {
     final p = c['protection'] is Map ? c['protection'] as Map : {};
     final recipient = c['party'] == 'recipient';
@@ -93,11 +74,10 @@ class _WrongTransferClaimsScreenState extends State<WrongTransferClaimsScreen> {
         Text(field.value + ': ' + c[field.key].toString() + 'wtc_currency'.tr),
       if (c['hold_expires_at'] != null) Text('wtc_expires'.tr + c['hold_expires_at'].toString()),
       Text(pending ? 'wtc_pending'.tr : p['state'] == 'authorized' ? 'wtc_authorized'.tr : 'wtc_paused'.tr),
-      if (p['state'] == 'authorized') Text('wtc_daily'.tr + p['daily_cap'].toString() + 'wtc_protected'.tr + p['protected_floor'].toString()),
+      if (recovered && due) Text('wtc_collection_blocked'.tr),
       if (recipient) Wrap(spacing: 8, children: [
         if ((live || recovered) && !pending) OutlinedButton(onPressed: busy ? null : () => object(c), child: Text('wtc_object'.tr)),
-        if (recovered && due && !pending) OutlinedButton(onPressed: busy ? null : () => authorize(c), child: Text('wtc_authorize'.tr)),
-        if (p['state'] == 'authorized') OutlinedButton(onPressed: busy ? null : () => act(c, 'pause', {}), child: Text('wtc_revoke'.tr)),
+        if (p['legacy_authorization'] == true) OutlinedButton(onPressed: busy ? null : () => act(c, 'pause', {}), child: Text('wtc_revoke'.tr)),
       ]),
     ])));
   }
