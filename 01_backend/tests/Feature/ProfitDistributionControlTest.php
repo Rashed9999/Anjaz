@@ -5,8 +5,10 @@ namespace Tests\Feature;
 use App\Models\User;
 use App\Services\TwoFactorAuthService;
 use App\Services\PlatformProfitDistributionService;
+use App\Services\OwnerGovernanceService;
 use App\Services\Treasury\ProfitDistributionSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /**
@@ -47,6 +49,21 @@ class ProfitDistributionControlTest extends TestCase
         $this->mock(TwoFactorAuthService::class, function ($mock) {
             $mock->shouldReceive('verify')->andReturn(true);
         });
+
+        DB::table('operational_settings')->updateOrInsert(
+            ['key' => OwnerGovernanceService::KEY],
+            [
+                'group_key' => 'governance',
+                'value_type' => 'json',
+                'is_secret' => false,
+                'value_json' => json_encode('solo', JSON_THROW_ON_ERROR),
+                'version' => 1,
+                'reason' => 'Test owner configures solo governance mode',
+                'updated_by' => $owner->id,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+        );
 
         return $owner->fresh();
     }
