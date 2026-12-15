@@ -444,9 +444,11 @@ jobs:
     name: بناء APK (Linux — بديل Codemagic)
     runs-on: ubuntu-latest
     needs: flutter
+    # APK is a release artifact: build it on main after merge or by explicit
+    # apk_only dispatch. Pull requests still run Flutter analyze/tests, but do
+    # not spend release-build minutes producing an artifact that cannot ship.
     if: >-
       (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'apk_only') ||
-      (github.event_name == 'pull_request' && github.base_ref == 'main') ||
       (github.event_name == 'push' && github.ref == 'refs/heads/main')
     env:
       APK_BUILD_REQUEST: ${{ github.event_name == 'workflow_dispatch' && inputs.build_type || 'installable' }}
