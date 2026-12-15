@@ -111,7 +111,7 @@ final class ControlCenterController extends Controller
         $data = $request->validate([
             'mode'=>'required|in:solo,team','revision'=>'required|integer|min:1',
             'reason'=>'required|string|min:20|max:500',
-            'owner_code'=>['required','string','regex:/^[0-9]{6}$/D'],
+            'owner_code'=>['required','string','regex:/^(?:[0-9]{6}|[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4})$/D'],
         ]);
         try {
             $state = app(OwnerGovernanceService::class)->change($request->user(),$data['mode'],(int)$data['revision'],$data['reason'],$data['owner_code']);
@@ -128,7 +128,7 @@ final class ControlCenterController extends Controller
         }
 
         $data = $request->validate([
-            'owner_code' => ['sometimes', 'required', 'string', 'regex:/^[0-9]{6}$/D'],
+            'owner_code' => ['sometimes', 'required', 'string', 'regex:/^(?:[0-9]{6}|[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4})$/D'],
             'expected_revision' => ['sometimes', 'integer', 'min:1'],
             'enabled' => ['required_without:mode', 'nullable', 'boolean'],
             'mode' => ['nullable', 'string', 'in:RUNNING,ENABLED,PAUSE_NEW,DRAIN_ONLY,MAINTENANCE,EMERGENCY_LOCK'],
@@ -186,7 +186,7 @@ final class ControlCenterController extends Controller
     public function cancel(Request $request, int $id): JsonResponse
     {
         $data = $request->validate(['reason'=>['required','string','min:20','max:1000'],
-            'owner_code'=>['sometimes','required','string','regex:/^[0-9]{6}$/D']]);
+            'owner_code'=>['sometimes','required','string','regex:/^(?:[0-9]{6}|[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4})$/D']]);
         try {
             $this->controls->cancel($request->user(), $id, trim($data['reason']), $data['owner_code'] ?? null);
         } catch (\DomainException $e) {
@@ -205,7 +205,7 @@ final class ControlCenterController extends Controller
         $data = $request->validate([
             'decision' => ['required', 'in:approve,reject'],
             'reason' => ['required', 'string', 'min:20', 'max:1000'],
-            'owner_code'=>['sometimes','required','string','regex:/^[0-9]{6}$/D'],
+            'owner_code'=>['sometimes','required','string','regex:/^(?:[0-9]{6}|[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4})$/D'],
         ]);
 
         try {
