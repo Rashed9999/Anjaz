@@ -402,6 +402,18 @@ class WrongTransferRecoveryGuardTest extends TestCase
      * يفعل شيئاً**. (القاعدة التاسعة.)
      */
     /** @test */
+    public function unrelated_hold_release_cannot_spend_wrong_transfer_reservation(): void
+    {
+        $claim = $this->svc->open($this->sendMoney('100000'), '+967700111233');
+        $this->assertGreaterThan(0, (float) $claim->held_amount);
+        $released = \Illuminate\Support\Facades\DB::transaction(fn () =>
+            app(\App\Services\FinancialGuardService::class)->releaseHoldUpTo(
+                $this->salem->id, $claim->held_amount, 'unrelated_release'));
+        $this->assertSame('0.0000', $released);
+        $this->assertSame((string) $claim->held_amount, (string) $this->wallet($this->salem)->held_balance);
+    }
+
+    /** @test */
     public function a_claim_without_its_own_ledger_hold_cannot_capture_another_hold(): void
     {
         $tx = $this->sendMoney('100000');

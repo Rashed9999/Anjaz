@@ -775,7 +775,7 @@
         const reject = ev.target.closest('[data-wtc-reject]');
         const evidence = ev.target.closest('[data-wtc-evidence]');
         if (evidence) {
-            const reference = prompt('مرجع المستند أو البلاغ المحفوظ في النظام (لا تدخل بيانات حساسة)');
+            const reference = prompt('رقم وثيقة الخزنة الرقمية (Vault ULID) المرتبطة بالمعاملة أو المطالبة');
             if (!reference || reference.trim().length < 3) return;
             const finding = prompt('نتيجة التحقيق والأساس الذي يدعم القرار');
             if (!finding || finding.trim().length < 10) return;

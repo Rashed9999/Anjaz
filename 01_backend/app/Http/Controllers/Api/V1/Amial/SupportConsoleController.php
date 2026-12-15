@@ -1488,8 +1488,8 @@ class SupportConsoleController extends Controller
                 if (empty($data['preview_token']) || !hash_equals($svc->decisionPreview($claim)['token'], $data['preview_token'])) {
                     throw new \DomainException('أعد معاينة الاسترداد قبل التنفيذ.');
                 }
-                $fingerprint = app(\App\Services\OwnerDirectiveService::class)->verify(
-                    $owner, 'platform.disputes.decide', $data['owner_code'] ?? '', $data['note']);
+                $fingerprint = app(\App\Services\OwnerDirectiveService::class)->verifyRecovery(
+                    $owner, $data['owner_code'] ?? '', $data['note'], $svc->decisionPreview($claim));
             }
             $claim = $inFavour
                 ? $svc->resolve($claim, (int) $actor->id, $data['note'], $data['preview_token'] ?? null, $owner, $fingerprint)

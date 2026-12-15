@@ -158,6 +158,13 @@ class WrongTransferRecoveryService
             // نظر إلى مفتاحه وحده لم يرَ الآخر. والسقفُ هنا على العمليّة.
             Transaction::where('transaction_id', $transactionId)->lockForUpdate()->firstOrFail();
             $this->assertBaseCurrency($transactionId);
+            User::whereKey($claimantId)->lockForUpdate()->firstOrFail();
+            if (WrongTransferClaim::where('transaction_id', $transactionId)
+                ->whereIn('status', [...WrongTransferClaim::LIVE, WrongTransferClaim::RECOVERED])->exists()
+                || WrongTransferClaim::where('claimant_user_id', $claimantId)
+                    ->whereIn('status', WrongTransferClaim::LIVE)->count() >= self::MAX_LIVE_PER_CLAIMANT) {
+                throw new \DomainException('تغيّرت حالة المطالبات؛ أعد الفحص.');
+            }
             $refunds = app(\App\Services\Ledger\TransactionRefundInvariant::class);
             if ($refunds->hasRecoveryFromOtherPath($transactionId, 'wrong_transfer_recovery')) {
                 throw new \RuntimeException(
@@ -395,6 +402,20 @@ class WrongTransferRecoveryService
             ->orderBy('id')->get(['id', 'reference', 'finding', 'actor_id', 'created_at'])->all();
     }
 
+    private function verifiedEvidence(WrongTransferClaim $claim, string $reference): \App\Models\Vault\ArchiveDocument
+    {
+        $doc = \App\Models\Vault\ArchiveDocument::where('vault_ulid', $reference)
+            ->where(function ($q) use ($claim) {
+                $q->where(fn ($q) => $q->where('source_type', 'wrong_transfer_claim')->where('source_id', $claim->claim_ulid))
+                  ->orWhere(fn ($q) => $q->where('source_type', 'transaction')->where('source_id', $claim->transaction_id));
+            })->first();
+        if (!$doc || !$doc->immutable_locked_at
+            || !app(\App\Services\Vault\DigitalVaultService::class)->verifyIntegrity($doc)['valid']) {
+            throw new \DomainException('مرجع الدليل غير مرتبط بالمطالبة أو تعذر التحقق من سلامته في الخزنة.');
+        }
+        return $doc;
+    }
+
     public function addEvidence(WrongTransferClaim $claim, User $actor, string $reference, string $finding): void
     {
         DB::transaction(function () use ($claim, $actor, $reference, $finding) {
@@ -403,6 +424,7 @@ class WrongTransferRecoveryService
                 || !$actor->fresh()?->hasPlatformPermission('platform.disputes.decide')) {
                 throw new \DomainException('لا يمكن إضافة دليل لهذه المطالبة.');
             }
+            $this->verifiedEvidence($claim, $reference);
             $id = DB::table('wrong_transfer_evidence')->insertGetId([
                 'claim_id' => $claim->id, 'actor_id' => $actor->id, 'reference' => $reference,
                 'finding' => $finding, 'created_at' => now(),
@@ -441,12 +463,20 @@ class WrongTransferRecoveryService
             if ($previewToken !== null && !hash_equals($this->decisionPreview($claim)['token'], $previewToken)) {
                 throw new \DomainException('تغيّرت بيانات المطالبة؛ أعد المعاينة قبل الاسترداد.');
             }
+            if ($adminId !== null && User::find($adminId)?->isPlatformOwner() && $owner === null) {
+                throw new \DomainException('OWNER_CODE_INVALID');
+            }
             if ($owner !== null) {
                 if ($ownerFingerprint === null || $previewToken === null || (int) $owner->id !== $adminId) {
                     throw new \DomainException('OWNER_FORBIDDEN');
                 }
-                app(OwnerDirectiveService::class)->assertCurrent($owner, 'platform.disputes.decide', $ownerFingerprint);
-                if (!$this->evidence($claim)) throw new \DomainException('سجّل مرجع الدليل ونتيجة التحقيق قبل الاعتماد.');
+                app(OwnerDirectiveService::class)->assertRecoveryCurrent($owner, $note, $this->decisionPreview($claim), $ownerFingerprint);
+                $evidence = $this->evidence($claim);
+                if (!$evidence) throw new \DomainException('سجّل مرجع الدليل ونتيجة التحقيق قبل الاعتماد.');
+                foreach ($evidence as $row) $this->verifiedEvidence($claim, $row->reference);
+                if (in_array((int) $owner->id, [(int) $claim->claimant_user_id, (int) $claim->recipient_user_id], true)) {
+                    throw new \DomainException('لا يجوز اعتماد مطالبة تخص حساب صاحب القرار.');
+                }
             }
 
             if (! in_array($claim->status, WrongTransferClaim::LIVE, true)) {
@@ -674,7 +704,7 @@ class WrongTransferRecoveryService
     private function moveHeldToClaimant(WrongTransferClaim $claim, string $held): void
     {
         $this->guard()->captureHold((int) $claim->recipient_user_id, $held,
-            'wrong_transfer_capture:'.$claim->claim_ulid);
+            'wrong_transfer_capture:'.$claim->claim_ulid, $claim->claim_ulid);
 
         $this->guard()->credit((int) $claim->claimant_user_id, $held,
             'wrong_transfer_refund:'.$claim->claim_ulid);
@@ -755,7 +785,7 @@ class WrongTransferRecoveryService
                 $this->assertBaseCurrency((string) $claim->transaction_id);
                 $this->assertClaimHold($claim, $held);
                 $this->guard()->releaseHold((int) $claim->recipient_user_id, $held,
-                    'wrong_transfer_release:'.$claim->claim_ulid);
+                    'wrong_transfer_release:'.$claim->claim_ulid, $claim->claim_ulid);
                 $released = $held;
                 if (MoneyService::isPositive($released)) {
                     $this->ledgerWrongTransferReleased((int) $claim->recipient_user_id, $released, $claim->claim_ulid);
