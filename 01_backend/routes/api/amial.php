@@ -279,6 +279,8 @@ Route::middleware(['auth:api', 'trackLastActiveAt', 'amial.pos-device'])->group(
                         ->middleware('platform:platform.wrong_transfer.claim.open')->name('open');
                     Route::post('/{ulid}/evidence', [$c, 'addWrongTransferEvidence'])
                         ->where('ulid', '[0-9A-Z]{26}')->middleware('platform:platform.disputes.decide')->name('evidence');
+                    Route::post('/{ulid}/notice-retry', [$c, 'retryWrongTransferNotice'])->middleware('platform:platform.disputes.decide')->name('notice-retry');
+                    Route::post('/{ulid}/request-evidence', [$c, 'requestWrongTransferEvidence'])->middleware('platform:platform.disputes.decide')->name('request-evidence');
                     Route::post('/{ulid}/resolve', [$c, 'resolveWrongTransferClaim'])
                         ->where('ulid', '[0-9A-Z]{26}')
                         ->middleware('platform:platform.disputes.decide')->name('resolve');

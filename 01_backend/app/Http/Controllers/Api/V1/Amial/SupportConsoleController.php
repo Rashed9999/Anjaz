@@ -1468,6 +1468,32 @@ class SupportConsoleController extends Controller
         return $this->ok(['claim' => $this->claimPayload($claim)], 'EVIDENCE_ADDED', 'سُجّل مرجع الدليل');
     }
 
+    public function retryWrongTransferNotice(Request $request, string $ulid): JsonResponse
+    {
+        if ($resp = $this->requireAdmin($request)) return $resp;
+        $data = $request->validate(['notification_id' => 'required|integer|min:1']);
+        $claim = \App\Models\WrongTransferClaim::where('claim_ulid', $ulid)->firstOrFail();
+        try {
+            app(\App\Services\WrongTransferNoticeService::class)->retry($claim, $request->user(), (int) $data['notification_id']);
+        } catch (\DomainException $e) {
+            return $this->error('NOTICE_RETRY_REFUSED', $e->getMessage(), 422);
+        }
+        return $this->ok([], 'NOTICE_REQUEUED', 'تمت جدولة إعادة إرسال الإشعار فقط');
+    }
+
+    public function requestWrongTransferEvidence(Request $request, string $ulid): JsonResponse
+    {
+        if ($resp = $this->requireAdmin($request)) return $resp;
+        $data = $request->validate(['party' => 'required|in:claimant,recipient', 'reason' => 'required|string|min:10|max:500']);
+        $claim = \App\Models\WrongTransferClaim::where('claim_ulid', $ulid)->firstOrFail();
+        try {
+            app(\App\Services\WrongTransferNoticeService::class)->requestEvidence($claim, $request->user(), $data['party'], trim($data['reason']));
+        } catch (\DomainException $e) {
+            return $this->error('EVIDENCE_REQUEST_REFUSED', $e->getMessage(), 422);
+        }
+        return $this->ok([], 'EVIDENCE_REQUESTED', 'تم تسجيل طلب الأدلة وإشعار الطرف المحدد');
+    }
+
     /** POST /admin/support/wrong-transfer/{ulid}/resolve */
     public function resolveWrongTransferClaim(Request $request, string $ulid): JsonResponse
     {
@@ -1543,6 +1569,7 @@ class SupportConsoleController extends Controller
             'decision_preview' => in_array($c->status, \App\Models\WrongTransferClaim::LIVE, true)
                 ? app(\App\Services\WrongTransferRecoveryService::class)->decisionPreview($c) : null,
             'evidence' => app(\App\Services\WrongTransferRecoveryService::class)->evidence($c),
+            'notices' => app(\App\Services\WrongTransferNoticeService::class)->history($c),
             'risk_score' => (int) $c->risk_score,
             'risk_signals' => $c->risk_signals ?? [],
             'hold_expires_at' => $c->hold_expires_at,

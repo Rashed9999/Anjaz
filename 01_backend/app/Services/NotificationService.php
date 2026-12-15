@@ -37,6 +37,7 @@ class NotificationService
         'security_alert',
         'subscription_expiring', 'subscription_daily_digest',
         'refund_received', 'refund_pending',
+        'wrong_transfer_claim_notice',
         'system', 'promo', 'terms_update',
     ];
 
@@ -103,6 +104,7 @@ class NotificationService
         ?string $actionUrl = null,
         ?array $data = null,
         bool $push = true,
+        bool $privateNotice = false,
     ): AmialNotification {
         if (trim($title) === '' || trim($body) === '') {
             throw new InvalidArgumentException('عنوان الإشعار ونصّه مطلوبان');
@@ -123,7 +125,7 @@ class NotificationService
 
         // كل قناة خارجية تنتظر commit: لا Push ولا واتساب لعملية تراجعت.
         // push=false مخصص فقط لمسار يملك Push مالي متخصصاً مسبقاً لمنع الازدواج.
-        $this->queueExternalAfterCommit($notification, $user, $push);
+        $this->queueExternalAfterCommit($notification, $user, $push, $privateNotice);
 
         return $notification;
     }
@@ -132,16 +134,17 @@ class NotificationService
         AmialNotification $notification,
         User $user,
         bool $push,
+        bool $privateNotice = false,
     ): void {
-        $afterCommit = function () use ($notification, $user, $push): void {
+        $afterCommit = function () use ($notification, $user, $push, $privateNotice): void {
             if ($push) {
                 try {
                     SendAmialNotificationPushJob::dispatch(
                         userId: (int) $user->id,
                         notificationId: (int) $notification->id,
                         type: (string) $notification->type,
-                        title: (string) $notification->title,
-                        body: (string) $notification->body,
+                        title: $privateNotice ? 'إشعار مالي من أميال باي' : (string) $notification->title,
+                        body: $privateNotice ? 'افتح التطبيق للاطلاع على تفاصيل الإشعار.' : (string) $notification->body,
                         actionUrl: $notification->action_url ? (string) $notification->action_url : null,
                     );
                 } catch (\Throwable $e) {
@@ -167,7 +170,7 @@ class NotificationService
             }
 
             // AMIAL-WHATSAPP-OTP-001: القناة الثانوية أيضاً بعد commit.
-            $this->echoToWhatsapp(
+            if (!$privateNotice) $this->echoToWhatsapp(
                 $user,
                 (string) $notification->type,
                 (string) $notification->title,

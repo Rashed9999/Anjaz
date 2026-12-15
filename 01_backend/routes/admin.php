@@ -161,6 +161,8 @@ Route::group(['as' => 'admin.'], function () {
                     ->middleware('platform:platform.wrong_transfer.claim.open')->name('open');
                 Route::post('{ulid}/evidence', [$sc, 'addWrongTransferEvidence'])
                     ->middleware('platform:platform.disputes.decide')->name('evidence');
+                Route::post('{ulid}/notice-retry', [$sc, 'retryWrongTransferNotice'])->middleware('platform:platform.disputes.decide')->name('notice-retry');
+                Route::post('{ulid}/request-evidence', [$sc, 'requestWrongTransferEvidence'])->middleware('platform:platform.disputes.decide')->name('request-evidence');
                 Route::post('{ulid}/resolve', [$sc, 'resolveWrongTransferClaim'])
                     ->middleware('platform:platform.disputes.decide')->name('resolve');
                 Route::post('{ulid}/reject', [$sc, 'rejectWrongTransferClaim'])

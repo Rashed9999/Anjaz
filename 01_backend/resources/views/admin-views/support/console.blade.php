@@ -743,12 +743,13 @@
                     <button class="btn btn-sm btn-success" data-wtc-resolve="${esc(c.ulid)}" data-preview="${esc(c.decision_preview?.token)}" data-held="${esc(c.decision_preview?.recover_now)}" data-due="${esc(c.decision_preview?.remaining_after)}" data-testid="wtc-resolve">معاينة واعتماد الاسترداد</button>
                     <button class="btn btn-sm btn-outline-primary" data-wtc-evidence="${esc(c.ulid)}">ربط دليل من الخزنة</button>
                     <button class="btn btn-sm btn-outline-primary" data-wtc-upload="${esc(c.ulid)}">إيداع مستند</button>
+                    <button class="btn btn-sm btn-outline-primary" data-wtc-request="${esc(c.ulid)}">طلب أدلة من أحد الطرفين</button>
                     <button class="btn btn-sm btn-outline-danger" data-wtc-reject="${esc(c.ulid)}" data-testid="wtc-reject">رفض</button>
                 ` : (live(c)
                     ? '<span class="badge bg-secondary">بانتظار فريق النزاعات</span>'
                     : `<span class="text-muted small">${esc(c.resolution_note)}</span>`)}</td>
             </tr>
-            <tr><td colspan="9" class="small text-muted">إشاراتُ التقدير: ${Object.entries(c.risk_signals || {}).map(([k, v]) => `${esc(k)} = ${esc(v)}`).join(' · ') || '—'}<div>مراجع الأدلة: ${(c.evidence || []).map(e => esc(e.reference) + ' — ' + esc(e.finding)).join(' · ') || 'لا توجد أدلة مسجلة'}</div></td></tr>`).join('');
+            <tr><td colspan="9" class="small text-muted">إشاراتُ التقدير: ${Object.entries(c.risk_signals || {}).map(([k, v]) => `${esc(k)} = ${esc(v)}`).join(' · ') || '—'}<div>مراجع الأدلة: ${(c.evidence || []).map(e => esc(e.reference) + ' — ' + esc(e.finding)).join(' · ') || 'لا توجد أدلة مسجلة'}</div><div>آخر الإشعارات (قبول المزود لا يعني القراءة): ${(c.notices || []).map(n => `<div>${esc(n.party)} — ${esc(n.title)} — ${esc(n.status)} — ${esc(n.created_at)} ${CAN_WRONG_TRANSFER_DECIDE && n.retryable ? `<button class="btn btn-sm btn-outline-secondary" data-wtc-retry="${esc(c.ulid)}" data-notice-id="${esc(n.id)}">إعادة إرسال</button>` : ''}</div>`).join('') || 'لا توجد إشعارات مسجلة'}</div></td></tr>`).join('');
 
         const opener = CAN_WRONG_TRANSFER_OPEN && meta.wrong_transfer_claimable && !claims.some(live) ? `
             <div class="border rounded p-2 mb-3">
@@ -774,6 +775,26 @@
         const open = ev.target.closest('#wtc-open');
         const resolve = ev.target.closest('[data-wtc-resolve]');
         const reject = ev.target.closest('[data-wtc-reject]');
+        const retry = ev.target.closest('[data-wtc-retry]');
+        if (retry) {
+            retry.disabled = true;
+            try {
+                const j = await post('/wrong-transfer/' + encodeURIComponent(retry.dataset.wtcRetry) + '/notice-retry',
+                    {notification_id: Number(retry.dataset.noticeId), idempotency_key: crypto.randomUUID()});
+                alert(j.message); if (j.success) document.getElementById('btn-tx').click();
+            } finally { retry.disabled = false; }
+            return;
+        }
+        const requestEvidence = ev.target.closest('[data-wtc-request]');
+        if (requestEvidence) {
+            const party = confirm('طلب الدليل من المستلم؟ موافق للمستلم، إلغاء للمرسل') ? 'recipient' : 'claimant';
+            const reason = prompt('المستند المطلوب وسبب الطلب (لا تدخل بيانات سرية)');
+            if (!reason || reason.trim().length < 10) return;
+            const j = await post('/wrong-transfer/' + encodeURIComponent(requestEvidence.dataset.wtcRequest) + '/request-evidence',
+                {party, reason: reason.trim(), idempotency_key: crypto.randomUUID()});
+            alert(j.message); if (j.success) document.getElementById('btn-tx').click();
+            return;
+        }
         const upload = ev.target.closest('[data-wtc-upload]');
         if (upload) {
             const input = document.createElement('input');

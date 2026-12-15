@@ -226,7 +226,9 @@ class WrongTransferRecoveryService
                 ],
             ]);
 
-            return $claim->refresh();
+            $claim->refresh();
+            app(WrongTransferNoticeService::class)->both($claim, 'opened', (string) $claim->held_amount);
+            return $claim;
         }, 3);
     }
 
@@ -536,6 +538,7 @@ class WrongTransferRecoveryService
                 ],
             ]);
 
+            app(WrongTransferNoticeService::class)->both($claim, 'resolved', $held);
             return $claim;
         }, 3);
     }
@@ -687,6 +690,7 @@ class WrongTransferRecoveryService
                     ],
                 ]);
 
+                app(WrongTransferNoticeService::class)->both($claim, 'collected', $take);
                 return $take;
             }, 3);
 
@@ -815,6 +819,7 @@ class WrongTransferRecoveryService
                 ],
             ]);
 
+            app(WrongTransferNoticeService::class)->both($claim, $status === WrongTransferClaim::EXPIRED ? 'expired' : 'rejected', $released);
             return $claim;
         }, 3);
     }
