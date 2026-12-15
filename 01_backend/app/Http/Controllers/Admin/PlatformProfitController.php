@@ -56,8 +56,15 @@ class PlatformProfitController extends Controller
             'requests' => $requests,
             'entries' => $entries,
             'canManage' => (bool) ($operator?->hasPlatformPermission('platform.treasury.issue')),
+            'canManageSettings' => (bool) ($operator?->isPlatformOwner()
+                && $operator?->hasPlatformPermission('platform.treasury.issue')
+                && $governance['mode'] === 'solo'
+                && $operator?->two_factor_enabled
+                && $operator?->two_factor_confirmed_at
+                && $operator?->two_factor_secret),
             'canDecide' => (bool) ($operator?->hasPlatformPermission('platform.treasury.issue')
                 && $operator?->hasPlatformPermission('platform.approvals.decide')),
+            'isOwner' => (bool) $operator?->isPlatformOwner(),
             'governanceMode' => $governance['mode'],
             'ownerSolo' => (bool) ($operator?->isPlatformOwner() && $governance['mode'] === 'solo'),
             'ownerStepUpReady' => (bool) ($operator?->isPlatformOwner()
