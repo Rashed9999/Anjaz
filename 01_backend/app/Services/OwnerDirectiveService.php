@@ -78,6 +78,25 @@ final class OwnerDirectiveService
         }
     }
 
+    public function verifyCharityPayout(User $actor, string $code, string $reason, array $subject): string
+    {
+        $action = 'charity.payout.settlement';
+        $revision = app(OwnerGovernanceService::class)->assertDirective($action);
+        $fingerprint = $this->verify($actor,'platform.money.move',$code,$reason);
+        return $this->actionProof($fingerprint,$actor,$action,$reason,$subject,$revision);
+    }
+
+    public function assertCharityPayoutCurrent(User $actor, string $reason, array $subject, string $proof): void
+    {
+        if (DB::transactionLevel() === 0) throw new DomainException('OWNER_FORBIDDEN');
+        $owner = User::whereKey($actor->id)->lockForUpdate()->firstOrFail();
+        $fingerprint = $this->currentFingerprint($owner,'platform.money.move');
+        $revision = app(OwnerGovernanceService::class)->assertDirective('charity.payout.settlement',true);
+        if (!hash_equals($this->actionProof($fingerprint,$actor,'charity.payout.settlement',$reason,$subject,$revision),$proof)) {
+            throw new DomainException('OWNER_FORBIDDEN');
+        }
+    }
+
     public function verifyRecovery(User $actor, string $code, string $reason, array $subject): string
     {
         $fingerprint = $this->verify($actor, 'platform.disputes.decide', $code, $reason);

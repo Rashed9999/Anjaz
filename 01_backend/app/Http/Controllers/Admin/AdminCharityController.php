@@ -545,11 +545,16 @@ class AdminCharityController extends Controller
         $items = $query->orderByDesc('id')->paginate(20);
         $actor = $request->user();
         $canMove = $actor->hasPlatformPermission('platform.money.move');
+        $solo = $canMove && $actor->isPlatformOwner()
+            && app(\App\Services\OwnerGovernanceService::class)->allowsDirect();
         foreach ($items->items() as $row) {
+            $own = (int) $row->generated_by_admin_id === (int) $actor->id;
+            $row->owner_payout = $own && $solo;
             $row->payout_block = match (true) {
                 $row->status !== 'pending' => 'NOT_PENDING',
                 !$canMove => 'NO_PERMISSION',
-                (int) $row->generated_by_admin_id === (int) $actor->id => 'SECOND_OPERATOR_REQUIRED',
+                $own && !$solo => 'SECOND_OPERATOR_REQUIRED',
+                $own && (!$actor->two_factor_enabled || !$actor->two_factor_confirmed_at || !$actor->two_factor_secret) => 'OWNER_2FA_REQUIRED',
                 bccomp((string) $row->payable_amount, '0', 4) <= 0 => 'NO_BALANCE',
                 default => null,
             };
@@ -670,6 +675,9 @@ class AdminCharityController extends Controller
     {
         $v = Validator::make($request->all(), [
             'method' => 'required|string|in:bank,wallet,agent',
+            'owner_code' => ['sometimes','required','string','regex:/^[0-9]{6}$/D'],
+            'owner_reason' => 'required_with:owner_code|string|min:10|max:255',
+            'expected_amount' => ['required_with:owner_code','string','regex:/^\d{1,20}(?:\.\d{1,4})?$/D'],
             'reference' => 'sometimes|nullable|string|min:3|max:100',
             // **الهاتفُ لا المعرّف**: من يصرف يعرف رقمَ من يقبض، ولا يعرف
             // رقمَه الداخليّ في قاعدتنا.
@@ -684,7 +692,8 @@ class AdminCharityController extends Controller
         if ($settlement->status !== 'pending') {
             return $this->error('NOT_PENDING', 'راجع حالة التسوية ومرجعها قبل اتخاذ أي إجراء.', 422);
         }
-        if ((int) $settlement->generated_by_admin_id === (int) $request->user()->id) {
+        if ((int) $settlement->generated_by_admin_id === (int) $request->user()->id
+            && (!$request->user()->isPlatformOwner() || !$request->filled('owner_code'))) {
             return $this->error('SECOND_OPERATOR_REQUIRED', 'يلزم مسؤول آخر مخوّل بالصرف لهذه التسوية.', 422);
         }
 
@@ -716,7 +725,18 @@ class AdminCharityController extends Controller
                 $reference,
                 $recipient,
                 $request->input('notes'),
+                $request->input('owner_code'),
+                $request->input('owner_reason'),
+                $request->input('expected_amount'),
             );
+        } catch (\DomainException $e) {
+            $code = match ($e->getMessage()) {
+                'INDEPENDENT_APPROVAL_REQUIRED', 'OWNER_GOVERNANCE_NOT_READY' => 'SECOND_OPERATOR_REQUIRED',
+                'OWNER_CODE_INVALID', 'OWNER_REASON_REQUIRED', 'OWNER_FORBIDDEN', 'OWNER_VERIFY_UNAVAILABLE',
+                'STALE_PAYOUT', 'ORG_NOT_VERIFIED', 'INVALID_PAYOUT_RECIPIENT' => $e->getMessage(),
+                default => 'PAYOUT_FAILED',
+            };
+            return $this->error($code, 'تعذّر اعتماد الصرف. راجع حالة التسوية.', 422);
         } catch (\RuntimeException $e) {
             if ($e->getMessage() === 'محفظة الصرف يجب أن تكون مرتبطة برقم الجمعية الموثّق') {
                 return $this->error('ORG_WALLET_MISMATCH', $e->getMessage(), 422);

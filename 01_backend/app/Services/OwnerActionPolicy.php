@@ -37,7 +37,7 @@ final class OwnerActionPolicy
     public static function level(string $action): ?string
     {
         if ($action === OwnerGovernanceService::CHANGE) return self::OWNER_DIRECT;
-        if (in_array($action, ['treasury.issue.funded', 'wrong_transfer.resolve.claim'], true)) return self::OWNER_GUARDED;
+        if (in_array($action, ['treasury.issue.funded', 'wrong_transfer.resolve.claim', 'charity.payout.settlement'], true)) return self::OWNER_GUARDED;
         $parts = explode('.', $action);
         if (count($parts) !== 3) {
             return null;

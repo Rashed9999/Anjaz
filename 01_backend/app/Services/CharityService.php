@@ -891,6 +891,9 @@ class CharityService
         string $reference,
         ?User $recipient = null,
         ?string $notes = null,
+        ?string $ownerCode = null,
+        ?string $ownerReason = null,
+        ?string $expectedAmount = null,
     ): CharitySettlement {
         if (!in_array($method, ['bank', 'wallet', 'agent'], true)) {
             throw new \RuntimeException('قناةُ صرفٍ غير معروفة');
@@ -898,8 +901,9 @@ class CharityService
         if ($settlement->status !== 'pending') {
             throw new \RuntimeException('التسوية ليست معلَّقة');
         }
-        if ($settlement->generated_by_admin_id && (int) $settlement->generated_by_admin_id === (int) $admin->id) {
-            throw new \RuntimeException('لا يجوز لمن ولّد التسوية صرفها بنفسه');
+        $self = (int) $settlement->generated_by_admin_id === (int) $admin->id;
+        if ($self && (!$admin->isPlatformOwner() || $ownerCode === null)) {
+            throw new \RuntimeException('لا يجوز لمن ولّد التسوية صرفها بنفسه دون تحقق المالك');
         }
 
         $payable = MoneyService::normalize((string) $settlement->payable_amount);
@@ -926,7 +930,20 @@ class CharityService
             }
         }
 
-        return DB::transaction(function () use ($settlement, $admin, $method, $reference, $recipient, $notes, $payable) {
+        $reason = trim((string) $ownerReason);
+        $proof = null;
+        if ($self) {
+            if ($expectedAmount === null || !preg_match('/^\d{1,20}(?:\.\d{1,4})?$/D', $expectedAmount)
+                || bccomp($payable, $expectedAmount, 4) !== 0) {
+                throw new \DomainException('STALE_PAYOUT');
+            }
+            $proof = app(OwnerDirectiveService::class)->verifyCharityPayout(
+                $admin, $ownerCode, $reason,
+                $this->payoutSubject($settlement, $recipient, $method, $reference)
+            );
+        }
+
+        return DB::transaction(function () use ($settlement, $admin, $method, $reference, $recipient, $notes, $payable, $proof, $reason) {
             // ══════════════════════════════════════════════════════════
             //  **الفحصُ يُعاد داخل القفل** — القاعدة الأولى، الطبقة التاسعة.
             //
@@ -950,6 +967,31 @@ class CharityService
                 throw new \RuntimeException('التسوية ليست معلَّقة');
             }
 
+            if ((int) $locked->generated_by_admin_id !== (int) $settlement->generated_by_admin_id
+                || (int) $locked->org_id !== (int) $settlement->org_id
+                || bccomp((string) $locked->payable_amount, $payable, 4) !== 0
+                || $locked->payout_journal_entry_id || $locked->transferred_at) {
+                throw new \DomainException('STALE_PAYOUT');
+            }
+            if ((int) $locked->generated_by_admin_id === (int) $admin->id) {
+                if ($proof === null) throw new \DomainException('INDEPENDENT_APPROVAL_REQUIRED');
+                $org = CharityOrganization::whereKey($locked->org_id)->lockForUpdate()->firstOrFail();
+                if (!$org->is_active || $org->verification_status !== 'verified') {
+                    throw new \DomainException('ORG_NOT_VERIFIED');
+                }
+                if ($recipient) {
+                    $recipient = User::whereKey($recipient->id)->lockForUpdate()->firstOrFail();
+                    if (!$recipient->is_active || (int) $recipient->id === (int) $admin->id
+                        || ($method === 'agent' && (int) $recipient->type !== AGENT_TYPE)
+                        || ($method === 'wallet' && (!$org->contact_phone
+                            || !in_array((string) $recipient->phone, \App\Support\Phone::variants($org->contact_phone), true)))) {
+                        throw new \DomainException('INVALID_PAYOUT_RECIPIENT');
+                    }
+                }
+                app(OwnerDirectiveService::class)->assertCharityPayoutCurrent(
+                    $admin, $reason, $this->payoutSubject($locked, $recipient, $method, $reference), $proof
+                );
+            }
             $settlement = $locked;
 
             /** @var LedgerService $ledger */
@@ -994,7 +1036,7 @@ class CharityService
                 'payout_journal_entry_id' => $entry->id,
             ]);
 
-            $this->audit->record([
+            $auditId = $this->audit->recordCritical([
                 'actor_type' => 'admin',
                 'actor_user_id' => $admin->id,
                 'subject_type' => 'charity_settlement',
@@ -1008,11 +1050,25 @@ class CharityService
                     'recipient_user_id' => $recipient?->id,
                     'reference' => $reference,
                     'journal_entry_id' => $entry->id,
+                    'owner_direct' => $proof !== null,
+                    'owner_reason' => $proof !== null ? $reason : null,
                 ],
             ]);
 
+            if (!$auditId) throw new \RuntimeException('تعذّر تسجيل تدقيق الصرف');
             return $settlement->refresh();
         });
+    }
+
+    private function payoutSubject(CharitySettlement $row, ?User $recipient, string $method, string $reference): array
+    {
+        return [
+            'settlement' => $row->settlement_ulid, 'org' => (int) $row->org_id,
+            'maker' => (int) $row->generated_by_admin_id,
+            'amount' => MoneyService::normalize((string) $row->payable_amount),
+            'method' => $method, 'reference' => $reference,
+            'recipient' => $recipient?->id, 'phone' => $recipient?->phone,
+        ];
     }
 
     /** @param \Illuminate\Support\Collection<int, Donation> $donations */
