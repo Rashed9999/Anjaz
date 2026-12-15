@@ -23,6 +23,14 @@ class OperationsDeskTest extends TestCase
         return $actor->refresh();
     }
 
+    /** The configured owner deliberately has no employee RBAC role. */
+    private function platformOwner(): User
+    {
+        $owner = User::factory()->create(['type'=>ADMIN_TYPE,'is_active'=>1]);
+        config(['amial.control_owner_id'=>$owner->id]);
+        return $owner->refresh();
+    }
+
     public function test_operational_queues_render_for_an_authorized_admin(): void
     {
         $actor = $this->officer();
@@ -61,8 +69,8 @@ class OperationsDeskTest extends TestCase
 
     public function test_solo_owner_can_approve_and_reject_own_policy_with_action_bound_step_up(): void
     {
-        $owner = $this->officer();
-        config(['amial.control_owner_id'=>$owner->id]);
+        $owner = $this->platformOwner();
+        $this->assertSame(0, DB::table('admin_user_roles')->where('user_id',$owner->id)->count());
         $owner->forceFill(['two_factor_enabled'=>true,'two_factor_confirmed_at'=>now(),'two_factor_secret'=>'test-encrypted-secret'])->save();
         $this->mock(\App\Services\TwoFactorAuthService::class,fn ($mock) => $mock->shouldReceive('verify')->twice()->andReturn(true));
         $url = route('admin.amial.operations.policy','withdraw');
@@ -95,8 +103,8 @@ class OperationsDeskTest extends TestCase
 
     public function test_solo_owner_sees_approve_and_reject_controls_for_own_proposal(): void
     {
-        $owner = $this->officer();
-        config(['amial.control_owner_id'=>$owner->id]);
+        $owner = $this->platformOwner();
+        $this->assertSame(0, DB::table('admin_user_roles')->where('user_id',$owner->id)->count());
         $owner->forceFill([
             'two_factor_enabled'=>true,
             'two_factor_confirmed_at'=>now(),
