@@ -4,7 +4,8 @@ namespace App\Services;
 
 /**
  * Explicit solo-owner decision policy. Classification is not authorization.
- * Guarded actions remain independent until their domain safeguards are implemented.
+ * Guarded actions require their dedicated, action-bound proof handlers; they
+ * are never opened by the generic direct-action path.
  * Hard invariants cannot be waived by this registry or by an owner credential.
  */
 final class OwnerActionPolicy
