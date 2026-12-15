@@ -26,7 +26,7 @@ use Illuminate\Support\Facades\Auth;
  *   ١) تقول أين المال: رسومٌ محقّقة · نقدٌ · مستحقٌّ للمالك · موزَّع.
  *   ٢) تقول ما يمنع السحبَ **الآن** بسببٍ واحدٍ صريح.
  *   ٣) تُتيح تفعيلَ السياسة من اللوحة بإثبات مالك (لا env).
- *   ٤) تُدير الدورة: طلب → اعتمادٌ ثانٍ → إثباتُ صرفٍ خارجيّ موثّق.
+ *   ٤) تُدير الدورة: طلب → اعتماد مستقل في وضع الفريق أو إثبات مالك محروس في الوضع الفردي → إثبات صرف خارجي.
  */
 class PlatformProfitController extends Controller
 {
@@ -34,6 +34,7 @@ class PlatformProfitController extends Controller
     {
         $operator = Auth::guard('user')->user();
         $service = app(PlatformProfitDistributionService::class);
+        $governance = app(OwnerGovernanceService::class)->state();
 
         $canView = $operator && $operator->hasPlatformPermission('platform.money.view');
         $assessment = $canView ? $service->assessment() : null;
@@ -57,8 +58,13 @@ class PlatformProfitController extends Controller
             'canManage' => (bool) ($operator?->hasPlatformPermission('platform.treasury.issue')),
             'canDecide' => (bool) ($operator?->hasPlatformPermission('platform.treasury.issue')
                 && $operator?->hasPlatformPermission('platform.approvals.decide')),
-            'ownerSolo' => (bool) ($operator?->isPlatformOwner()
-                && app(OwnerGovernanceService::class)->allowsDirect()),
+            'governanceMode' => $governance['mode'],
+            'ownerSolo' => (bool) ($operator?->isPlatformOwner() && $governance['mode'] === 'solo'),
+            'ownerStepUpReady' => (bool) ($operator?->isPlatformOwner()
+                && $governance['mode'] === 'solo'
+                && $operator?->two_factor_enabled
+                && $operator?->two_factor_confirmed_at
+                && $operator?->two_factor_secret),
         ]);
     }
 
