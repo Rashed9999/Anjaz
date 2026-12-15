@@ -45,6 +45,7 @@ final class OwnerActionPolicy
     public static function level(string $action): ?string
     {
         if ($action === OwnerGovernanceService::CHANGE) return self::OWNER_DIRECT;
+        if ($action === 'profit.distribution.owner') return self::OWNER_GUARDED;
         if (in_array($action, ['treasury.issue.funded', 'wrong_transfer.resolve.claim', 'charity.payout.settlement'], true)) return self::OWNER_GUARDED;
         // سياسةُ توزيع الأرباح قرارٌ ماليّ: مالكٌ بإثباتٍ مرتبطٍ بالطلب.
         if ($action === 'profit.settings.update') return self::OWNER_DIRECT;
