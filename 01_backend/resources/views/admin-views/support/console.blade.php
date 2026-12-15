@@ -898,7 +898,7 @@
             // مع كلّ ضغطةٍ لا يمنع التكرار، وهو ما يُراد منعُه بالضبط.
             let ownerCode = null;
             if (resolve && IS_WRONG_TRANSFER_OWNER) {
-                ownerCode = prompt('رمز المصادقة للمالك (6 أرقام)');
+                ownerCode = prompt('رمز المصادقة من 6 أرقام أو رمز الاسترداد');
                 if (!ownerCode || !/^(?:[0-9]{6}|[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4})$/.test(ownerCode)) return;
             }
             j = await post('/wrong-transfer/' + encodeURIComponent(ulid) + (resolve ? '/resolve' : '/reject'),
