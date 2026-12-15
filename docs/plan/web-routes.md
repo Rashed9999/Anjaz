@@ -644,6 +644,7 @@
 | PAY-API-42FFFF | GET | `/admin/auth/code/captcha/{tmp}` | admin.auth.default-captcha | `Admin\Auth\LoginController@captcha` | RedirectIfAuthenticated:user | 0 | — |
 | PAY-API-589411 | GET | `/admin/auth/login` | admin.auth.login | `Admin\Auth\LoginController@login` | RedirectIfAuthenticated:user | 0 | ذُكر |
 | PAY-API-4DD673 | POST | `/admin/auth/login` | admin.auth. | `Admin\Auth\LoginController@submit` | RedirectIfAuthenticated:user | 0 | ذُكر |
+| PAY-API-B2E731 | POST | `/admin/auth/owner-pin-recovery` | admin.auth.owner-pin-recovery | `Admin\Auth\LoginController@recoverOwnerPin` | RedirectIfAuthenticated:user, throttle:5,1 | 0 | ذُكر |
 | PAY-API-3D434D | GET | `/admin/auth/logout` | admin.auth.logout | `Admin\Auth\LoginController@logout` | — | 0 | — |
 | PAY-API-7B6E0D | GET | `/admin/auth/two-factor` | admin.auth.two-factor | `Admin\Auth\TwoFactorChallengeController@show` | — | 0 | — |
 | PAY-API-D8CEC2 | POST | `/admin/auth/two-factor` | admin.auth.two-factor.verify | `Admin\Auth\TwoFactorChallengeController@verify` | — | 0 | — |
