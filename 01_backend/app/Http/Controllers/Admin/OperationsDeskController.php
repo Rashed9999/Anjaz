@@ -169,7 +169,7 @@ final class OperationsDeskController extends Controller
         $data = $request->validate([
             'id'=>'nullable|integer|min:1','scope'=>'required|string|max:120',
             'revision'=>'required|integer|min:0','action'=>'required|in:pause,propose,approve,reject',
-            'owner_code'=>['nullable','string','regex:/^[0-9]{6}$/D'],
+            'owner_code'=>['nullable','string','regex:/^(?:[0-9]{6}|[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4})$/D'],
             'reason'=>'required|string|min:8|max:240','cap'=>['nullable','regex:/^[0-9]{1,12}(\.[0-9]{1,4})?$/'],
             'daily'=>['nullable','regex:/^[0-9]{1,12}(\.[0-9]{1,4})?$/'],
             'opens'=>'nullable|required_with:closes|date_format:H:i','closes'=>'nullable|required_with:opens|date_format:H:i|different:opens',
