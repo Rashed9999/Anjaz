@@ -105,7 +105,7 @@
                     <input type="hidden" name="revision" value="{{ $governance['revision'] }}">
                     <label>الوضع المطلوب <select class="acc-field" name="mode"><option value="solo" @selected($governance['mode']==='solo')>فردية</option><option value="team" @selected($governance['mode']==='team')>جماعية</option></select></label>
                     <label>سبب التغيير <input class="acc-field" name="reason" required minlength="20" maxlength="500"></label>
-                    <label>رمز المصادقة <input class="acc-field" name="owner_code" type="password" required pattern="[0-9]{6}" maxlength="6" inputmode="numeric" autocomplete="one-time-code"></label>
+                    <label>رمز المصادقة أو رمز الاسترداد <input class="acc-field" name="owner_code" type="password" required pattern="([0-9]{6}|[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4})" maxlength="9" inputmode="text" autocomplete="one-time-code"></label>
                     <button class="acc-btn" type="submit">حفظ وضع الإدارة</button>
                     <p id="owner-governance-result" role="status"></p>
                 </form>
