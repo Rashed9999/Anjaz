@@ -54,6 +54,7 @@ class PlatformAdminLoginPinGuardTest extends TestCase
         $r->assertOk()
             ->assertSee('name="login_pin"', false)
             ->assertSee('رمز PIN الوظيفي', false)
+            ->assertSee('owner-pin-recovery-form', false)
             ->assertDontSee('name="default_captcha_value"', false)
             ->assertDontSee('data-testid="captcha-img"', false);
     }
@@ -73,6 +74,91 @@ class PlatformAdminLoginPinGuardTest extends TestCase
 
         $r->assertRedirect(route('admin.dashboard'));
         $this->assertAuthenticatedAs($admin, 'user');
+    }
+
+    /** @test */
+    public function configured_owner_can_recover_pin_before_login_with_password_and_totp_without_employee_role(): void
+    {
+        $owner = User::factory()->create([
+            'type' => ADMIN_TYPE,
+            'role' => 'admin',
+            'is_active' => 1,
+            'phone' => '9677' . random_int(100000000, 999999999),
+            'email' => 'owner-' . bin2hex(random_bytes(4)) . '@example.test',
+            'password' => Hash::make('StrongPass123!'),
+            'two_factor_enabled' => true,
+            'two_factor_confirmed_at' => now(),
+            'two_factor_secret' => 'test-encrypted-secret',
+        ]);
+        config(['amial.control_owner_id' => $owner->id]);
+        $service = app(PlatformLoginPinService::class);
+        $service->issue($owner, '1234', null, 'bootstrap', true, 'not_required');
+
+        $this->assertSame(0, DB::table('admin_user_roles')->where('user_id', $owner->id)->count());
+        $this->mock(\App\Services\TwoFactorAuthService::class, function ($mock) use ($owner) {
+            $mock->shouldReceive('verify')->once()
+                ->withArgs(fn ($candidate, $code) => (int) $candidate->id === (int) $owner->id && $code === '123456')
+                ->andReturn(true);
+        });
+
+        $response = $this->post(route('admin.auth.owner-pin-recovery'), [
+            'recovery_phone' => $owner->phone,
+            'recovery_password' => 'StrongPass123!',
+            'recovery_code' => '123456',
+            'new_login_pin' => '8642',
+            'new_login_pin_confirmation' => '8642',
+        ]);
+
+        $response->assertRedirect(route('admin.auth.login'))->assertSessionHas('success');
+        $this->assertGuest('user');
+        $this->assertTrue($service->verify($owner->fresh(), '8642')['ok']);
+        $this->assertFalse((bool) DB::table('platform_login_pins')->where('user_id', $owner->id)->value('must_change'));
+        $this->assertDatabaseHas('audit_decisions', [
+            'actor_user_id' => $owner->id,
+            'subject_type' => 'operator',
+            'subject_id' => (string) $owner->id,
+            'action' => 'PLATFORM_OWNER_LOGIN_PIN_RECOVERED',
+            'decision_code' => 'PIN_RECOVERED',
+        ]);
+    }
+
+    /** @test */
+    public function a_non_owner_cannot_use_the_owner_pin_recovery_endpoint(): void
+    {
+        $configuredOwner = User::factory()->create([
+            'type' => ADMIN_TYPE, 'is_active' => 1,
+            'phone' => '9677' . random_int(100000000, 999999999),
+            'password' => Hash::make('StrongPass123!'),
+        ]);
+        config(['amial.control_owner_id' => $configuredOwner->id]);
+
+        $staff = User::factory()->create([
+            'type' => ADMIN_TYPE, 'is_active' => 1,
+            'phone' => '9677' . random_int(100000000, 999999999),
+            'password' => Hash::make('StrongPass123!'),
+            'two_factor_enabled' => true,
+            'two_factor_confirmed_at' => now(),
+            'two_factor_secret' => 'test-encrypted-secret',
+        ]);
+        app(PlatformLoginPinService::class)->issue($staff, '1111', null, 'test', false, 'not_required');
+
+        $this->mock(\App\Services\TwoFactorAuthService::class, function ($mock) {
+            $mock->shouldNotReceive('verify');
+        });
+
+        $this->post(route('admin.auth.owner-pin-recovery'), [
+            'recovery_phone' => $staff->phone,
+            'recovery_password' => 'StrongPass123!',
+            'recovery_code' => '123456',
+            'new_login_pin' => '8642',
+            'new_login_pin_confirmation' => '8642',
+        ])->assertSessionHasErrors('owner_recovery');
+
+        $this->assertTrue(app(PlatformLoginPinService::class)->verify($staff->fresh(), '1111')['ok']);
+        $this->assertDatabaseMissing('audit_decisions', [
+            'subject_id' => (string) $staff->id,
+            'action' => 'PLATFORM_OWNER_LOGIN_PIN_RECOVERED',
+        ]);
     }
 
     /** @test */
