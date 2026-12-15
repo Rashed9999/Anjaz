@@ -2,7 +2,7 @@ name: أميال باي — حارس KYC Biometric
 
 on:
   push:
-    branches: ['**']
+    branches: [main]
     paths:
       - '01_backend/app/Services/Kyc/Biometric/**'
       - '01_backend/app/Services/Kyc/KycPrivacyService.php'

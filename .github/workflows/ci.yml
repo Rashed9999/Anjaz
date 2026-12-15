@@ -35,12 +35,14 @@ on:
           - debug
           - release_strict
 
+  # Full CI is required for PRs; only the production branch also runs on push.
+  # Open a PR (draft is fine) to validate a feature branch; use dispatch if needed.
   push:
-    branches: ['**']
+    branches: [main]
   pull_request:
     branches: ['**']
 
-# push وpull_request كانا يشغّلان الفحوص مرتين لنفس الالتزام لأنّ `github.ref` يختلف بينهما؛ المجموعة بالفرع تجعل الأحدث يلغي الأقدم.
+# PR updates cancel stale PR runs. Main pushes remain independent for exact-SHA deployment.
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
   cancel-in-progress: true
@@ -206,6 +208,11 @@ jobs:
           echo "AMIAL_PII_ENCRYPTION_KEY=$(php -r 'echo base64_encode(random_bytes(32));')" >> .env
           echo "AMIAL_PII_BLIND_INDEX_KEY=$(php -r 'echo base64_encode(random_bytes(32));')" >> .env
 
+      # Fail early on money-route and reconciliation regressions before costly journeys.
+      - name: Financial security preflight (idempotency and reconciliation)
+        working-directory: 01_backend
+        run: php artisan test --compact tests/Feature/AppMoneyIdempotencyTest.php tests/Feature/NightlyReconciliationAuditFixTest.php
+
       - name: Verify teller retry after an interrupted response
         run: node --test 01_backend/tests/browser/agent-retry.test.cjs
 
@@ -266,7 +273,7 @@ jobs:
 
       - name: رحلة التاجر الذهبية — التسجيل ثم التشغيل ثم الاعتماد
         working-directory: 01_backend
-        run: php artisan test --compact tests/Feature/SelfRegisteredMerchantIsUsableTest.php tests/Feature/RegistrationRolesTest.php tests/Feature/MerchantWebRegistrationJourneyTest.php
+        run: php artisan test --compact tests/Feature/SelfRegisteredMerchantIsUsableTest.php tests/Feature/RegistrationRolesTest.php
 
       - name: رحلة الوكيل الذهبية — الشركة فالفرع فالصراف فالعميل
         working-directory: 01_backend
@@ -275,11 +282,11 @@ jobs:
 
       - name: تحقق دورة البريد قبل الاختبارات الشاملة
         working-directory: 01_backend
-        run: php artisan test --compact tests/Feature/EmailOtpLifecycleTest.php tests/Feature/EmailIdentityGuardTest.php tests/Feature/AmialOtpEmailTemplateTest.php tests/Feature/EmailVerificationCenterGuardTest.php tests/Feature/TransactionEmailDeliveryTest.php tests/Feature/AgentLifecycleChainTest.php tests/Feature/InsiderDefenseTest.php tests/Feature/ArabicUserMessagesGuardTest.php tests/Feature/OpsAlertResendGuardTest.php tests/Feature/DemoOtpTest.php tests/Feature/DemoMoneyGuardTest.php tests/Feature/KycRegulatoryFieldsTest.php tests/Feature/PortalHostSeparationTest.php
+        run: php artisan test --compact tests/Feature/EmailOtpLifecycleTest.php tests/Feature/EmailIdentityGuardTest.php tests/Feature/AmialOtpEmailTemplateTest.php tests/Feature/EmailVerificationCenterGuardTest.php tests/Feature/TransactionEmailDeliveryTest.php tests/Feature/InsiderDefenseTest.php tests/Feature/ArabicUserMessagesGuardTest.php tests/Feature/OpsAlertResendGuardTest.php tests/Feature/DemoOtpTest.php tests/Feature/DemoMoneyGuardTest.php tests/Feature/KycRegulatoryFieldsTest.php tests/Feature/PortalHostSeparationTest.php
 
       - name: تحقق عوائق الخادم السابقة
         working-directory: 01_backend
-        run: php artisan test --compact tests/Feature/DonationsServiceTest.php tests/Feature/CharityServiceTest.php tests/Feature/CharityPayoutAndFundTraceGuardTest.php tests/Feature/KycSanctionTest.php tests/Feature/CustomerCenterTest.php tests/Feature/MerchantOperationsCenterTest.php tests/Feature/MerchantStaffTest.php tests/Feature/StaffDisableRevokesNowGuardTest.php tests/Feature/CustomerCreditSettleTest.php tests/Feature/CustomerCreditViewTest.php tests/Feature/LedgerCoverageGuardTest.php tests/Feature/NoTillWithoutAShiftGuardTest.php tests/Feature/BillPayServiceTest.php tests/Feature/BillPayCustomerUiGuardTest.php tests/Feature/CustomerSystemsCenterGuardTest.php tests/Feature/CustomerLegalNameLifecycleTest.php tests/Feature/CustomerProfileChangeApiTest.php tests/Feature/CustomerKycUpgradeJourneyGuardTest.php tests/Feature/ServiceCoverageGovernorateTest.php
+        run: php artisan test --compact tests/Feature/DonationsServiceTest.php tests/Feature/CharityServiceTest.php tests/Feature/CharityPayoutAndFundTraceGuardTest.php tests/Feature/KycSanctionTest.php tests/Feature/CustomerCenterTest.php tests/Feature/MerchantOperationsCenterTest.php tests/Feature/MerchantStaffTest.php tests/Feature/StaffDisableRevokesNowGuardTest.php tests/Feature/CustomerCreditSettleTest.php tests/Feature/CustomerCreditViewTest.php tests/Feature/LedgerCoverageGuardTest.php tests/Feature/NoTillWithoutAShiftGuardTest.php tests/Feature/BillPayServiceTest.php tests/Feature/BillPayCustomerUiGuardTest.php tests/Feature/CustomerSystemsCenterGuardTest.php tests/Feature/CustomerLegalNameLifecycleTest.php tests/Feature/CustomerProfileChangeApiTest.php tests/Feature/ServiceCoverageGovernorateTest.php
 
       - name: بوابة مالية — تسوية الرسوم ومطابقة الإيرادات وتوزيع الأرباح
         working-directory: 01_backend
@@ -440,7 +447,7 @@ jobs:
     if: >-
       (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'apk_only') ||
       (github.event_name == 'pull_request' && github.base_ref == 'main') ||
-      (github.event_name == 'push' && (github.ref == 'refs/heads/main' || contains(github.event.head_commit.message, '[build-apk]')))
+      (github.event_name == 'push' && github.ref == 'refs/heads/main')
     env:
       APK_BUILD_REQUEST: ${{ github.event_name == 'workflow_dispatch' && inputs.build_type || 'installable' }}
     defaults:

@@ -29,9 +29,8 @@ use Tests\TestCase;
  * التي تُفترض حارساً هي التي غابت، **وخضرةُ المستودع كانت خضرةَ صمتٍ لا
  * خضرةَ نجاح**.
  *
- * **والحارسُ يقيس المطابقةَ لا يحفظ اسماً:** يقرأ الفرعَ الجاري من git
- * ويطابقه بمرشِّح الـworkflow. فمن غيّر المرشِّح أو أنشأ فرعاً لا يغطّيه
- * يسقط هنا — ولا يشيخ الحارسُ مع أوّل إعادة تسمية.
+ * Current policy: every pull request is tested, and only main also runs on push.
+ * A draft PR or manual full_ci is the supported feature-branch validation entry.
  */
 class DeploymentGateGuardTest extends TestCase
 {
@@ -44,153 +43,21 @@ class DeploymentGateGuardTest extends TestCase
         return (string) file_get_contents($path);
     }
 
-    /** الفرعُ الجاري — وهو أحدُ الفرعين المنشورين في هذا المشروع. */
-    private function currentBranch(): ?string
+    /** @test */
+    public function full_ci_runs_once_per_feature_update_and_on_every_production_push(): void
     {
-        $out = @shell_exec('git -C ' . escapeshellarg(base_path('..'))
-            . ' rev-parse --abbrev-ref HEAD 2>/dev/null');
+        $workflow = \Symfony\Component\Yaml\Yaml::parse($this->workflow());
+        $triggers = $workflow['on'] ?? $workflow[1] ?? [];
 
-        $b = trim((string) $out);
-
-        return ($b === '' || $b === 'HEAD') ? null : $b;
-    }
-
-    /**
-     * @return list<string> أنماطُ الفروع في `on.push.branches`
-     */
-    private function pushBranchPatterns(): array
-    {
-        $yml = $this->workflow();
-
-        // `on:` ثمّ `push:` ثمّ `branches: [...]` — بصيغة القائمة المضمّنة
-        // أو قائمةِ الشُّرَط. وكلتاهما مقبولةٌ في YAML فتُقرآن معاً.
-        if (! preg_match('/^on:\s*$(.*?)^\S/ms', $yml . "\nX", $m)) {
-            $this->fail('تعذّر قراءةُ كتلة `on:` من ci.yml');
-        }
-
-        $onBlock = $m[1];
-
-        if (! preg_match('/^\s{2}push:\s*$(.*?)(?=^\s{2}\S|\z)/ms', $onBlock, $p)) {
-            // لا مُطلِقَ عند الدفع إطلاقاً — وهو أسوأُ من مرشِّحٍ خاطئ.
-            return [];
-        }
-
-        $pushBlock = $p[1];
-        $out = [];
-
-        if (preg_match('/branches:\s*\[([^\]]*)\]/', $pushBlock, $inline)) {
-            foreach (explode(',', $inline[1]) as $one) {
-                $one = trim($one, " \t'\"");
-                if ($one !== '') {
-                    $out[] = $one;
-                }
-            }
-        }
-
-        if (preg_match('/branches:\s*$(.*?)(?=^\s{4}\w|\z)/ms', $pushBlock, $blk)) {
-            foreach (preg_split('/\R/', $blk[1]) as $line) {
-                if (preg_match("/^\s*-\s*['\"]?([^'\"\s#]+)/", $line, $one)) {
-                    $out[] = $one[1];
-                }
-            }
-        }
-
-        return array_values(array_unique($out));
-    }
-
-    /**
-     * قواعدُ مرشِّح فروع GitHub Actions: `*` لا تعبر `/`، و`**` تعبرها.
-     * تُترجَم إلى تعبيرٍ نمطيٍّ بدل المطابقة الحرفيّة — فـ`claude/**`
-     * تغطّي فرعاً لا يُطابَق اسمُه حرفاً بحرف.
-     */
-    private function globMatches(string $pattern, string $branch): bool
-    {
-        $rx = '';
-        $n = strlen($pattern);
-
-        for ($i = 0; $i < $n; $i++) {
-            $c = $pattern[$i];
-
-            if ($c === '*') {
-                if (($pattern[$i + 1] ?? '') === '*') {
-                    $rx .= '.*';
-                    $i++;
-                } else {
-                    $rx .= '[^/]*';
-                }
-
-                continue;
-            }
-
-            $rx .= preg_quote($c, '~');
-        }
-
-        return (bool) preg_match('~\A' . $rx . '\z~', $branch);
-    }
-
-    /**
-     * @test
-     *
-     * **المرشِّحُ يغطّي الفرعَ الجاري.**
-     *
-     * وهو الفحصُ الذي كان سيمنع العطل: `[main, develop]` ضدّ
-     * `claude/project-development-continuation-7oxhip` ⇒ لا مطابقة.
-     */
-    public function the_push_filter_covers_the_branch_we_actually_develop_on(): void
-    {
-        $branch = $this->currentBranch();
-
-        if ($branch === null) {
-            $this->markTestSkipped('لا فرعَ جارٍ (HEAD منفصل) — لا يُقاس هنا');
-        }
-
-        $patterns = $this->pushBranchPatterns();
-
-        $this->assertNotEmpty($patterns,
-            'لا مرشِّحَ فروعٍ عند الدفع في ci.yml — البوّابةُ لا تُطلَق');
-
-        $hit = false;
-        foreach ($patterns as $p) {
-            if ($this->globMatches($p, $branch)) {
-                $hit = true;
-                break;
-            }
-        }
-
-        $this->assertTrue($hit, sprintf(
-            'البوّابةُ لا تُطلَق على «%s» — والمرشِّحُ [%s]. '
-            . 'فكلُّ دفعةٍ تمرّ بلا فحصٍ آليٍّ واحد، والمستودعُ أخضرُ صمتاً لا نجاحاً.',
-            $branch, implode(', ', $patterns)));
-    }
-
-    /**
-     * @test
-     *
-     * **والفرعان المأمورُ بالتطوير عليهما مغطّيان صراحةً.**
-     *
-     * الأوّلُ يقيس الحاضر، وهذا يقيس ما يُدفَع إليه فعلاً في هذا المشروع
-     * — فمن عمل على أحدهما ثمّ ضيّق المرشِّح على الآخر يسقط هنا.
-     */
-    public function both_designated_branches_are_covered(): void
-    {
-        $patterns = $this->pushBranchPatterns();
-
-        foreach ([
-            'claude/project-development-continuation-7oxhip',
-            'claude/project-code-review-yjagv',
-            'main',
-        ] as $branch) {
-            $hit = false;
-            foreach ($patterns as $p) {
-                if ($this->globMatches($p, $branch)) {
-                    $hit = true;
-                    break;
-                }
-            }
-
-            $this->assertTrue($hit,
-                "فرعُ التطوير «{$branch}» خارج مرشِّح البوّابة [" . implode(', ', $patterns) . ']');
-        }
+        $this->assertSame(['main'], $triggers['push']['branches'] ?? [],
+            'Only production pushes should start full CI; feature branches use PR checks.');
+        $this->assertSame(['**'], $triggers['pull_request']['branches'] ?? [],
+            'Every PR target must retain full CI coverage.');
+        $this->assertArrayNotHasKey('paths', $triggers['pull_request']);
+        $this->assertArrayNotHasKey('paths-ignore', $triggers['pull_request']);
+        $this->assertArrayHasKey('workflow_dispatch', $triggers);
+        $this->assertTrue($workflow['concurrency']['cancel-in-progress'] ?? false);
+        $this->assertStringContainsString('github.run_id', $workflow['concurrency']['group'] ?? '');
     }
 
     /**
