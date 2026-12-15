@@ -220,8 +220,14 @@ class PlatformProfitDistributionService
     }
 
     /** Called only inside ApprovalService's locked approval transaction. */
-    public function execute(ApprovalRequest $request, User $checker, bool $ownerSoloApproval = false): void
-    {
+    public function execute(
+        ApprovalRequest $request,
+        User $checker,
+        bool $ownerSoloApproval = false,
+        ?string $ownerProof = null,
+        ?string $ownerReason = null,
+        ?array $ownerContext = null
+    ): void {
         $this->assertActor($checker, true);
         $maker = User::findOrFail($request->maker_admin_id);
         $this->assertActor($maker);
@@ -232,8 +238,16 @@ class PlatformProfitDistributionService
         if ($ownerSoloApproval && (
             !$ownerSolo
             || !OwnerActionPolicy::supportsGuardedSoloApproval((string) $request->action_type)
+            || $ownerProof === null
+            || $ownerReason === null
+            || $ownerContext === null
         )) {
             throw new DomainException('PROFIT_OWNER_SOLO_FORBIDDEN');
+        }
+        if ($ownerSoloApproval) {
+            app(OwnerDirectiveService::class)->assertProfitDistributionApprovalCurrent(
+                $checker, $request, $ownerReason, $ownerProof, $ownerContext
+            );
         }
 
         if (!DB::transactionLevel() || $request->status !== 'pending'
