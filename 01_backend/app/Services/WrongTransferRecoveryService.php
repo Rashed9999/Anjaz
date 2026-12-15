@@ -173,6 +173,11 @@ class WrongTransferRecoveryService
                 );
             }
 
+            // Recompute under the claimant lock; concurrent claims cannot bypass limits.
+            $assessment = $this->score($tx, $claimantId, $recipientId, $intendedPhone);
+            $risk = app(WrongTransferAbuseService::class)->assess($claimantId, $recipientId);
+            $assessment['signals'] += $risk;
+            if ($risk['state'] !== 'clear') $assessment['auto_hold'] = false;
             $claim = WrongTransferClaim::create([
                 'claim_ulid' => (string) Str::ulid(),
                 'transaction_id' => $transactionId,
@@ -404,7 +409,7 @@ class WrongTransferRecoveryService
             ->orderBy('id')->get(['id', 'reference', 'finding', 'actor_id', 'created_at'])->all();
     }
 
-    private function verifiedEvidence(WrongTransferClaim $claim, string $reference): \App\Models\Vault\ArchiveDocument
+    public function verifiedEvidence(WrongTransferClaim $claim, string $reference): \App\Models\Vault\ArchiveDocument
     {
         $doc = \App\Models\Vault\ArchiveDocument::where('vault_ulid', $reference)
             ->where(function ($q) use ($claim) {

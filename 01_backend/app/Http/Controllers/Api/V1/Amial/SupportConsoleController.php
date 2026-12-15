@@ -1472,6 +1472,23 @@ class SupportConsoleController extends Controller
         return $this->ok(['claim' => $this->claimPayload($claim)], 'EVIDENCE_ADDED', 'سُجّل مرجع الدليل');
     }
 
+    public function wrongTransferRiskList(Request $request): JsonResponse
+    {
+        if ($resp = $this->requireAdmin($request)) return $resp;
+        return $this->ok(['accounts' => app(\App\Services\WrongTransferAbuseService::class)->listing()], 'RISK_LIST', 'قائمة مراجعة المطالبات');
+    }
+
+    public function reviewWrongTransferRisk(Request $request, string $ulid): JsonResponse
+    {
+        if ($resp = $this->requireAdmin($request)) return $resp;
+        $data = $request->validate(['decision' => 'required|in:review,clear,confirmed_abuse', 'note' => 'required|string|min:15|max:1000']);
+        $claim = \App\Models\WrongTransferClaim::where('claim_ulid', $ulid)->firstOrFail();
+        try {
+            app(\App\Services\WrongTransferAbuseService::class)->review($claim, $request->user(), $data['decision'], $data['note']);
+        } catch (\DomainException $e) { return $this->error('RISK_REVIEW_REFUSED', $e->getMessage(), 422); }
+        return $this->ok([], 'RISK_REVIEWED', 'تم تحديث تقييد مطالبات الحساب دون تجميد المحفظة');
+    }
+
     public function reviewWrongTransferObjection(Request $request, string $ulid): JsonResponse
     {
         if ($resp = $this->requireAdmin($request)) return $resp;
@@ -1597,6 +1614,7 @@ class SupportConsoleController extends Controller
             'evidence' => app(\App\Services\WrongTransferRecoveryService::class)->evidence($c),
             'notices' => app(\App\Services\WrongTransferNoticeService::class)->history($c),
             'protection' => app(\App\Services\WrongTransferProtectionService::class)->snapshot($c),
+            'abuse' => app(\App\Services\WrongTransferAbuseService::class)->current((int) $c->claimant_user_id),
             'risk_score' => (int) $c->risk_score,
             'risk_signals' => $c->risk_signals ?? [],
             'hold_expires_at' => $c->hold_expires_at,
