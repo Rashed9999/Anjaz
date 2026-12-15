@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\ApprovalRequest;
 use App\Models\EMoney;
 use App\Models\Ledger\LedgerAccount;
 use App\Models\Ledger\LedgerJournalEntry;
@@ -167,6 +168,47 @@ class PlatformProfitDistributionTest extends TestCase
             'action' => 'APPROVAL_GRANTED',
             'decision_code' => 'PROFIT_DISTRIBUTION_PAID',
         ]);
+    }
+
+    /** @test */
+    public function owner_profit_withdrawal_button_and_decision_endpoint_work_from_the_profit_center(): void
+    {
+        $owner = $this->soloOwner();
+        $this->mock(TwoFactorAuthService::class, function ($mock) use ($owner) {
+            $mock->shouldReceive('verify')->once()
+                ->withArgs(fn ($candidate, $code) => (int) $candidate->id === (int) $owner->id && $code === 'ABCD-1234')
+                ->andReturn(true);
+        });
+
+        $this->actingAs($owner, 'user')
+            ->get('/admin/amial/fees/profits')
+            ->assertOk()
+            ->assertSee('بدء سحب الأرباح');
+
+        $this->post(route('admin.amial.fees.profits.request'), [
+            'amount' => '25',
+            'reference' => 'OWNER-WEB-WITHDRAW-001',
+            'reason' => 'Owner requests a platform profit withdrawal after reviewing the ledger',
+            'idempotency_key' => (string) \Illuminate\Support\Str::uuid(),
+        ])->assertRedirect()->assertSessionHas('profit_approval');
+
+        $request = ApprovalRequest::where('action_type', PlatformProfitDistributionService::ALLOCATE)->firstOrFail();
+
+        $this->actingAs($owner, 'user')
+            ->get('/admin/amial/fees/profits')
+            ->assertOk()
+            ->assertSee('name="owner_code"', false)
+            ->assertSee('اعتماد السحب');
+
+        $this->post(route('admin.amial.fees.profits.decide', $request->id), [
+            'decision' => 'approve',
+            'note' => 'Owner approves the exact allocation after reviewing the financial assessment',
+            'owner_code' => 'ABCD-1234',
+            'idempotency_key' => (string) \Illuminate\Support\Str::uuid(),
+        ])->assertRedirect()->assertSessionHas('profit_decision');
+
+        $this->assertSame('approved', $request->fresh()->status);
+        $this->assertSame('25.0000', $this->balance('PLATFORM_PROFIT_PAYABLE'));
     }
 
     /** @test */
