@@ -72,6 +72,9 @@
             <h2 id="admin-login-title">تسجيل دخول الإدارة</h2>
             <p>أدخل بيانات حسابك. إذا فعّلت المصادقة الثنائية فأدخل أيضاً الرمز المتغيّر الظاهر في تطبيق Google Authenticator.</p>
             <div class="auth-card" data-testid="login-card">
+                @if(session('success'))
+                    <div class="alert alert-success py-2 mb-3" role="status" data-testid="login-success">{{ session('success') }}</div>
+                @endif
                 @if($errors->any())
                     <div class="alert alert-danger auth-error py-2 mb-3" role="alert" data-testid="login-error">{{ $errors->first() }}</div>
                 @endif
@@ -131,6 +134,46 @@
                     <span aria-hidden="true">🛡️</span>
                     <span><b>تنبيه أمني:</b> PIN الوظيفي يختلف عن رمز Google Authenticator. الأول ثابت لحساب الموظف، والثاني متغيّر ويُطلب فقط للحساب الذي فعّل المصادقة الثنائية.</span>
                 </div>
+
+                <details class="mt-3" data-testid="owner-pin-recovery">
+                    <summary class="fw-semibold text-primary" style="cursor:pointer">نسيت PIN المالك؟ استعده بنفسك</summary>
+                    <p class="small text-muted mt-2 mb-3">
+                        هذا المسار مخصص لحساب المالك المهيّأ فقط. يتطلب كلمة المرور ورمز المصادقة الثنائية.
+                        لا يرسل PIN إلى موظف آخر ولا يفتح جلسة دخول؛ سجّل الدخول بعد الاستعادة.
+                    </p>
+                    <form method="POST" action="{{ route('admin.auth.owner-pin-recovery') }}" data-testid="owner-pin-recovery-form">
+                        @csrf
+                        <div class="mb-2">
+                            <label class="form-label" for="owner-recovery-phone">رقم هاتف المالك</label>
+                            <input id="owner-recovery-phone" type="tel" name="recovery_phone" class="form-control"
+                                   value="{{ old('recovery_phone') }}" inputmode="tel" autocomplete="username" required>
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label" for="owner-recovery-password">كلمة مرور المالك</label>
+                            <input id="owner-recovery-password" type="password" name="recovery_password" class="form-control"
+                                   autocomplete="current-password" required>
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label" for="owner-recovery-code">رمز Google Authenticator</label>
+                            <input id="owner-recovery-code" type="text" name="recovery_code" class="form-control totp-control"
+                                   inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6"
+                                   autocomplete="one-time-code" required>
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label" for="owner-new-pin">PIN الجديد</label>
+                            <input id="owner-new-pin" type="password" name="new_login_pin" class="form-control pin-control"
+                                   inputmode="numeric" pattern="[0-9]{4}" minlength="4" maxlength="4"
+                                   autocomplete="new-password" required>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label" for="owner-new-pin-confirm">تأكيد PIN الجديد</label>
+                            <input id="owner-new-pin-confirm" type="password" name="new_login_pin_confirmation" class="form-control pin-control"
+                                   inputmode="numeric" pattern="[0-9]{4}" minlength="4" maxlength="4"
+                                   autocomplete="new-password" required>
+                        </div>
+                        <button type="submit" class="btn btn-outline-primary w-100">استعادة PIN المالك</button>
+                    </form>
+                </details>
             </div>
         </div>
     </section>
