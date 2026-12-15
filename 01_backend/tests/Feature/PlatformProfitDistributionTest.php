@@ -13,6 +13,7 @@ use App\Services\PlatformProfitDistributionService;
 use App\Services\PlatformRoleService;
 use App\Services\TwoFactorAuthService;
 use App\Services\OwnerGovernanceService;
+use App\Services\Treasury\ProfitDistributionSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
@@ -147,6 +148,16 @@ class PlatformProfitDistributionTest extends TestCase
         $this->assertSame('approved', $allocation->fresh()->status);
         $this->assertSame('50.0000', $this->balance('PLATFORM_PROFIT_PAYABLE'));
         $this->assertSame(1, LedgerJournalEntry::where('source_type', PlatformProfitDistributionService::ALLOCATE)->count());
+
+        // Pausing new distributions must not strand an already approved payable.
+        $settingsRow = DB::table('operational_settings')->where('key', ProfitDistributionSettings::KEY)->first();
+        $settingsPayload = json_decode($settingsRow->value_json, true);
+        $settingsPayload['enabled'] = false;
+        DB::table('operational_settings')->where('key', ProfitDistributionSettings::KEY)->update([
+            'value_json' => json_encode($settingsPayload, JSON_THROW_ON_ERROR),
+            'version' => (int) $settingsRow->version + 1,
+            'updated_at' => now(),
+        ]);
 
         // This step records a transfer already executed outside the platform;
         // it does not call a bank or create an external transfer.
