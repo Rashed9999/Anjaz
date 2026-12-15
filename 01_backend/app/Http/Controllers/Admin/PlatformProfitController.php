@@ -191,7 +191,7 @@ class PlatformProfitController extends Controller
                     return $created->fresh();
                 }, 3);
 
-                $message = 'سجّل المالك إثبات صرف الأرباح رقم '.$approval->request_number بعد التحقق. تأكد أن التحويل الخارجي نُفّذ فعلًا قبل استخدام هذا الإجراء.';
+                $message = 'سجّل المالك إثبات صرف الأرباح رقم '.$approval->request_number.' بعد التحقق. تأكد أن التحويل الخارجي نُفّذ فعلًا قبل استخدام هذا الإجراء.';
                 Toastr::success($message);
                 return back()->with('profit_decision', $message);
             }
