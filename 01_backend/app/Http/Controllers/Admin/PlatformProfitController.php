@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\ApprovalRequest;
+use App\Models\User;
 use App\Services\ApprovalService;
 use App\Models\Ledger\LedgerJournalEntry;
 use App\Services\PlatformProfitDistributionService;
@@ -14,6 +15,7 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 
 /**
  * AMIAL-OWNER-CONTROL-360 · C — **مركزُ أرباح المنصّة.**
@@ -35,6 +37,7 @@ class PlatformProfitController extends Controller
         $operator = Auth::guard('user')->user();
         $service = app(PlatformProfitDistributionService::class);
         $governance = app(OwnerGovernanceService::class)->state();
+        $ownerStepUpReady = $this->ownerStepUpReady($operator);
 
         $canView = $operator && $operator->hasPlatformPermission('platform.money.view');
         $assessment = $canView ? $service->assessment() : null;
@@ -56,22 +59,14 @@ class PlatformProfitController extends Controller
             'requests' => $requests,
             'entries' => $entries,
             'canManage' => (bool) ($operator?->hasPlatformPermission('platform.treasury.issue')),
-            'canManageSettings' => (bool) ($operator?->isPlatformOwner()
-                && $operator?->hasPlatformPermission('platform.treasury.issue')
-                && $governance['mode'] === 'solo'
-                && $operator?->two_factor_enabled
-                && $operator?->two_factor_confirmed_at
-                && $operator?->two_factor_secret),
+            'canManageSettings' => (bool) ($ownerStepUpReady
+                && $operator?->hasPlatformPermission('platform.treasury.issue')),
             'canDecide' => (bool) ($operator?->hasPlatformPermission('platform.treasury.issue')
                 && $operator?->hasPlatformPermission('platform.approvals.decide')),
             'isOwner' => (bool) $operator?->isPlatformOwner(),
             'governanceMode' => $governance['mode'],
             'ownerSolo' => (bool) ($operator?->isPlatformOwner() && $governance['mode'] === 'solo'),
-            'ownerStepUpReady' => (bool) ($operator?->isPlatformOwner()
-                && $governance['mode'] === 'solo'
-                && $operator?->two_factor_enabled
-                && $operator?->two_factor_confirmed_at
-                && $operator?->two_factor_secret),
+            'ownerStepUpReady' => $ownerStepUpReady,
         ]);
     }
 
@@ -108,17 +103,36 @@ class PlatformProfitController extends Controller
 
     public function request(Request $request): RedirectResponse
     {
+        $ownerStepUpReady = $this->ownerStepUpReady($request->user());
         $data = $request->validate([
             'amount' => ['required', 'regex:/^\d{1,16}(\.\d{1,4})?$/'],
             'reference' => ['required', 'string', 'max:160'],
             'reason' => ['required', 'string', 'min:10', 'max:500'],
+            'owner_code' => [$ownerStepUpReady ? 'required' : 'prohibited', 'string',
+                'regex:/^(?:[0-9]{6}|[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4})$/D'],
         ]);
 
         try {
+            if ($ownerStepUpReady) {
+                $approval = DB::transaction(function () use ($request, $data) {
+                    $created = app(PlatformProfitDistributionService::class)->requestAllocation(
+                        $request->user(), $data['amount'], $data['reason'], $data['reference']
+                    );
+                    app(ApprovalService::class)->approve(
+                        $request->user(), $created->id, $data['reason'], ownerCode: $data['owner_code']
+                    );
+                    return $created->fresh();
+                }, 3);
+
+                $message = 'اعتمد المالك طلب سحب الأرباح رقم '.$approval->request_number.' بعد المصادقة. أُثبت الاستحقاق محاسبيًا؛ لم يُنفّذ تحويل بنكي من داخل المنصة.';
+                Toastr::success($message);
+                return back()->with('profit_decision', $message);
+            }
+
             $approval = app(PlatformProfitDistributionService::class)->requestAllocation(
                 $request->user(), $data['amount'], $data['reason'], $data['reference']
             );
-            $message = 'رُفع طلب توزيع برقم '.$approval->request_number.' — لا يُسجَّل التخصيص قبل اعتمادٍ مستوفٍ لوضع الحوكمة.';
+            $message = 'رُفع طلب توزيع برقم '.$approval->request_number.' — ينتظر اعتمادًا مستوفيًا لوضع الحوكمة.';
             Toastr::success($message);
             return back()->with('profit_approval', $message);
         } catch (\DomainException|\RuntimeException $e) {
@@ -155,14 +169,33 @@ class PlatformProfitController extends Controller
 
     public function pay(Request $request): RedirectResponse
     {
+        $ownerStepUpReady = $this->ownerStepUpReady($request->user());
         $data = $request->validate([
             'allocation_id' => ['required', 'integer', 'min:1'],
             'cash_account' => ['required', 'in:TREASURY_CASH_RESERVE,TREASURY_BANK'],
             'proof' => ['required', 'string', 'min:5', 'max:160'],
             'reason' => ['required', 'string', 'min:10', 'max:500'],
+            'owner_code' => [$ownerStepUpReady ? 'required' : 'prohibited', 'string',
+                'regex:/^(?:[0-9]{6}|[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4})$/D'],
         ]);
 
         try {
+            if ($ownerStepUpReady) {
+                $approval = DB::transaction(function () use ($request, $data) {
+                    $created = app(PlatformProfitDistributionService::class)->requestPaymentRecord(
+                        $request->user(), (int) $data['allocation_id'], $data['cash_account'], $data['proof'], $data['reason']
+                    );
+                    app(ApprovalService::class)->approve(
+                        $request->user(), $created->id, $data['reason'], ownerCode: $data['owner_code']
+                    );
+                    return $created->fresh();
+                }, 3);
+
+                $message = 'سجّل المالك إثبات صرف الأرباح رقم '.$approval->request_number بعد التحقق. تأكد أن التحويل الخارجي نُفّذ فعلًا قبل استخدام هذا الإجراء.';
+                Toastr::success($message);
+                return back()->with('profit_decision', $message);
+            }
+
             $approval = app(PlatformProfitDistributionService::class)->requestPaymentRecord(
                 $request->user(), (int) $data['allocation_id'], $data['cash_account'], $data['proof'], $data['reason']
             );
@@ -173,5 +206,14 @@ class PlatformProfitController extends Controller
             Toastr::error($e->getMessage());
             return back()->withErrors(['distribution' => $e->getMessage()]);
         }
+    }
+
+    private function ownerStepUpReady(?User $operator): bool
+    {
+        return (bool) ($operator?->isPlatformOwner()
+            && app(OwnerGovernanceService::class)->allowsDirect()
+            && $operator?->two_factor_enabled
+            && $operator?->two_factor_confirmed_at
+            && $operator?->two_factor_secret);
     }
 }
