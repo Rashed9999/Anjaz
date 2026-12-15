@@ -156,8 +156,10 @@ final class OperationsDeskController extends Controller
         $canAct = $actor->hasPlatformPermission('platform.'.self::AREAS[$area][3]);
         $ownerDirect = $actor->isPlatformOwner()
             && app(\App\Services\OwnerGovernanceService::class)->allowsDirect();
+        $ownerStepUpReady = $ownerDirect && (bool) $actor->two_factor_enabled
+            && (bool) $actor->two_factor_confirmed_at && (bool) $actor->two_factor_secret;
         $areas = array_filter(self::AREAS,fn ($item)=>$actor->hasPlatformPermission('platform.'.$item[2]));
-        return response()->view('admin-views.amial.operations-desk', compact('area','areas','actor','canAct','ownerDirect','record','items','files','file','events','summary','scopes','policies','alerts')
+        return response()->view('admin-views.amial.operations-desk', compact('area','areas','actor','canAct','ownerDirect','ownerStepUpReady','record','items','files','file','events','summary','scopes','policies','alerts')
             + $this->details($area,$record))->header('Cache-Control','private, no-store');
     }
 
