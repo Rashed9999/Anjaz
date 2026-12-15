@@ -10,8 +10,11 @@ Remaining conditions for automatic collection (not satisfied by this patch):
 - Verified funding provenance, protected-income exclusions, wallet-wide caps
   across claims, lawful authority, effective notice and remedy. Consent alone
   is insufficient. A separately reviewed settlement flow is needed.
-- Initial hold provenance: the original-claim hold still uses available wallet
-  balance and needs a separate source-level policy review.
+- Initial hold: now requires the exact posted original YER credit/debit pair;
+  all later debits reduce the conservative remaining amount and later credits
+  never replenish it. Missing/ambiguous evidence or ledger mismatch means no hold.
+  Legacy unproven holds may be released but not captured. This is a technical
+  lower bound, not legal approval or universal source-of-funds classification.
 - The 24-hour minimum response opportunity is not proof of delivery or a
   statutory deadline. Local legal review of holds, notice, objections, time
   limits, reversal, privacy and retention remains necessary.

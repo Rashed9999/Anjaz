@@ -519,6 +519,64 @@ class WrongTransferRecoveryGuardTest extends TestCase
     // ═════════════════════════════════════════════════════════════════
 
     /** تحويلٌ حقيقيٌّ من أحمد إلى سالم: يُشحَن أحمدُ ثمّ يُنقَل المال. */
+    /** @test */
+    public function unrelated_deposits_before_and_after_transfer_never_increase_the_hold(): void
+    {
+        $this->creditWallet($this->salem, '20000');
+        $tx = $this->sendMoney('100000');
+        $this->spendAtMerchant($this->salem, '60000');
+        $this->creditWallet($this->salem, '80000');
+        $claim = $this->svc->open($tx, '+967700111233');
+
+        $this->assertSame('40000.0000', (string) $claim->held_amount);
+        $this->assertSame('100000.0000', (string) $this->wallet($this->salem)->current_balance);
+        $this->assertSame('conservative_original_credit', $claim->risk_signals['hold_provenance']['reason']);
+    }
+
+    /** @test */
+    public function fully_spent_original_transfer_is_not_replenished_by_later_deposits(): void
+    {
+        $tx = $this->sendMoney('100000');
+        $this->spendAtMerchant($this->salem, '100000');
+        $this->creditWallet($this->salem, '80000');
+        $claim = $this->svc->open($tx, '+967700111233');
+
+        $this->assertSame(WrongTransferClaim::OPEN, $claim->status);
+        $this->assertSame('0.0000', (string) $claim->held_amount);
+        $this->assertSame('80000.0000', (string) $this->wallet($this->salem)->current_balance);
+    }
+
+    /** @test */
+    public function unlinked_transaction_cannot_hold_or_create_an_adjudicated_debt(): void
+    {
+        $tx = $this->sendMoney('100000');
+        $unlinked = $tx.'-unknown';
+        \Illuminate\Support\Facades\DB::table('transactions')->where('transaction_id', $tx)
+            ->update(['transaction_id' => $unlinked]);
+        $claim = $this->svc->open($unlinked, '+967700111233');
+        $this->assertSame('0.0000', (string) $claim->held_amount);
+        $this->assertSame('100000.0000', (string) $this->wallet($this->salem)->current_balance);
+        $this->expectExceptionMessage('تعذر إثبات التحويل الأصلي');
+        $this->svc->resolve($claim, null, 'قرار تجريبي');
+    }
+
+    /** @test */
+    public function old_unproven_hold_cannot_be_captured_but_can_be_released(): void
+    {
+        $claim = $this->svc->open($this->sendMoney('100000'), '+967700111233');
+        $signals = $claim->risk_signals;
+        unset($signals['hold_provenance']);
+        $claim->forceFill(['risk_signals' => $signals])->save();
+        try {
+            $this->svc->resolve($claim, null, 'قرار تجريبي');
+            $this->fail('Old unproven hold captured');
+        } catch (\DomainException $e) {
+            $this->assertStringContainsString('الحجز القديم غير مثبت المصدر', $e->getMessage());
+        }
+        $this->svc->reject($claim, null, 'إفراج للمراجعة');
+        $this->assertSame('100000.0000', (string) $this->wallet($this->salem)->current_balance);
+    }
+
     private function seedLegacyAuthorization(WrongTransferClaim $claim): void
     {
         \Illuminate\Support\Facades\DB::table('wrong_transfer_protections')->updateOrInsert(
@@ -565,7 +623,7 @@ class WrongTransferRecoveryGuardTest extends TestCase
         $ref = 'TX'.strtoupper(uniqid());
 
         $this->creditWallet($this->ahmed, $amount);
-        $this->moveMoney($this->ahmed, $this->salem, $amount, 'test_send');
+        $this->moveMoney($this->ahmed, $this->salem, $amount, 'send_money', $ref);
 
         $tx = Transaction::create([
             'user_id' => $this->ahmed->id, 'transaction_id' => $ref,
@@ -609,7 +667,7 @@ class WrongTransferRecoveryGuardTest extends TestCase
      * الحقيقة يُسقط حارساً سليماً — أو يُمرّره، وهو أسوأ.**
      * ══════════════════════════════════════════════════════════════════
      */
-    private function moveMoney(User $from, User $to, string $amount, string $reason): void
+    private function moveMoney(User $from, User $to, string $amount, string $reason, ?string $sourceId = null): void
     {
         \Illuminate\Support\Facades\DB::transaction(function () use ($from, $to, $amount, $reason) {
             $guard = app(\App\Services\FinancialGuardService::class);
@@ -620,7 +678,7 @@ class WrongTransferRecoveryGuardTest extends TestCase
         $ledger = app(\App\Services\LedgerService::class);
 
         $ledger->post(
-            sourceType: $reason, sourceId: (string) uniqid(),
+            sourceType: $reason, sourceId: $sourceId ?? (string) uniqid(),
             description: 'نقلٌ في تجهيز الاختبار',
             lines: [
                 ['account' => $ledger->getOrCreateUserWallet($from->id)->account_code,

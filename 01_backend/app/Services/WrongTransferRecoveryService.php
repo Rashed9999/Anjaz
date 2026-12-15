@@ -179,6 +179,10 @@ class WrongTransferRecoveryService
             $assessment['signals'] += $risk;
             if ($risk['frequency_warning']) $assessment['score'] = min(100, $assessment['score'] + 20);
             if ($risk['state'] !== 'clear' || $assessment['score'] >= self::SCORE_BLOCKS_AUTO_HOLD) $assessment['auto_hold'] = false;
+            $proven = $assessment['auto_hold']
+                ? $this->provenHold($transactionId, $claimantId, $recipientId, $amount)
+                : ['amount' => '0.0000', 'line_id' => null, 'reason' => 'risk_review'];
+            $assessment['signals']['hold_provenance'] = $proven;
             $claim = WrongTransferClaim::create([
                 'claim_ulid' => (string) Str::ulid(),
                 'transaction_id' => $transactionId,
@@ -201,9 +205,9 @@ class WrongTransferRecoveryService
             // «لا تُحجَز» و«تُرفَض» جوهريّ: الأولى تُبقي الملفَّ حيّاً
             // أمام إنسانٍ يقرّر، والثانيةُ تُغلق البابَ على شكوى قد تصدق.
             // ══════════════════════════════════════════════════════════
-            if ($assessment['auto_hold']) {
+            if (MoneyService::isPositive($proven['amount'])) {
                 $held = $this->guard()->holdUpTo(
-                    $recipientId, $amount, 'wrong_transfer_claim:'.$claim->claim_ulid);
+                    $recipientId, $proven['amount'], 'wrong_transfer_claim:'.$claim->claim_ulid);
 
                 if (MoneyService::isPositive($held)) {
                     $this->ledgerWrongTransferHold($recipientId, $held, $claim->claim_ulid);
@@ -219,7 +223,7 @@ class WrongTransferRecoveryService
                 'subject_type' => 'wrong_transfer_claim',
                 'subject_id' => $claim->claim_ulid,
                 'action' => 'WRONG_TRANSFER_CLAIM_OPENED',
-                'decision_code' => $assessment['auto_hold'] ? 'CLAIM_HELD' : 'CLAIM_NEEDS_REVIEW',
+                'decision_code' => MoneyService::isPositive($claim->held_amount ?? '0') ? 'CLAIM_HELD' : 'CLAIM_NEEDS_REVIEW',
                 'transaction_id' => $transactionId,
                 'severity' => 'notice',
                 'context' => [
@@ -392,6 +396,84 @@ class WrongTransferRecoveryService
         }
     }
 
+    /**
+     * Verify the exact original credit, not just a transaction row or a current
+     * balance. The recipient ledger account is locked after the wallet lock.
+     * No original source, ambiguous credit, reversal or wrong party => no proof.
+     */
+    private function originalCredit(string $transactionId, int $sender, int $recipient, string $amount): ?\App\Models\Ledger\LedgerEntryLine
+    {
+        $entries = \App\Models\Ledger\LedgerJournalEntry::where('source_type', 'send_money')
+            ->where('source_id', $transactionId)->lockForUpdate()->get();
+        if ($entries->count() !== 1) return null;
+        $entry = $entries->first();
+        if ($entry->status !== 'posted' || $entry->is_reversal || $entry->reversed_by_entry_id
+            || $entry->currency !== \App\Support\Money\Currencies::BASE) return null;
+
+        $account = \App\Models\Ledger\LedgerAccount::where('account_code', 'USER_WALLET_'.$recipient)
+            ->where('owner_user_id', $recipient)->where('currency', \App\Support\Money\Currencies::BASE)
+            ->where('normal_balance', 'credit')->lockForUpdate()->first();
+        if (!$account) return null;
+
+        $senderAccount = \App\Models\Ledger\LedgerAccount::where('account_code', 'USER_WALLET_'.$sender)
+            ->where('owner_user_id', $sender)->where('currency', \App\Support\Money\Currencies::BASE)->first();
+        if (!$senderAccount) return null;
+        $lines = $entry->lines()->lockForUpdate()->get();
+        $credits = $lines->where('account_id', $account->id);
+        $debits = $lines->where('account_id', $senderAccount->id);
+        if ($credits->count() !== 1 || $debits->count() !== 1) return null;
+        $credit = $credits->first();
+        $debit = $debits->first();
+        if ($credit->direction !== 'credit' || $debit->direction !== 'debit'
+            || !MoneyService::eq($credit->amount, $amount)
+            || MoneyService::compare($debit->amount, $amount) < 0) return null;
+        return $credit;
+    }
+
+    /**
+     * Conservative lower bound: charge EVERY later debit against this credit
+     * first, never replenish it with subsequent deposits or released holds.
+     * This is not FIFO or a claim to legally trace individual units of money.
+     */
+    private function provenHold(string $transactionId, int $sender, int $recipient, string $amount): array
+    {
+        $none = ['amount' => '0.0000', 'line_id' => null, 'reason' => 'original_credit_unverified'];
+        $wallet = $this->guard()->lockWallet($recipient);
+        $credit = $this->originalCredit($transactionId, $sender, $recipient, $amount);
+        if (!$credit) return $none;
+
+        $account = \App\Models\Ledger\LedgerAccount::whereKey($credit->account_id)->lockForUpdate()->firstOrFail();
+        if (!MoneyService::eq($account->current_balance, $wallet->current_balance)) {
+            return array_replace($none, ['reason' => 'wallet_ledger_mismatch']);
+        }
+        // Bounded current reads, under the ledger account lock. Large histories
+        // require specialist review, never an estimated amount.
+        $later = \App\Models\Ledger\LedgerEntryLine::where('account_id', $account->id)
+            ->where('id', '>', $credit->id)->orderBy('id')->limit(10001)->lockForUpdate()->get();
+        if ($later->count() > 10000) return array_replace($none, ['reason' => 'history_review_required']);
+
+        $left = MoneyService::normalize($credit->amount);
+        $balance = MoneyService::normalize($credit->balance_after);
+        foreach ($later as $line) {
+            if (!MoneyService::eq($balance, $line->balance_before)
+                || !in_array($line->direction, ['debit', 'credit'], true)) {
+                return array_replace($none, ['reason' => 'ledger_chain_mismatch']);
+            }
+            $balance = $line->direction === 'debit'
+                ? MoneyService::sub($balance, $line->amount) : MoneyService::add($balance, $line->amount);
+            if (!MoneyService::eq($balance, $line->balance_after)) {
+                return array_replace($none, ['reason' => 'ledger_chain_mismatch']);
+            }
+            if ($line->direction === 'debit') $left = MoneyService::sub($left, $line->amount);
+        }
+        if (!MoneyService::eq($balance, $wallet->current_balance)) {
+            return array_replace($none, ['reason' => 'ledger_chain_mismatch']);
+        }
+        if (MoneyService::compare($left, $wallet->current_balance) > 0) $left = $wallet->current_balance;
+        return ['amount' => MoneyService::isPositive($left) ? MoneyService::normalize($left) : '0.0000',
+            'line_id' => $credit->id, 'reason' => 'conservative_original_credit'];
+    }
+
     private function assertBaseCurrency(string $transactionId): void
     {
         // This legacy engine and its ledger helpers are base-currency only.
@@ -515,7 +597,17 @@ class WrongTransferRecoveryService
             $held = MoneyService::normalize($claim->held_amount);
 
             $this->assertBaseCurrency((string) $claim->transaction_id);
+            $this->guard()->lockWallet((int) $claim->recipient_user_id);
+            $origin = $this->originalCredit((string) $claim->transaction_id, (int) $claim->claimant_user_id,
+                (int) $claim->recipient_user_id, (string) $claim->amount);
+            if (!$origin) throw new \DomainException('تعذر إثبات التحويل الأصلي وعملته؛ يلزم تحقيق متخصص.');
             if (MoneyService::isPositive($held)) {
+                $proof = $claim->risk_signals['hold_provenance'] ?? [];
+                if (($proof['reason'] ?? null) !== 'conservative_original_credit'
+                    || (int) ($proof['line_id'] ?? 0) !== (int) $origin->id
+                    || MoneyService::compare((string) ($proof['amount'] ?? '0'), $held) < 0) {
+                    throw new \DomainException('الحجز القديم غير مثبت المصدر؛ يلزم الإفراج والمراجعة قبل الاسترداد.');
+                }
                 $this->assertClaimHold($claim, $held);
                 // AMIAL-OWNER-CONTROL-360 · P0-B — السقفُ على العمليّة لا على الدعوى:
                 // قد يكون النزاعُ ردّ جزءاً منها، فلا يُردّ الباقي مرّتين.

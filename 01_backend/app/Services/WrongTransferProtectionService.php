@@ -61,7 +61,10 @@ final class WrongTransferProtectionService
     public function review(WrongTransferClaim $claim, User $actor, string $note): void {
         $this->change($claim, $actor, 'objection_reviewed', $note, function ($c, $r) {
             if (!$r?->pending) throw new \DomainException('لا يوجد اعتراض معلق.');
-            if (!app(WrongTransferRecoveryService::class)->evidence($c)) throw new \DomainException('سجل أدلة التحقيق أولاً.');
+            $recovery = app(WrongTransferRecoveryService::class);
+            $evidence = $recovery->evidence($c);
+            if (!$evidence) throw new \DomainException('سجل أدلة التحقيق أولاً.');
+            foreach ($evidence as $row) $recovery->verifiedEvidence($c, $row->reference);
             return ['pending' => false, 'state' => 'paused', 'authorized_at' => null];
         }, true);
     }
