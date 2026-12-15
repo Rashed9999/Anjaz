@@ -102,7 +102,7 @@
                                inputmode="numeric" pattern="[0-9]{4}" minlength="4" maxlength="4"
                                autocomplete="off" placeholder="••••" required>
                         <div class="pin-help">
-                            الرمز ثابت من 4 أرقام لحساب الموظف. الموظف الجديد يستلمه على بريده، وإذا نسيه يعيد مدير المنصة إصداره.
+                            الرمز ثابت من 4 أرقام لحساب الموظف. الموظف الجديد يستلمه على بريده، وإذا نسيه يعيد مدير المنصة إصداره؛ والمالك يستخدم مسار الاستعادة أدناه.
                         </div>
                     </div>
 
@@ -116,7 +116,7 @@
                                inputmode="text" autocomplete="one-time-code" minlength="6" maxlength="20"
                                placeholder="123456 أو رمز الاسترداد">
                         <div class="totp-help">
-                            الرمز المكوّن من 6 أرقام يتغيّر عادةً كل 30 ثانية. يمكنك أيضاً استخدام رمز استرداد صالح. إذا كان 2FA غير مفعّل على حسابك فاترك الحقل فارغاً.
+                            استخدم رمزاً من 6 أرقام أو رمز استرداد صالحاً من تطبيق المصادقة. هذا الحقل مطلوب لاستعادة PIN المالك.
                         </div>
                     </div>
 
@@ -154,9 +154,9 @@
                                    autocomplete="current-password" required>
                         </div>
                         <div class="mb-2">
-                            <label class="form-label" for="owner-recovery-code">رمز Google Authenticator</label>
+                            <label class="form-label" for="owner-recovery-code">رمز Google Authenticator أو رمز استرداد</label>
                             <input id="owner-recovery-code" type="text" name="recovery_code" class="form-control totp-control"
-                                   inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6"
+                                   inputmode="text" pattern="([0-9]{6}|[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4})" minlength="6" maxlength="9"
                                    autocomplete="one-time-code" required>
                         </div>
                         <div class="mb-2">
