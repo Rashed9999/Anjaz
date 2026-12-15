@@ -15,13 +15,15 @@ final class WrongTransferAbuseService
 
     public function listing(): array {
         return DB::table('wrong_transfer_abuse_accounts')->whereIn('state', ['review', 'restricted'])
-            ->orderByDesc('updated_at')->limit(100)->get()->all();
+            ->select('wrong_transfer_abuse_accounts.*')->selectSub(WrongTransferClaim::query()
+                ->select('transaction_id')->whereColumn('claimant_user_id', 'wrong_transfer_abuse_accounts.user_id')
+                ->latest('id')->limit(1), 'transaction_id')->orderByDesc('updated_at')->limit(100)->get()->all();
     }
 
     // Caller holds claimant user lock. Count distinct transfers, not retries.
-    public function assess(int $id, int $recipient): array {
+    public function assess(int $id, int $recipient, string $transactionId): array {
         $r = DB::table('wrong_transfer_abuse_accounts')->where('user_id', $id)->first();
-        $base = WrongTransferClaim::where('claimant_user_id', $id);
+        $base = WrongTransferClaim::where('claimant_user_id', $id)->where('transaction_id', '!=', $transactionId);
         if ($r?->reviewed_at) $base->where('created_at', '>', $r->reviewed_at);
         $day = (clone $base)->where('created_at', '>=', now()->subDay())->distinct()->count('transaction_id') + 1;
         $week = (clone $base)->where('created_at', '>=', now()->subDays(7))->distinct()->count('transaction_id') + 1;

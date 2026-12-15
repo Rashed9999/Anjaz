@@ -175,9 +175,10 @@ class WrongTransferRecoveryService
 
             // Recompute under the claimant lock; concurrent claims cannot bypass limits.
             $assessment = $this->score($tx, $claimantId, $recipientId, $intendedPhone);
-            $risk = app(WrongTransferAbuseService::class)->assess($claimantId, $recipientId);
+            $risk = app(WrongTransferAbuseService::class)->assess($claimantId, $recipientId, $transactionId);
             $assessment['signals'] += $risk;
-            if ($risk['state'] !== 'clear') $assessment['auto_hold'] = false;
+            if ($risk['frequency_warning']) $assessment['score'] = min(100, $assessment['score'] + 20);
+            if ($risk['state'] !== 'clear' || $assessment['score'] >= self::SCORE_BLOCKS_AUTO_HOLD) $assessment['auto_hold'] = false;
             $claim = WrongTransferClaim::create([
                 'claim_ulid' => (string) Str::ulid(),
                 'transaction_id' => $transactionId,

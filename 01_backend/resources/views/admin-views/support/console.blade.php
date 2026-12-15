@@ -75,6 +75,8 @@
                     <button class="btn btn-primary" id="btn-tx" data-testid="btn-tx">فحص</button>
                 </div>
                 <div id="tx-result" class="mt-3"></div>
+                <button type="button" id="wtc-risk-list" class="btn btn-outline-warning mt-3">قائمة مراجعة إساءة استخدام المطالبات</button>
+                <div id="wtc-risk-results" class="mt-2"></div>
             </div>
         </div>
 
@@ -165,6 +167,23 @@
         });
         return r.json();
     }
+
+    document.getElementById('wtc-risk-list')?.addEventListener('click', async () => {
+        const box = document.getElementById('wtc-risk-results');
+        box.textContent = 'جارٍ التحميل…';
+        const j = await get('/wrong-transfer/risk-list').catch(() => null);
+        if (!j?.success) { box.textContent = j?.message || 'تعذر تحميل القائمة'; return; }
+        const accounts = j.meta?.accounts || j.data?.accounts;
+        if (!Array.isArray(accounts)) { box.textContent = 'تعذر قراءة نتيجة القائمة'; return; }
+        box.innerHTML = accounts.map(a => '<div class="border rounded p-2 mb-1">حساب ' + esc(a.user_id) + ' — ' + esc(a.state) + ' — ' + esc(a.reason) +
+            (a.transaction_id ? ' <button class="btn btn-sm btn-outline-primary" data-risk-tx="' + esc(a.transaction_id) + '">مراجعة المعاملة</button>' : '') + '</div>').join('') || 'لا توجد حسابات مقيدة';
+    });
+    document.getElementById('wtc-risk-results')?.addEventListener('click', e => {
+        const b = e.target.closest('[data-risk-tx]');
+        if (!b) return;
+        document.getElementById('tx-ref').value = b.dataset.riskTx;
+        document.getElementById('btn-tx').click();
+    });
 
     // ---------- دليل الدعم التشغيلي ----------
     const pbSearch = document.getElementById('pb-q');
