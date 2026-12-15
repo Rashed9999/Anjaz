@@ -71,8 +71,9 @@
                     @if($proposal === null)
                         <button name="action" value="propose" class="btn btn-outline-primary">{{ $paused ? 'اقتراح رفع التعليق' : 'اقتراح الإعدادات للاعتماد' }}</button>
                     @elseif($ownerDirect && $ownerStepUpReady)
-                        <label class="d-block">رمز المصادقة الثنائية لاعتماد أو رفض المقترح
-                            <input type="password" name="owner_code" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6"
+                        <label class="d-block">رمز المصادقة الثنائية أو رمز الاسترداد لاعتماد أو رفض المقترح
+                            <input type="password" name="owner_code" inputmode="text"
+                                   pattern="([0-9]{6}|[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4})" minlength="6" maxlength="9"
                                    autocomplete="one-time-code" class="form-control" required>
                         </label>
                         <button name="action" value="approve" class="btn btn-success">اعتماد المقترح بقرار المالك</button>
