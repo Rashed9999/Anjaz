@@ -32,7 +32,7 @@
                 <div hidden>
                     <textarea name="reason" required minlength="20" maxlength="1000" class="form-control my-2"
                               aria-label="سبب القرار" placeholder="سبب القرار، 20 حرفًا على الأقل"></textarea>
-                    <input hidden disabled name="owner_code" type="password" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="رمز تطبيق المصادقة من 6 أرقام" aria-label="رمز تطبيق المصادقة" class="form-control mb-2">
+                    <input hidden disabled name="owner_code" type="password" autocomplete="one-time-code" inputmode="text" pattern="([0-9]{6}|[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4})" maxlength="9" placeholder="رمز المصادقة أو رمز الاسترداد" aria-label="رمز المصادقة أو الاسترداد" class="form-control mb-2">
                     <button class="btn btn-primary btn-sm" type="submit"></button>
                     <button class="btn btn-light btn-sm" type="reset">إلغاء</button>
                 </div>
