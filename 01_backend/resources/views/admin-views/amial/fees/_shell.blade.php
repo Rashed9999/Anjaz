@@ -78,7 +78,12 @@
 <div class="d-flex align-items-center flex-wrap gap-2 mb-3">
     <i class="tio-percent" style="font-size:22px;color:var(--amial-primary)"></i>
     <h2 class="page-header-title mb-0 fee-page-title">مركز الرسوم والأرباح</h2>
-    <span class="badge bg-light text-dark ms-auto">أميال باي</span>
+    <span class="badge bg-light text-dark">أميال باي</span>
+    @if(auth('user')->user()?->hasPlatformPermission('platform.money.view'))
+        <a href="{{ route('admin.amial.fees.profits.index') }}" class="btn btn-primary btn-sm ms-auto">
+            <i class="tio-wallet"></i> سحب أرباح المنصة
+        </a>
+    @endif
 </div>
 
 <nav class="fee-tabs" aria-label="أقسام مركز الرسوم">
