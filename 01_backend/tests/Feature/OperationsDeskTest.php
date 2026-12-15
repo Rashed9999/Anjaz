@@ -28,6 +28,17 @@ class OperationsDeskTest extends TestCase
     {
         $owner = User::factory()->create(['type'=>ADMIN_TYPE,'is_active'=>1]);
         config(['amial.control_owner_id'=>$owner->id]);
+        DB::table('operational_settings')->updateOrInsert(
+            ['key'=>\App\Services\OwnerGovernanceService::KEY],
+            [
+                'value_json'=>json_encode('solo', JSON_THROW_ON_ERROR),
+                'version'=>1,
+                'updated_by'=>$owner->id,
+                'reason'=>'Test configures solo owner mode',
+                'created_at'=>now(),
+                'updated_at'=>now(),
+            ],
+        );
         return $owner->refresh();
     }
 
