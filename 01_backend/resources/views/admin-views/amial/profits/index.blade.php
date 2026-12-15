@@ -10,6 +10,19 @@
         <a href="{{ route('admin.amial.fees.profit') }}" class="btn btn-sm btn-outline-secondary">← {{ translate('تقرير الرسوم التفصيلي') }}</a>
     </div>
 
+    @if (($governanceMode ?? 'team') === 'solo')
+        <div class="alert alert-info">
+            {{ translate('وضع الإدارة الفردية: المالك المهيّأ يستطيع اعتماد سحب أرباح المنصة بعد تحقق المصادقة الثنائية، مع بقاء المطابقة والاحتياطي وإثبات التحويل إلزامية.') }}
+        </div>
+        @if (($ownerSolo ?? false) && !($ownerStepUpReady ?? false))
+            <div class="alert alert-warning">{{ translate('فعّل المصادقة الثنائية وأكّدها على حساب المالك قبل اعتماد السحب الفردي.') }}</div>
+        @endif
+    @else
+        <div class="alert alert-secondary">
+            {{ translate('وضع الإدارة الجماعية: يجب أن يعتمد طلب السحب مسؤول آخر غير منشئ الطلب.') }}
+        </div>
+    @endif
+
     @if (!$assessment)
         <div class="alert alert-warning">{{ translate('تحتاج صلاحية «عرض المال» لرؤية الأرقام.') }}</div>
     @else
@@ -187,7 +200,8 @@
                                 <td><span class="badge bg-{{ $r->status === 'approved' ? 'success' : ($r->status === 'pending' ? 'warning' : 'secondary') }}">{{ $r->status }}</span></td>
                                 <td style="min-width:220px">
                                     @if ($r->status === 'pending' && ($canDecide ?? false)
-                                        && ((int) $r->maker_admin_id !== (int) auth('user')->id() || ($ownerSolo ?? false)))
+                                        && ((int) $r->maker_admin_id !== (int) auth('user')->id()
+                                            || (($ownerSolo ?? false) && ($ownerStepUpReady ?? false))))
                                         <form method="POST" action="{{ route('admin.amial.fees.profits.decide', $r->id) }}" class="d-flex flex-wrap gap-1">
                                             @csrf
                                             <input type="hidden" name="idempotency_key" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
@@ -200,6 +214,10 @@
                                             <button name="decision" value="approve" class="btn btn-sm btn-success">{{ translate('اعتماد السحب') }}</button>
                                             <button name="decision" value="reject" class="btn btn-sm btn-outline-danger">{{ translate('رفض') }}</button>
                                         </form>
+                                    @elseif ($r->status === 'pending' && ($ownerSolo ?? false)
+                                        && (int) $r->maker_admin_id === (int) auth('user')->id()
+                                        && !($ownerStepUpReady ?? false))
+                                        <small class="text-warning">{{ translate('فعّل المصادقة الثنائية على حساب المالك لاعتماد هذا الطلب.') }}</small>
                                     @else
                                         <small class="text-muted">{{ $r->checker_note ?? '—' }}</small>
                                     @endif
