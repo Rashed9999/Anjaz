@@ -148,6 +148,8 @@ Route::middleware(['auth:api', 'trackLastActiveAt', 'amial.pos-device'])->group(
         Route::post('/{ulid}/objection', [$wc, 'object'])->middleware(['throttle:5,1', 'amial.idempotency'])->name('objection');
         Route::post('/{ulid}/authorize', [$wc, 'authorizeCollection'])->middleware(['throttle:5,1', 'amial.idempotency'])->name('authorize');
         Route::post('/{ulid}/pause', [$wc, 'pause'])->middleware(['throttle:5,1', 'amial.idempotency'])->name('pause');
+        Route::post('/{ulid}/acknowledge', [$wc, 'acknowledge'])->middleware(['throttle:5,1', 'amial.idempotency'])->name('acknowledge');
+        Route::post('/{ulid}/settle', [$wc, 'settle'])->middleware(['throttle:5,1', 'amial.idempotency'])->name('settle');
     });
 
     // -------- Notifications (AMIAL-NOTIFICATIONS-001) --------

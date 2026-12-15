@@ -85,7 +85,8 @@ class EnforceIdempotency
 
         $sendMoney = $request->is('api/v1/customer/send-money');
         $withdrawRequest = $request->routeIs('amial.withdraw.request');
-        if (($sendMoney || $withdrawRequest || $request->routeIs('agent.counter.deposit')) && empty($key)) {
+        $wrongTransferSettlement = $request->routeIs('amial.wrong-transfer-claims.settle');
+        if (($sendMoney || $withdrawRequest || $wrongTransferSettlement || $request->routeIs('agent.counter.deposit')) && empty($key)) {
             return $this->errorResponse('IDEMPOTENCY_KEY_REQUIRED', 'مفتاح عدم تكرار العملية مطلوب', 400);
         }
 
@@ -104,7 +105,7 @@ class EnforceIdempotency
         // عزل نطاق agent_staff عن users لمنع تصادم المعرّفات في idempotency_keys.
         $endpoint = ($isAgentStaff ? 'agent_staff:' : '') . $request->method() . ' ' . $request->path();
 
-        if ($sendMoney || $withdrawRequest || $request->routeIs('agent.counter.deposit')) {
+        if ($sendMoney || $withdrawRequest || $wrongTransferSettlement || $request->routeIs('agent.counter.deposit')) {
             // Commit the response, financial movement and key together.
             try {
                 return DB::transaction(function () use ($request, $next, $key, $userId, $endpoint) {
@@ -125,11 +126,15 @@ class EnforceIdempotency
     private function process(Request $request, Closure $next, string $key, ?int $userId, string $endpoint): Response
     {
         try {
+            $body = $request->all();
+            if ($request->routeIs('amial.wrong-transfer-claims.settle') && is_string($body['pin'] ?? null)) {
+                $body['pin'] = hash_hmac('sha256', $body['pin'], (string) config('app.key'));
+            }
             $check = $this->idempotency->begin(
                 key: $key,
                 userId: $userId,
                 endpoint: $endpoint,
-                requestBody: $request->all(),
+                requestBody: $body,
             );
         } catch (DuplicateTransactionException $e) {
             return new JsonResponse($e->toApiArray(), 409);

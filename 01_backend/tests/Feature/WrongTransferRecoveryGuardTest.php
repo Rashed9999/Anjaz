@@ -93,7 +93,7 @@ class WrongTransferRecoveryGuardTest extends TestCase
         $this->assertSame('0.0000', (string) $this->wallet($this->salem)->current_balance,
             '**بقي في متناول سالمٍ ما حُجز** — فالحجزُ لا يوقف نزيفاً.');
 
-        $claim = $this->svc->resolve($claim, null, 'أُثبت خطأُ الرقم بفارق رقمٍ واحد');
+        $claim = $this->approveClaim($claim);
 
         $this->assertSame('40000.0000', (string) $this->wallet($this->ahmed)->current_balance,
             'لم يصل المستردُّ إلى أحمد.');
@@ -117,7 +117,7 @@ class WrongTransferRecoveryGuardTest extends TestCase
     {
         $tx = $this->sendMoney('100000');
         $this->spendAtMerchant($this->salem, '60000');
-        $claim = $this->svc->resolve($this->svc->open($tx, '+967700111233'), null, 'ثبت الخطأ');
+        $claim = $this->approveClaim($this->svc->open($tx, '+967700111233'));
         $this->seedLegacyAuthorization($claim);
         $this->creditWallet($this->salem, '26000');
 
@@ -140,7 +140,7 @@ class WrongTransferRecoveryGuardTest extends TestCase
     {
         $tx = $this->sendMoney('100000');
         $this->spendAtMerchant($this->salem, '60000');
-        $claim = $this->svc->resolve($this->svc->open($tx, '+967700111233'), null, 'ثبت الخطأ');
+        $claim = $this->approveClaim($this->svc->open($tx, '+967700111233'));
         $this->seedLegacyAuthorization($claim);
         $this->creditWallet($this->salem, '3000');
         $this->assertSame('0.0000', $this->svc->collectReceivables());
@@ -157,7 +157,7 @@ class WrongTransferRecoveryGuardTest extends TestCase
             $tx = $this->sendMoney('100000');
             // Second same-pair claim is intentionally high-risk and has no remaining original funds.
             $this->spendAtMerchant($this->salem, $i === 0 ? '60000' : '100000');
-            $claims[] = $this->svc->resolve($this->svc->open($tx, '+967700111233'), null, 'ثبت الخطأ');
+            $claims[] = $this->approveClaim($this->svc->open($tx, '+967700111233'));
             $this->seedLegacyAuthorization($claims[$i]);
         }
         $this->creditWallet($this->salem, '1000000');
@@ -337,7 +337,7 @@ class WrongTransferRecoveryGuardTest extends TestCase
 
         $before = $this->totalMoney();
 
-        $claim = $this->svc->resolve($this->svc->open($tx, '+967700111233'), null, 'ثبت الخطأ');
+        $claim = $this->approveClaim($this->svc->open($tx, '+967700111233'));
         $this->seedLegacyAuthorization($claim);
         $this->creditWallet($this->salem, '26000');
         $afterCredit = $this->totalMoney();
@@ -422,7 +422,7 @@ class WrongTransferRecoveryGuardTest extends TestCase
         $claim->forceFill(['held_amount' => '90000.0000'])->save();
         $before = (string) $this->wallet($this->ahmed)->current_balance;
         try {
-            $this->svc->resolve($claim, null, 'قرار تجريبي');
+            $this->approveClaim($claim);
             $this->fail('Mismatched hold accepted');
         } catch (\DomainException $e) {
             $this->assertStringContainsString('الحجز المحاسبي', $e->getMessage());
@@ -437,7 +437,7 @@ class WrongTransferRecoveryGuardTest extends TestCase
         $claim = $this->svc->open($tx, '+967700111233');
         $before = (string) $this->wallet($this->ahmed)->current_balance;
         try {
-            $this->svc->resolve($claim, null, 'قرار تجريبي', str_repeat('0', 64));
+            $this->approveClaim($claim, str_repeat('0', 64));
             $this->fail('Stale preview accepted');
         } catch (\DomainException $e) {
             $this->assertStringContainsString('المعاينة', $e->getMessage());
@@ -557,7 +557,7 @@ class WrongTransferRecoveryGuardTest extends TestCase
         $this->assertSame('0.0000', (string) $claim->held_amount);
         $this->assertSame('100000.0000', (string) $this->wallet($this->salem)->current_balance);
         $this->expectExceptionMessage('تعذر إثبات التحويل الأصلي');
-        $this->svc->resolve($claim, null, 'قرار تجريبي');
+        $this->approveClaim($claim);
     }
 
     /** @test */
@@ -568,7 +568,7 @@ class WrongTransferRecoveryGuardTest extends TestCase
         unset($signals['hold_provenance']);
         $claim->forceFill(['risk_signals' => $signals])->save();
         try {
-            $this->svc->resolve($claim, null, 'قرار تجريبي');
+            $this->approveClaim($claim);
             $this->fail('Old unproven hold captured');
         } catch (\DomainException $e) {
             $this->assertStringContainsString('الحجز القديم غير مثبت المصدر', $e->getMessage());
@@ -591,7 +591,7 @@ class WrongTransferRecoveryGuardTest extends TestCase
     {
         $tx = $this->sendMoney('100000');
         $this->spendAtMerchant($this->salem, '60000');
-        $claim = $this->svc->resolve($this->svc->open($tx, '+967700111233'), null, 'ثبت الخطأ');
+        $claim = $this->approveClaim($this->svc->open($tx, '+967700111233'));
         $protection = app(\App\Services\WrongTransferProtectionService::class);
 
         try {
@@ -616,6 +616,105 @@ class WrongTransferRecoveryGuardTest extends TestCase
 
         $this->expectExceptionMessage($protection::COLLECTION_BLOCKER);
         $protection->recordCollection($claim, '1');
+    }
+
+    private function approveClaim(WrongTransferClaim $claim, ?string $preview = null): WrongTransferClaim
+    {
+        $admin = User::factory()->create(['type' => ADMIN_TYPE, 'is_active' => 1]);
+        app(\App\Services\PlatformRoleService::class)->assign($admin, \App\Services\PlatformRoleService::ADMIN);
+        \Illuminate\Support\Facades\Storage::fake((string) config('amial_vault.disk', 'private'));
+        $evidence = app(\App\Services\Vault\DigitalVaultService::class)->depositContent(
+            'investigation_minutes', 'دليل اختبار الاسترداد', 'wrong_transfer_claim', $claim->claim_ulid,
+            'wrong_transfer_claim', $claim->claim_ulid, '{"synthetic":true}', 'application/json', 'json',
+            issuedByUserId: $admin->id
+        );
+        $this->svc->addEvidence($claim, $admin->fresh(), $evidence->vault_ulid, 'ثبت خطأ التحويل في بيانات الاختبار');
+        $notice = app(\App\Services\WrongTransferNoticeService::class);
+        $notice->acknowledge($claim, $this->salem, (int) $notice->responseWindow($claim)['notice_id']);
+        $this->travel(25)->hours();
+        return $this->svc->resolve($claim->fresh(), $admin->id, 'اعتماد الاسترداد بعد التحقق', $preview);
+    }
+
+    /** @test */
+    public function read_all_is_not_acknowledgment_and_only_recipient_can_acknowledge(): void
+    {
+        $claim = $this->svc->open($this->sendMoney('100000'), '+967700111233');
+        $notices = app(\App\Services\WrongTransferNoticeService::class);
+        $id = (int) $notices->responseWindow($claim)['notice_id'];
+        $this->assertGreaterThan(0, $id);
+        app(\App\Services\NotificationService::class)->markAllRead($this->salem);
+        $this->assertFalse($notices->responseWindow($claim)['elapsed']);
+        try {
+            $notices->acknowledge($claim, $this->ahmed, $id);
+            $this->fail('Claimant acknowledged as recipient');
+        } catch (\DomainException $e) {
+            $this->assertNull($notices->responseWindow($claim)['acknowledged_at']);
+        }
+        $ack = $notices->acknowledge($claim, $this->salem, $id);
+        $this->assertFalse($ack['elapsed']);
+        $this->travel(1)->hours();
+        $this->assertSame($ack['acknowledged_at'], $notices->acknowledge($claim, $this->salem, $id)['acknowledged_at']);
+        $this->travel(24)->hours();
+        $this->assertTrue($notices->responseWindow($claim)['elapsed']);
+    }
+
+    /** @test */
+    public function no_anonymous_administrative_capture(): void
+    {
+        $claim = $this->svc->open($this->sendMoney('100000'), '+967700111233');
+        $this->expectExceptionMessage('يلزم قرار إداري موثق');
+        $this->svc->resolve($claim, null, 'قرار تجريبي');
+    }
+
+    /** @test */
+    public function voluntary_payment_requires_payer_and_pin(): void
+    {
+        $tx = $this->sendMoney('100000');
+        $this->spendAtMerchant($this->salem, '60000');
+        $claim = $this->approveClaim($this->svc->open($tx, '+967700111233'));
+        $this->creditWallet($this->salem, '30000');
+        $before = (string) $this->wallet($this->salem)->current_balance;
+        $key = (string) \Illuminate\Support\Str::uuid();
+        $this->salem->forceFill(['is_active' => 1, 'transaction_pin' => \Illuminate\Support\Facades\Hash::make('1234'), 'requires_pin_setup' => false])->save();
+        foreach ([$this->ahmed, $this->salem->fresh()] as $actor) {
+            try {
+                $this->svc->settleVoluntarily($claim, $actor, '10000', '60000', '9999', $key);
+                $this->fail('Unverified payment succeeded');
+            } catch (\DomainException $e) {
+                $this->assertSame($before, (string) $this->wallet($this->salem)->current_balance);
+            }
+        }
+        $this->assertSame('60000.0000', $claim->fresh()->outstanding());
+    }
+
+    /** @test */
+    public function voluntary_payment_posts_once_and_preserves_the_remaining_debt(): void
+    {
+        $tx = $this->sendMoney('100000');
+        $this->spendAtMerchant($this->salem, '60000');
+        $claim = $this->approveClaim($this->svc->open($tx, '+967700111233'));
+        foreach ([$this->ahmed, $this->salem] as $user) {
+            $user->forceFill([
+                'is_active' => 1, 'is_phone_verified' => 1, 'is_kyc_verified' => 1, 'kyc_tier' => 3,
+                'verified_residence_governorate' => 'YE-AD', 'residence_verified_at' => now(),
+                'sanction_status' => 'clear', 'sanction_checked' => true,
+                'transaction_pin' => \Illuminate\Support\Facades\Hash::make('1234'), 'requires_pin_setup' => false,
+            ])->save();
+        }
+        $this->creditWallet($this->salem, '30000');
+        $key = (string) \Illuminate\Support\Str::uuid();
+        $receipt = $this->svc->settleVoluntarily($claim, $this->salem->fresh(), '10000', '60000', '1234', $key);
+        $this->assertSame('50000.0000', $claim->fresh()->outstanding());
+        $this->assertSame('20000.0000', (string) $this->wallet($this->salem)->current_balance);
+        $this->assertSame('50000.0000', (string) $this->wallet($this->ahmed)->current_balance);
+        $replay = $this->svc->settleVoluntarily($claim, $this->salem->fresh(), '10000', '60000', '1234', $key);
+        $this->assertSame($receipt['reference'], $replay['reference']);
+        $this->assertSame(1, \App\Models\Ledger\LedgerJournalEntry::where('source_type', 'wrong_transfer_receivable')
+            ->where('source_id', $claim->claim_ulid)->count());
+        $this->assertSame(2, \App\Models\AmialNotification::where('data->claim_ulid', $claim->claim_ulid)
+            ->where('data->event', 'voluntary_settlement')->count());
+        $this->expectExceptionMessage('تغيّرت الذمة');
+        $this->svc->settleVoluntarily($claim, $this->salem->fresh(), '10000', '60000', '1234', (string) \Illuminate\Support\Str::uuid());
     }
 
     private function sendMoney(string $amount, $at = null): string

@@ -57,9 +57,41 @@ class _WrongTransferClaimsScreenState extends State<WrongTransferClaimsScreen> {
     ctrl.dispose();
     if (reason != null && mounted) await act(claim, 'objection', {'reason': reason});
   }
+  Future<void> acknowledge(Map<String, dynamic> claim, Map window) async {
+    final accepted = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: Text('wtc_ack_title'.tr),
+      content: SingleChildScrollView(child: Text((window['body'] ?? '').toString() + '\n\n' + 'wtc_ack_text'.tr)),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('wtc_cancel'.tr)),
+        TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text('wtc_ack_action'.tr))]));
+    if (accepted == true && mounted) await act(claim, 'acknowledge', {'notice_id': window['notice_id'], 'acknowledged': true});
+  }
+  Future<void> settle(Map<String, dynamic> claim) async {
+    final amount = TextEditingController();
+    final pin = TextEditingController();
+    final data = await showDialog<Map<String, dynamic>>(context: context, builder: (ctx) => AlertDialog(
+      title: Text('wtc_settle_title'.tr),
+      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Text('wtc_settle_text'.tr),
+        Text('wtc_remaining'.tr + ': ' + claim['outstanding'].toString() + 'wtc_currency'.tr),
+        TextField(controller: amount, keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: InputDecoration(labelText: 'wtc_amount'.tr)),
+        TextField(controller: pin, obscureText: true, keyboardType: TextInputType.number,
+          decoration: InputDecoration(labelText: 'wtc_pin'.tr)),
+      ])),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: Text('wtc_cancel'.tr)),
+        TextButton(onPressed: () {
+          final value = amount.text.trim();
+          if ((num.tryParse(value) ?? 0) <= 0 || pin.text.length < 4) return;
+          Navigator.pop(ctx, {'amount': value, 'expected_due': claim['outstanding'].toString(),
+            'pin': pin.text, 'consent': true});
+        }, child: Text('wtc_settle_confirm'.tr))]));
+    amount.dispose(); pin.dispose();
+    if (data != null && mounted) await act(claim, 'settle', data);
+  }
   Widget tile(Map<String, dynamic> c) {
     final p = c['protection'] is Map ? c['protection'] as Map : {};
     final recipient = c['party'] == 'recipient';
+    final window = c['notice_window'] is Map ? c['notice_window'] as Map : {};
     final live = ['open', 'holding'].contains(c['status']);
     final recovered = c['status'] == 'recovered';
     final due = (num.tryParse(c['outstanding'].toString()) ?? 0) > 0;
@@ -75,7 +107,10 @@ class _WrongTransferClaimsScreenState extends State<WrongTransferClaimsScreen> {
       if (c['hold_expires_at'] != null) Text('wtc_expires'.tr + c['hold_expires_at'].toString()),
       Text(pending ? 'wtc_pending'.tr : p['state'] == 'authorized' ? 'wtc_authorized'.tr : 'wtc_paused'.tr),
       if (recovered && due) Text('wtc_collection_blocked'.tr),
+      if (live && recipient && window['acknowledged_at'] != null) Text('wtc_response_until'.tr + (window['response_until'] ?? '').toString()),
       if (recipient) Wrap(spacing: 8, children: [
+        if (live && window['notice_id'] != null && window['acknowledged_at'] == null) OutlinedButton(onPressed: busy ? null : () => acknowledge(c, window), child: Text('wtc_ack_action'.tr)),
+        if (recovered && due && !pending) OutlinedButton(onPressed: busy ? null : () => settle(c), child: Text('wtc_settle_title'.tr)),
         if ((live || recovered) && !pending) OutlinedButton(onPressed: busy ? null : () => object(c), child: Text('wtc_object'.tr)),
         if (p['legacy_authorization'] == true) OutlinedButton(onPressed: busy ? null : () => act(c, 'pause', {}), child: Text('wtc_revoke'.tr)),
       ]),

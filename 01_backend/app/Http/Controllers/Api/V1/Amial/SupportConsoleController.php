@@ -1420,8 +1420,22 @@ class SupportConsoleController extends Controller
             'claim_type' => 'required|in:wrong_recipient,unauthorized,fraud,technical_error,commercial_dispute',
         ]);
 
-        if ($data['claim_type'] !== 'wrong_recipient') {
-            return $this->error('CLAIM_TYPE_REQUIRES_SPECIALIST', 'هذا البلاغ يحتاج مسار التحقيق المختص؛ لم يُفتح حجز تحويل خاطئ.', 422);
+        $actor = $request->user();
+        if (!$actor->hasPlatformPermission('platform.wrong_transfer.claim.open')) {
+            return $this->error('FORBIDDEN', 'صلاحية فتح البلاغ مطلوبة.', 403);
+        }
+        $tx = \App\Models\Transaction::where('transaction_id', $data['transaction_id'])->first();
+        if (!$tx) return $this->error('TRANSACTION_NOT_FOUND', 'لم يوجد مرجع عملية محلية مثبت. افتح تذكرة موثقة لصاحب الحساب من مركز الدعم.', 404);
+        $currencies = \App\Models\Ledger\LedgerJournalEntry::where('source_type', 'send_money')
+            ->where('source_id', $tx->transaction_id)->where('status', 'posted')->pluck('currency')->unique();
+        $reason = match (true) {
+            $data['claim_type'] !== 'wrong_recipient' => $data['claim_type'],
+            !in_array($tx->transaction_type, \App\Services\WrongTransferRecoveryService::CLAIMABLE, true) => 'unsupported_transfer_type',
+            $currencies->count() !== 1 || $currencies->first() !== \App\Support\Money\Currencies::BASE => 'currency_or_origin_unverified',
+            default => null,
+        };
+        if ($reason !== null) {
+            return $this->referWrongTransfer($actor, $tx, $reason);
         }
         try {
             $claim = app(\App\Services\WrongTransferRecoveryService::class)->open(
@@ -1435,6 +1449,38 @@ class SupportConsoleController extends Controller
 
         return $this->ok(['claim' => $this->claimPayload($claim)],
             'CLAIM_OPENED', 'فُتحت الدعوى');
+    }
+
+    /**
+     * Preserve unsupported cases as real support tickets, never as fictional
+     * provider recalls or local-wallet debits. One active referral per category.
+     */
+    private function referWrongTransfer(\App\Models\User $actor, \App\Models\Transaction $tx, string $reason): JsonResponse
+    {
+        $subject = \App\Models\User::whereKey((int) $tx->from_user_id)->first();
+        if (!$subject) return $this->error('SUBJECT_NOT_VERIFIED', 'تعذر تحديد صاحب التحويل؛ تحقق من صاحب الحساب قبل فتح تذكرة.', 422);
+        $category = match ($reason) {
+            'unauthorized', 'fraud' => 'fraud_suspect',
+            'technical_error' => 'balance_issue',
+            'commercial_dispute' => 'other',
+            default => 'missing_transfer',
+        };
+        $ticket = \Illuminate\Support\Facades\DB::transaction(function () use ($actor, $tx, $subject, $reason, $category) {
+            \App\Models\Transaction::whereKey($tx->id)->lockForUpdate()->firstOrFail();
+            $existing = \App\Models\SupportTicket::where('user_id', $subject->id)
+                ->where('transaction_ref', $tx->transaction_id)->where('category', $category)
+                ->whereIn('status', \App\Services\Support\SupportTicketService::OPEN_STATUSES)->first();
+            if ($existing) return $existing;
+            return app(\App\Services\Support\SupportTicketService::class)->open($actor, $subject, [
+                'subject' => 'إحالة للتحقيق المالي المختص — '.$reason,
+                'category' => $category, 'priority' => 'high',
+                'transaction_ref' => $tx->transaction_id,
+                'description' => 'تصنيف الإحالة: '.$reason.'. لا حجز ولا خصم محلي. تحقق من القيد الأصلي والعملة والجهة المنفذة، واطلب استرداداً موثقاً من المزود إن كان مدعوماً. لا تسجل نجاح الاسترداد دون قيد مثبت.',
+            ]);
+        }, 3);
+
+        return $this->ok(['ticket' => ['id' => $ticket->id, 'number' => $ticket->ticket_number, 'status' => $ticket->status]],
+            'CLAIM_REFERRED', 'أُحيل البلاغ للتحقيق المختص برقم '.$ticket->ticket_number.' دون تحريك الأموال.');
     }
 
     public function addWrongTransferEvidence(Request $request, string $ulid): JsonResponse
@@ -1613,6 +1659,7 @@ class SupportConsoleController extends Controller
                 ? app(\App\Services\WrongTransferRecoveryService::class)->decisionPreview($c) : null,
             'evidence' => app(\App\Services\WrongTransferRecoveryService::class)->evidence($c),
             'notices' => app(\App\Services\WrongTransferNoticeService::class)->history($c),
+            'notice_window' => app(\App\Services\WrongTransferNoticeService::class)->responseWindow($c),
             'protection' => app(\App\Services\WrongTransferProtectionService::class)->snapshot($c),
             'abuse' => app(\App\Services\WrongTransferAbuseService::class)->current((int) $c->claimant_user_id),
             'risk_score' => (int) $c->risk_score,

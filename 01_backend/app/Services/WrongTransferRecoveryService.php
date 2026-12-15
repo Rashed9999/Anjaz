@@ -536,7 +536,8 @@ class WrongTransferRecoveryService
             (int) $claim->claimant_user_id, (int) $claim->recipient_user_id, $claim->status,
             (string) $claim->amount, $held, (string) $claim->recovered_amount,
             $claim->hold_expires_at?->toISOString(), array_map(fn ($row) => $row->id, $this->evidence($claim)),
-            app(WrongTransferProtectionService::class)->snapshot($claim)];
+            app(WrongTransferProtectionService::class)->snapshot($claim),
+            app(WrongTransferNoticeService::class)->responseWindow($claim)];
         return ['recover_now' => $held, 'remaining_after' => $remaining,
             'token' => hash('sha256', json_encode($snapshot, JSON_THROW_ON_ERROR))];
     }
@@ -544,6 +545,9 @@ class WrongTransferRecoveryService
     public function resolve(WrongTransferClaim $claim, ?int $adminId = null, string $note = '',
         ?string $previewToken = null, ?User $owner = null, ?string $ownerFingerprint = null): WrongTransferClaim
     {
+        if ($adminId === null) {
+            throw new \DomainException('يلزم قرار إداري موثق؛ لا استرداد بهوية نظام مجهولة.');
+        }
         if (! in_array($claim->status, WrongTransferClaim::LIVE, true)) {
             throw new \RuntimeException('الدعوى محسومةٌ سلفاً ('.$claim->status.').');
         }
@@ -583,8 +587,9 @@ class WrongTransferRecoveryService
             }
             app(WrongTransferProtectionService::class)->assertNoPendingObjection($claim);
             if ($adminId !== null) {
-                if (!$claim->created_at || $claim->created_at->copy()->addHours(24)->isFuture()) {
-                    throw new \DomainException('يجب إتاحة 24 ساعة على الأقل للمستلم للاعتراض قبل القرار الإداري.');
+                $window = app(WrongTransferNoticeService::class)->responseWindow($claim);
+                if (!$window['elapsed']) {
+                    throw new \DomainException('يلزم إقرار المستلم بالإشعار وإتاحة 24 ساعة للاعتراض؛ لا تمديد تلقائي للحجز.');
                 }
                 $actor = User::findOrFail($adminId);
                 if (!$actor->hasPlatformPermission('platform.disputes.decide') || in_array($adminId, [(int) $claim->claimant_user_id, (int) $claim->recipient_user_id], true)) {
@@ -717,6 +722,101 @@ class WrongTransferRecoveryService
     // ═════════════════════════════════════════════════════════════════
     // الداخليّات
     // ═════════════════════════════════════════════════════════════════
+
+    /**
+     * One immediate recipient-initiated settlement, not a future mandate.
+     * Financial guards, refund ceiling and the claim/ledger update are atomic.
+     */
+    public function settleVoluntarily(WrongTransferClaim $claim, User $payer, string $amount, string $expectedDue, string $pin, string $requestKey): array
+    {
+        foreach ([$amount, $expectedDue] as $value) {
+            if (!preg_match('/^\d{1,16}(\.\d{1,4})?$/D', $value)) throw new \DomainException('مبلغ غير صالح.');
+        }
+        if (!preg_match('/^[A-Za-z0-9_-]{16,128}$/D', $requestKey)) throw new \DomainException('مفتاح العملية غير صالح.');
+        $amount = MoneyService::normalize($amount);
+        if (!MoneyService::isPositive($amount) || (int) $payer->id !== (int) $claim->recipient_user_id
+            || (int) $payer->type !== CUSTOMER_TYPE || !$payer->is_active) {
+            throw new \DomainException('السداد متاح للمستلم صاحب الحساب فقط.');
+        }
+        // The PIN failure counter must survive a refused payment.
+        $pinFingerprint = DB::transaction(function () use ($payer, $pin) {
+            $fresh = User::whereKey($payer->id)->lockForUpdate()->firstOrFail();
+            if (!$fresh->is_active || empty($fresh->transaction_pin) || $fresh->requires_pin_setup
+                || !\App\CentralLogics\Helpers::pin_check($fresh->id, $pin)) return null;
+            return (string) $fresh->transaction_pin;
+        });
+        if ($pinFingerprint === null) throw new \DomainException('تعذر التحقق من رمز المعاملات.');
+        $this->screenAml((int) $payer->id, (int) $claim->claimant_user_id, SEND_MONEY, $amount);
+
+        return DB::transaction(function () use ($claim, $payer, $amount, $expectedDue, $requestKey, $pinFingerprint) {
+            Transaction::where('transaction_id', $claim->transaction_id)->lockForUpdate()->firstOrFail();
+            $claim = WrongTransferClaim::whereKey($claim->id)->lockForUpdate()->firstOrFail();
+            $from = (int) $claim->recipient_user_id;
+            $to = (int) $claim->claimant_user_id;
+            if ($from !== (int) $payer->id || $from === $to) throw new \DomainException('طرف السداد غير صالح.');
+            $ledgerKey = 'wtc_vol_'.hash('sha256', $claim->claim_ulid.'|'.$from.'|'.$requestKey);
+            $posted = \App\Models\Ledger\LedgerJournalEntry::where('idempotency_key', $ledgerKey)->first();
+            if ($posted) {
+                if ($posted->status !== 'posted' || $posted->source_type !== 'wrong_transfer_receivable'
+                    || $posted->source_id !== $claim->claim_ulid || !MoneyService::eq($posted->total_amount, $amount)
+                    || !MoneyService::eq((string) ($posted->metadata['expected_due'] ?? '0'), $expectedDue)) {
+                    throw new \DomainException('مفتاح السداد مستخدم ببيانات مختلفة.');
+                }
+                return ['reference' => $posted->entry_ulid, 'amount' => $amount, 'outstanding' => $claim->outstanding()];
+            }
+            if ($claim->status !== WrongTransferClaim::RECOVERED
+                || !MoneyService::eq($claim->outstanding(), $expectedDue)
+                || MoneyService::compare($amount, $claim->outstanding()) > 0) {
+                throw new \DomainException('تغيّرت الذمة أو تجاوز المبلغ المتبقي؛ أعد المعاينة.');
+            }
+            app(WrongTransferProtectionService::class)->assertNoPendingObjection($claim);
+            $users = User::whereIn('id', [$from, $to])->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+            $sender = $users->get($from); $receiver = $users->get($to);
+            if (!$sender || !$receiver || !$sender->is_active || !$receiver->is_active
+                || (int) $sender->type !== CUSTOMER_TYPE || (int) $receiver->type !== CUSTOMER_TYPE
+                || !hash_equals($pinFingerprint, (string) $sender->transaction_pin)
+                || $sender->requires_pin_setup || $sender->pin_locked_until?->isFuture()) {
+                throw new \DomainException('تغيرت أهلية الحساب؛ أعد التحقق.');
+            }
+            $this->assertFinancialEligibility($from, 'send_money');
+            $this->assertIndividualCustomerTransactionAllowed($from, $amount, 'send_money');
+            $this->assertIndividualCustomerCanReceive($to, $amount);
+            $kinds = app(RecipientVerificationService::class);
+            $kinds->assertSendableKind($sender);
+            $kinds->assertReceivableKind($receiver);
+            app(ServiceControlRegistry::class)->assertAdmissionOpen(ServiceControlRegistry::SEND_MONEY, ServiceControlRegistry::SHARED);
+            $this->guard()->lockWalletsOrdered([$from, $to]);
+            $this->assertBaseCurrency((string) $claim->transaction_id);
+            if (!$this->originalCredit((string) $claim->transaction_id, $to, $from, (string) $claim->amount)) {
+                throw new \DomainException('تعذر إثبات التحويل الأصلي وعملته.');
+            }
+            $invariant = app(\App\Services\Ledger\TransactionRefundInvariant::class);
+            if ($invariant->hasRecoveryFromOtherPath((string) $claim->transaction_id, 'wrong_transfer_recovery')) {
+                throw new \DomainException('يوجد استرداد من مسار آخر.');
+            }
+            $invariant->assertRoomFor((string) $claim->transaction_id, $amount);
+            \App\Models\TransactionLimit::consumeCustomerTransfer($from, $amount);
+            $this->guard()->debit($from, $amount, 'wrong_transfer_voluntary:'.$claim->claim_ulid);
+            $this->guard()->credit($to, $amount, 'wrong_transfer_voluntary:'.$claim->claim_ulid);
+            $this->recordBothSides($claim, $amount, 'سداد اختياري لتحويل خاطئ');
+            $this->ledgerTransfer($from, $to, $amount, 'wrong_transfer_receivable',
+                $claim->claim_ulid, 'سداد اختياري لتحويل خاطئ', $ledgerKey,
+                ['voluntary' => true, 'payer_id' => $from, 'expected_due' => MoneyService::normalize($expectedDue)]);
+            $receipt = \App\Models\Ledger\LedgerJournalEntry::where('idempotency_key', $ledgerKey)->firstOrFail();
+            $claim->receivable_settled = MoneyService::add($claim->receivable_settled, $amount);
+            $claim->recovered_amount = MoneyService::add($claim->recovered_amount, $amount);
+            $claim->save();
+            $this->audit()->recordCritical([
+                'actor_type' => 'user', 'actor_user_id' => $from,
+                'subject_type' => 'wrong_transfer_claim', 'subject_id' => $claim->claim_ulid,
+                'action' => 'WRONG_TRANSFER_VOLUNTARY_SETTLEMENT', 'decision_code' => 'POSTED',
+                'transaction_id' => $claim->transaction_id, 'severity' => 'notice',
+                'context' => ['amount' => $amount, 'reference' => $receipt->entry_ulid, 'outstanding' => $claim->outstanding()],
+            ]);
+            app(WrongTransferNoticeService::class)->both($claim, 'voluntary_settlement', $amount);
+            return ['reference' => $receipt->entry_ulid, 'amount' => $amount, 'outstanding' => $claim->outstanding()];
+        }, 3);
+    }
 
     /** يصرف المحجوزَ من المستلِم ويُضيفه للمدّعي — بقيدٍ مزدوجٍ وسجلَّي عمليّة. */
     private function moveHeldToClaimant(WrongTransferClaim $claim, string $held): void

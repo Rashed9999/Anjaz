@@ -305,6 +305,8 @@ class NightlyReconciliationAuditFixTest extends TestCase
         );
         $recovery = app(WrongTransferRecoveryService::class);
         $recovery->addEvidence($claim, $admin->fresh(), $evidence->vault_ulid, 'ثبت خطأ التحويل في بيانات الاختبار');
+        $notices = app(\App\Services\WrongTransferNoticeService::class);
+        $notices->acknowledge($claim, $wrongRecipient, (int) $notices->responseWindow($claim)['notice_id']);
         $this->travel(25)->hours();
         $recovery->resolve($claim->fresh(), $admin->id, 'حسم الدعوى لصالح المدعي');
         $this->assertSame('0.0000', $this->ledgerBalance('WRONG_TRANSFER_HOLD'));

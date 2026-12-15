@@ -15,10 +15,11 @@ Remaining conditions for automatic collection (not satisfied by this patch):
   never replenish it. Missing/ambiguous evidence or ledger mismatch means no hold.
   Legacy unproven holds may be released but not captured. This is a technical
   lower bound, not legal approval or universal source-of-funds classification.
-- The 24-hour minimum response opportunity is not proof of delivery or a
-  statutory deadline. Local legal review of holds, notice, objections, time
-  limits, reversal, privacy and retention remains necessary.
-- Foreign-currency and external transfers need authoritative ledger currency,
-  provider recall and reconciliation. Specialist routing remains pending.
+- Explicit recipient acknowledgment of the latest actionable notice (not read-all or
+  provider acceptance) starts a 24-hour response window. No automatic hold extension.
+  This is recorded evidence, not legal service or approval. Local legal review remains necessary.
+- One-time voluntary settlement now requires recipient authentication, PIN, exact outstanding
+  amount, idempotency and the ordinary transfer safeguards. No automatic collection mandate.
+- Unsupported currency/type and misclassified claims are referred to a persistent support ticket linked to the original local transaction, without moving funds. Actual external provider recall still requires a verified provider API, contractual authority and reconciliation; no provider operation is simulated.
 - Verify authenticated Flutter/backend journeys, notification delivery and
   real production configuration before public financial launch.

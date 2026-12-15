@@ -23,16 +23,17 @@ final class WrongTransferNoticeService
             [$title, $body] = match ($event) {
                 'opened' => ['فتح مطالبة تحويل خاطئ', 'فُتحت مطالبة للتحقيق. المبلغ المحجوز احترازياً: '.$amount.' ريال. لا يعني الحجز ثبوت المطالبة.'],
                 'resolved' => ['قرار مطالبة تحويل خاطئ', ($sender ? 'أضيف إلى محفظتك ' : 'خُصم من محجوز محفظتك ').$amount.' ريال بعد اعتماد المطالبة. الذمة المتبقية: '.$due.' ريال.'],
+                'voluntary_settlement' => ['سداد اختياري لمطالبة تحويل خاطئ', ($sender ? 'أضيف إلى محفظتك ' : 'سددت باختيارك ').$amount.' ريال. المتبقي: '.$due.' ريال.'],
                 'collected' => ['تحصيل ذمة تحويل خاطئ', ($sender ? 'أضيف إلى محفظتك ' : 'اقتُطع من رصيدك ').$amount.' ريال لتسوية المطالبة. الذمة المتبقية: '.$due.' ريال.'],
                 'expired' => ['انتهاء مهلة المطالبة', 'انتهت مهلة الحجز دون اعتماد الاسترداد. المبلغ المحرر للمستلم: '.$amount.' ريال.'],
                 'objection' => ['اعتراض على المطالبة', 'سُجل اعتراض وأوقف التحصيل الآلي حتى المراجعة.'],
-                'objection_reviewed' => ['مراجعة اعتراض', 'تمت مراجعة الاعتراض. لا يستأنف التحصيل دون تفويض جديد.'],
+                'objection_reviewed' => ['مراجعة اعتراض', 'تمت مراجعة الاعتراض. التحصيل الآلي غير متاح؛ يمكنك مراجعة القرار أو السداد اختيارياً.'],
                 'collection_paused' => ['إيقاف التحصيل', 'أوقف التحصيل الآلي. الذمة المسجلة لا تتغير.'],
                 'collection_authorized' => ['تفويض تحصيل', 'سُجل تفويض تحصيل محدود قابل للإلغاء.'],
                 'rejected' => ['رفض مطالبة تحويل خاطئ', 'رُفضت المطالبة. المبلغ المحرر للمستلم: '.$amount.' ريال.'],
                 default => throw new \LogicException('Unknown claim notice event'),
             };
-            if (in_array($event, ['resolved', 'collected'], true) && MoneyService::compare($due, '0') === 0) {
+            if (in_array($event, ['resolved', 'collected', 'voluntary_settlement'], true) && MoneyService::compare($due, '0') === 0) {
                 $body .= ' اكتمل الاسترداد ولا توجد ذمة متبقية.';
             }
             $this->send($claim, $party, $event, $title, $body, $amount);
@@ -53,6 +54,50 @@ final class WrongTransferNoticeService
     {
         return AmialNotification::where('type', self::TYPE)->where('data->claim_ulid', $claim->claim_ulid)
             ->whereIn('user_id', [$claim->claimant_user_id, $claim->recipient_user_id]);
+    }
+
+    /** An explicit acknowledgment is distinct from read-all and provider acceptance. */
+    public function responseWindow(WrongTransferClaim $claim): array
+    {
+        $notice = $this->query($claim)->where('user_id', $claim->recipient_user_id)
+            ->whereIn('data->event', ['opened', 'objection_reviewed'])->latest('id')->first();
+        $ack = $notice ? DB::table('wrong_transfer_notice_acknowledgments')
+            ->where('notification_id', $notice->id)->where('claim_id', $claim->id)
+            ->where('user_id', $claim->recipient_user_id)->first() : null;
+        $until = $ack ? \Illuminate\Support\Carbon::parse($ack->acknowledged_at)->addHours(24) : null;
+
+        return ['notice_id' => $notice?->id, 'title' => $notice?->title, 'body' => $notice?->body,
+            'acknowledged_at' => $ack?->acknowledged_at,
+            'response_until' => $until?->toISOString(), 'elapsed' => $until !== null && $until->lte(now())];
+    }
+
+    public function acknowledge(WrongTransferClaim $claim, User $recipient, int $noticeId): array
+    {
+        return DB::transaction(function () use ($claim, $recipient, $noticeId) {
+            $claim = WrongTransferClaim::whereKey($claim->id)->lockForUpdate()->firstOrFail();
+            if ((int) $claim->recipient_user_id !== (int) $recipient->id
+                || !in_array($claim->status, WrongTransferClaim::LIVE, true)
+                || !$claim->hold_expires_at || $claim->hold_expires_at->lte(now())) {
+                throw new \DomainException('لا يمكن تسجيل الإقرار لهذه المطالبة.');
+            }
+            $window = $this->responseWindow($claim);
+            if ((int) $window['notice_id'] !== $noticeId || !$window['notice_id']) {
+                throw new \DomainException('تغير الإشعار؛ أعد فتح المطالبة.');
+            }
+            if ($window['acknowledged_at'] === null) {
+                DB::table('wrong_transfer_notice_acknowledgments')->insert([
+                    'notification_id' => $noticeId, 'claim_id' => $claim->id,
+                    'user_id' => $recipient->id, 'acknowledged_at' => now(),
+                ]);
+                app(AuditService::class)->recordCritical([
+                    'actor_type' => 'user', 'actor_user_id' => $recipient->id,
+                    'subject_type' => 'wrong_transfer_claim', 'subject_id' => $claim->claim_ulid,
+                    'action' => 'WRONG_TRANSFER_NOTICE_ACKNOWLEDGED', 'decision_code' => 'ACKNOWLEDGED',
+                    'severity' => 'notice', 'context' => ['notification_id' => $noticeId],
+                ]);
+            }
+            return $this->responseWindow($claim);
+        }, 3);
     }
 
     private function latest(int $id)
