@@ -64,8 +64,11 @@ class OperatorRolesController extends Controller
         });
 
         $viewer = request()->user();
+        // The configured owner is not an employee role. Do not make owner
+        // controls depend on an RBAC role that the owner intentionally lacks.
+        $isPlatformOwner = $viewer && $viewer->isPlatformOwner();
         $canResetPins = $viewer
-            && $this->platformRoles->has($viewer, PlatformRoleService::ADMIN);
+            && ($isPlatformOwner || $this->platformRoles->has($viewer, PlatformRoleService::ADMIN));
 
         return view('admin-views.amial.ops.roles', [
             'roles' => $roles,
@@ -73,6 +76,7 @@ class OperatorRolesController extends Controller
             'all_permissions' => PlatformAccessTabs::allPermissions(),
             'operators' => $operators,
             'can_reset_pins' => $canResetPins,
+            'is_platform_owner' => (bool) $isPlatformOwner,
             'can_manage' => $viewer && $viewer->hasPlatformPermission('platform.staff.manage'),
             'current_user_id' => (int) ($viewer?->id ?? 0),
         ]);
