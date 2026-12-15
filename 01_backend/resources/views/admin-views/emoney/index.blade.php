@@ -30,6 +30,104 @@
         @endforeach
     </div>
 
+    {{-- ══════════════════════════════════════════════════════════════════
+         AMIAL-OWNER-CONTROL-360 · C — **دليلُ التمويل قبل خلق المال.**
+         الإصدارُ الفرديُّ المحروس كان يقبل مرجعًا نصّيًّا؛ والمرجعُ ليس
+         إثباتَ وصول الأموال. هنا يُسجَّل مستندُ التوريد، ويتحقّق منه مشرفٌ
+         آخر، ثم يُستهلك في معاملة الإصدار — لا يُستعمل مرّتين.
+         ══════════════════════════════════════════════════════════════════ --}}
+    <div class="card border-0 shadow-sm mb-4" style="border-radius:16px" data-testid="treasury-evidence">
+        <div class="card-header border-0 d-flex justify-content-between align-items-center">
+            <span class="fw-bold">📑 {{ translate('أدلّة تمويل الخزينة') }}</span>
+            <span class="badge badge-soft-warning">{{ translate('الإصدار الفردي المحروس يتطلب دليلًا معتمدًا') }}</span>
+        </div>
+        <div class="card-body">
+            <form method="POST" action="{{ route('admin.emoney.funding_evidence.store') }}" class="row g-2 mb-3">
+                @csrf
+                <div class="col-md-3">
+                    <label class="form-label small">{{ translate('المصدر') }}</label>
+                    <select name="funding_source" class="form-select" required>
+                        @foreach (\App\Services\PlatformTreasuryService::FUNDING_SOURCES as $key => $src)
+                            <option value="{{ $key }}">{{ $src['label'] }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small">{{ translate('مرجع سند التوريد') }}</label>
+                    <input name="reference" class="form-control" maxlength="120" required placeholder="BANK-2026-0001">
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small">{{ translate('المبلغ') }}</label>
+                    <input name="amount" type="number" step="0.01" min="0.01" class="form-control" required>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small">{{ translate('تاريخ الاستلام') }}</label>
+                    <input name="received_at" type="date" max="{{ now()->toDateString() }}" class="form-control" required>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small">{{ translate('بصمة المستند (SHA-256)') }}</label>
+                    <input name="document_hash" class="form-control" pattern="[a-fA-F0-9]{64}" required
+                           placeholder="64 hex">
+                </div>
+                <div class="col-md-10">
+                    <label class="form-label small">{{ translate('ملاحظات') }}</label>
+                    <input name="notes" class="form-control" maxlength="500" placeholder="{{ translate('كشف بنكي، إشعار تحويل، محضر تسليم…') }}">
+                </div>
+                <div class="col-md-2 d-flex align-items-end">
+                    <button class="btn btn-outline-primary w-100">{{ translate('تسجيل الدليل') }}</button>
+                </div>
+            </form>
+
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0">
+                    <thead><tr>
+                        <th>{{ translate('المرجع') }}</th><th>{{ translate('المصدر') }}</th>
+                        <th>{{ translate('المبلغ') }}</th><th>{{ translate('الحالة') }}</th>
+                        <th>{{ translate('سجّله') }}</th><th>{{ translate('تحقّق منه') }}</th>
+                        <th>{{ translate('إجراء') }}</th>
+                    </tr></thead>
+                    <tbody>
+                    @forelse ($fundingEvidence as $ev)
+                        <tr>
+                            <td class="text-monospace small">{{ $ev->reference }}</td>
+                            <td class="small">{{ \App\Services\PlatformTreasuryService::FUNDING_SOURCES[$ev->funding_source]['label'] ?? $ev->funding_source }}</td>
+                            <td class="fw-bold">{{ \App\CentralLogics\Helpers::set_symbol((float) $ev->amount) }} {{ $ev->currency }}</td>
+                            <td>
+                                @php($badge = ['pending'=>'warning','verified'=>'success','consumed'=>'secondary','rejected'=>'danger'][$ev->status] ?? 'secondary')
+                                <span class="badge bg-{{ $badge }}">{{ $ev->status }}</span>
+                            </td>
+                            <td class="small">{{ $ev->recorder?->f_name ?? '—' }}</td>
+                            <td class="small">{{ $ev->verifier?->f_name ?? '—' }}</td>
+                            <td style="min-width:260px">
+                                @if ($ev->status === 'pending')
+                                    <form method="POST" action="{{ route('admin.emoney.funding_evidence.verify', $ev->evidence_ulid) }}" class="d-flex gap-1 mb-1">
+                                        @csrf
+                                        <input name="reason" class="form-control form-control-sm" placeholder="{{ translate('سبب الاعتماد') }}" required minlength="5" maxlength="255">
+                                        <button class="btn btn-sm btn-success">{{ translate('اعتماد') }}</button>
+                                    </form>
+                                @endif
+                                @if (in_array($ev->status, ['pending','verified'], true))
+                                    <form method="POST" action="{{ route('admin.emoney.funding_evidence.reject', $ev->evidence_ulid) }}" class="d-flex gap-1">
+                                        @csrf
+                                        <input name="reason" class="form-control form-control-sm" placeholder="{{ translate('سبب الرفض') }}" required minlength="5" maxlength="255">
+                                        <button class="btn btn-sm btn-outline-danger">{{ translate('رفض') }}</button>
+                                    </form>
+                                @endif
+                                @if ($ev->status === 'consumed')
+                                    <small class="text-muted">{{ translate('استُهلك في إصدار') }} {{ $ev->consumed_entry_ulid }}</small>
+                                @endif
+                            </td>
+                        </tr>
+                    @empty
+                        <tr><td colspan="7" class="text-muted text-center py-3">{{ translate('لا أدلّة تمويل مسجّلة بعد.') }}</td></tr>
+                    @endforelse
+                    </tbody>
+                </table>
+            </div>
+            <div class="mt-2">{{ $fundingEvidence->links() }}</div>
+        </div>
+    </div>
+
     {{-- إنشاء رصيد المنصّة --}}
     <div class="row justify-content-center">
         <div class="col-lg-6">
@@ -76,6 +174,13 @@
                             <textarea name="reason" maxlength="500" class="form-control" rows="2" required
                                       placeholder="توريد نقد موثق إلى خزينة المنصة"></textarea>
                         </div>
+                        @if(auth('user')->user()?->isPlatformOwner() && app(\App\Services\OwnerGovernanceService::class)->allowsDirect())
+                            <div class="mb-3">
+                                <label class="form-label">رمز المصادقة للإصدار الفردي المحروس (اختياري)</label>
+                                <input type="password" name="owner_code" class="form-control" pattern="[0-9]{6}" maxlength="6" inputmode="numeric" autocomplete="one-time-code">
+                                <div class="form-text">إدخال الرمز يطلب ترحيلًا مباشرًا ضمن السقوف المعتمدة للعملية واليوم والمصدر فقط. تحقق من وصول التمويل والمرجع والمعاينة قبل الإرسال. لا يشمل التصحيح المحاسبي أو تسوية الوكيل. تركه فارغًا يبقي المسار المعتاد.</div>
+                            </div>
+                        @endif
                         <output id="issuance-impact" class="alert alert-info d-block" aria-live="polite"></output>
                         <button type="submit" class="btn w-100 text-white" style="background:var(--amial-primary)">
                             <i class="tio-add-circle"></i> {{ translate('سجّل طلب الإصدار') }}

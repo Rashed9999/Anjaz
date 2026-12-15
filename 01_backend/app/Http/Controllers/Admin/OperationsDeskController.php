@@ -165,6 +165,7 @@ final class OperationsDeskController extends Controller
         $data = $request->validate([
             'id'=>'nullable|integer|min:1','scope'=>'required|string|max:120',
             'revision'=>'required|integer|min:0','action'=>'required|in:pause,propose,approve,reject',
+            'owner_code'=>['nullable','string','regex:/^[0-9]{6}$/D'],
             'reason'=>'required|string|min:8|max:240','cap'=>['nullable','regex:/^[0-9]{1,12}(\.[0-9]{1,4})?$/'],
             'daily'=>['nullable','regex:/^[0-9]{1,12}(\.[0-9]{1,4})?$/'],
             'opens'=>'nullable|required_with:closes|date_format:H:i','closes'=>'nullable|required_with:opens|date_format:H:i|different:opens',
@@ -185,7 +186,21 @@ final class OperationsDeskController extends Controller
         $values = $data['action'] === 'pause'
             ? ($kind === 'escrow' ? ['until'=>$data['until']] : [])
             : ['paused'=>false] + array_filter($request->only($fields),fn ($value)=>$value!==null);
-        OperationControl::change($scope,auth('user')->user(),(int)$data['revision'],$data['action'],$data['reason'],$values);
+        $actor = auth('user')->user();
+        $proof = null;
+        try {
+            if (!empty($data['owner_code'])) {
+                abort_unless($data['action'] === 'reject',403);
+                $row = DB::table('operation_controls')->useWritePdo()->where('scope',$scope)->first();
+                abort_unless($row && $row->proposal !== null,422);
+                $proof = app(\App\Services\OwnerDirectiveService::class)->verifyAction(
+                    $actor,'operation.reject.'.$kind,$data['owner_code'],$data['reason'],
+                    OperationControl::decisionSubject($scope,$row));
+            }
+            OperationControl::change($scope,$actor,(int)$data['revision'],$data['action'],$data['reason'],$values,$proof);
+        } catch (\DomainException $e) {
+            throw ValidationException::withMessages(['action'=>'تعذّر التحقق من قرار المالك أو تغيّرت السياسة.']);
+        }
         return back()->with('success','حُفظ القرار. تظل السياسة السابقة نافذة حتى اعتماد أي مقترح جديد.');
     }
 

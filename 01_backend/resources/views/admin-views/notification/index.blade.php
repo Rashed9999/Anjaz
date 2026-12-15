@@ -74,7 +74,19 @@
                                             {{ $notification->title }}<br>
                                             <small class="text-muted">{{ \Illuminate\Support\Str::limit($notification->description, 50) }}</small>
                                         </td>
-                                        <td><span class="badge bg-soft-info text-info">{{ translate($notification->receiver ?? 'all') }}</span></td>
+                                        <td>
+                                            <span class="badge bg-soft-info text-info">{{ translate($notification->receiver ?? 'all') }}</span>
+                                            {{-- AMIAL-OWNER-CONTROL-360 · K — حالة الإرسال تُرى، فلا يُحفظ ويُظنّ أنه أُرسل --}}
+                                            <div class="small text-muted mt-1">
+                                                @if((int) $notification->send_count > 0)
+                                                    {{ translate('أُرسل') }} {{ (int) $notification->send_count }}×
+                                                    — {{ $notification->last_send_result === 'accepted' ? translate('قُبل') : translate('رُفض') }}
+                                                    @if($notification->sent_at) · {{ $notification->sent_at->format('Y-m-d H:i') }} @endif
+                                                @else
+                                                    {{ translate('لم يُرسل بعد') }}
+                                                @endif
+                                            </div>
+                                        </td>
                                         <td>
                                             <button type="button"
                                                onclick="notifToggle('{{ route('admin.notification.status', ['id' => $notification->id, 'status' => $notification->status ? 0 : 1]) }}')"
@@ -85,6 +97,12 @@
                                         <td>
                                             <a href="{{ route('admin.notification.edit', ['id' => $notification->id]) }}"
                                                class="btn btn-sm btn-outline-primary"><i class="tio-edit"></i></a>
+                                            <form method="POST" action="{{ route('admin.notification.resend', ['id' => $notification->id]) }}" class="d-inline"
+                                                  onsubmit="const r = prompt('سبب إعادة الإرسال (5 أحرف على الأقل)'); if (!r || r.trim().length < 5) { return false; } this.querySelector('[name=reason]').value = r.trim(); return confirm('إعادة الإرسال إلى كل الجمهور المستهدف؟');">
+                                                @csrf
+                                                <input type="hidden" name="reason">
+                                                <button class="btn btn-sm btn-outline-warning" title="{{ translate('إعادة إرسال') }}"><i class="tio-send"></i></button>
+                                            </form>
                                             <form method="POST" action="{{ route('admin.notification.delete', ['id' => $notification->id]) }}" class="d-inline"
                                                   onsubmit="return confirm('{{ translate('حذف هذا الإشعار؟') }}')">
                                                 @csrf @method('DELETE')

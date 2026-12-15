@@ -117,6 +117,15 @@ class DisputeController extends Controller
                             ->where('source_id',$dispute->trx_id)->lockForUpdate()->first()) {
                         throw new \DomainException('العملية الأصلية غير مطابقة أو سبق رد المبلغ. راجع القيود.');
                     }
+
+                    // AMIAL-OWNER-CONTROL-360 · P0-B — **السقف على العمليّة لا على المسار.**
+                    // دعوى تحويلٍ خاطئٍ تقيد بمفتاح `claim_ulid`، فلا يراها فحصُ
+                    // `dispute_resolution` أعلاه؛ فيُسأل الحارسُ الموحَّد قبل أيّ ردّ.
+                    app(\App\Services\Ledger\TransactionRefundInvariant::class)->assertRoomFor(
+                        (string) $dispute->trx_id,
+                        (string) $dispute->getRawOriginal('amount'),
+                        isset($original->currency) ? (string) $original->currency : null,
+                    );
                 }
                 $dispute->status = $request->status;
                 if ($request->status === 'denied') {

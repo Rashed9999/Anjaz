@@ -22,24 +22,33 @@ class CharityService
         private readonly AuditService $audit,
     ) {}
 
-    /** Verify outside the financial transaction so failed attempts remain recorded. */
-    private function ownerApprovalFingerprint(User $actor, ?string $code, ?string $reason): ?string
+    /** Bind the owner decision to the exact stored object; never persist the proof. */
+    private function ownerSubject(CharityOrganization|CharityCampaign $subject): array
+    {
+        $attributes = $subject->getRawOriginal();
+        ksort($attributes);
+        return ['id'=>(int)$subject->id, 'snapshot'=>hash('sha256', json_encode($attributes, JSON_THROW_ON_ERROR))];
+    }
+
+    private function ownerApprovalFingerprint(User $actor, string $action, CharityOrganization|CharityCampaign $subject, ?string $code, ?string $reason): ?string
     {
         if ($code === null) return null;
         try {
-            return app(OwnerDirectiveService::class)->verify($actor, 'platform.approvals.decide', $code, (string) $reason);
+            return app(OwnerDirectiveService::class)->verifyAction($actor, $action, $code, (string)$reason, $this->ownerSubject($subject));
         } catch (\DomainException $e) {
             throw new \RuntimeException('تعذّر التحقق من قرار المالك أو رمز المصادقة', 0, $e);
         }
     }
 
-    private function assertOwnerApproval(User $actor, ?string $fingerprint): bool
+    private function assertOwnerApproval(User $actor, string $action, CharityOrganization|CharityCampaign $subject, ?string $reason, ?string $fingerprint): bool
     {
         if ($fingerprint === null) return false;
         try {
-            app(OwnerDirectiveService::class)->assertCurrent($actor, 'platform.approvals.decide', $fingerprint);
+            app(FourEyesService::class)->assertRegisteredDecision(
+                [$subject->created_by_admin_id], $actor, $action, (string)$reason, $this->ownerSubject($subject), $fingerprint
+            );
         } catch (\DomainException $e) {
-            throw new \RuntimeException('تعذّر التحقق من صلاحية المالك', 0, $e);
+            throw new \RuntimeException('تعذّر التحقق من صلاحية المالك أو تغيّرت بيانات الطلب', 0, $e);
         }
         return true;
     }
@@ -74,10 +83,11 @@ class CharityService
 
     public function verifyOrganization(CharityOrganization $org, User $admin, ?string $ownerCode = null, ?string $reason = null): CharityOrganization
     {
-        $fingerprint = $this->ownerApprovalFingerprint($admin, $ownerCode, $reason);
-        $updated = DB::transaction(function () use ($org, $admin, $fingerprint, $reason) {
+        $action = 'charity.verify.organization';
+        $fingerprint = $this->ownerApprovalFingerprint($admin, $action, $org, $ownerCode, $reason);
+        $updated = DB::transaction(function () use ($org, $admin, $fingerprint, $reason, $action) {
             $org = CharityOrganization::whereKey($org->id)->lockForUpdate()->firstOrFail();
-            $owner = $this->assertOwnerApproval($admin, $fingerprint);
+            $owner = $this->assertOwnerApproval($admin, $action, $org, $reason, $fingerprint);
             if (!$owner && $org->created_by_admin_id && (int) $org->created_by_admin_id === (int) $admin->id) {
                 throw new \RuntimeException('لا يجوز لمن أنشأ الجمعية اعتمادها بنفسه');
             }
@@ -98,7 +108,7 @@ class CharityService
                 'decision_code' => 'VERIFIED',
                 'reason' => $owner ? trim($reason) : null,
                 'severity' => 'info',
-                'context' => ['owner_directive' => $owner],
+                'context' => ['owner_directive' => $owner, 'action_key'=>$action, 'execution_mode'=>$owner ? 'owner_direct' : 'independent'],
             ]);
             return $org;
         });
@@ -222,15 +232,19 @@ class CharityService
 
     public function approveCampaign(CharityCampaign $campaign, User $admin, ?string $ownerCode = null, ?string $reason = null): CharityCampaign
     {
-        $fingerprint = $this->ownerApprovalFingerprint($admin, $ownerCode, $reason);
-        $updated = DB::transaction(function () use ($campaign, $admin, $fingerprint, $reason) {
+        $action = 'charity.approve.campaign';
+        $fingerprint = $this->ownerApprovalFingerprint($admin, $action, $campaign, $ownerCode, $reason);
+        $updated = DB::transaction(function () use ($campaign, $admin, $fingerprint, $reason, $action) {
+            $org = CharityOrganization::whereKey($campaign->org_id)->lockForUpdate()->first();
             $campaign = CharityCampaign::whereKey($campaign->id)->lockForUpdate()->firstOrFail();
-            $owner = $this->assertOwnerApproval($admin, $fingerprint);
+            if (!$org || (int)$org->id !== (int)$campaign->org_id) {
+                throw new \RuntimeException('تغيّرت الجمعية المرتبطة بالحملة');
+            }
+            $owner = $this->assertOwnerApproval($admin, $action, $campaign, $reason, $fingerprint);
             if (!$owner && $campaign->created_by_admin_id && (int) $campaign->created_by_admin_id === (int) $admin->id) {
                 throw new \RuntimeException('لا يجوز لمن أنشأ الحملة اعتمادها بنفسه');
             }
-            $org = CharityOrganization::whereKey($campaign->org_id)->lockForUpdate()->first();
-            if (!$org || !$org->isVerified()) {
+            if (!$org->isVerified()) {
                 throw new \RuntimeException('لا يمكن اعتماد حملة لجمعية غير موثّقة');
             }
             if (!in_array($campaign->status, ['pending_approval', 'paused'], true)) {
@@ -252,7 +266,7 @@ class CharityService
                 'action' => 'CHARITY_CAMPAIGN_APPROVED',
                 'decision_code' => 'ACTIVE',
                 'reason' => $owner ? trim($reason) : null,
-                'context' => ['owner_directive' => $owner],
+                'context' => ['owner_directive' => $owner, 'action_key'=>$action, 'execution_mode'=>$owner ? 'owner_direct' : 'independent'],
                 'severity' => 'info',
             ]);
 
@@ -338,6 +352,403 @@ class CharityService
                 $org->save();
             }
         });
+    }
+
+    // ============================================================
+    // دورة حياة الحملة — الرفض والإلغاء والإغلاق والأرشفة
+    //
+    // AMIAL-OWNER-CONTROL-360: كانت الحملةُ تُنشأ وتُعتمد وتُوقَف وتُحذف
+    // فقط. فحملةٌ معلّقةٌ لا تُرفض إلا بحذفها، وهذا يمحو سببَ الرفض؛
+    // وحملةٌ بلغت هدفها تبقى «نشطة» إلى الأبد، فلا يفرّق التقريرُ بين
+    // ما انتهى وما ما زال يجمع. ولا يُحذف هنا شيءٌ من التبرعات أو
+    // الإيصالات أو القيود: الإلغاءُ يُغلق بابَ التبرّع ولا يمحو تاريخه.
+    // ============================================================
+
+    /**
+     * تعديل حملةٍ قائمة — **مسودةً وحدها.**
+     *
+     * AMIAL-OWNER-CONTROL-360 · F: لم يكن في المشروع إجراءُ تعديلٍ لحملةٍ
+     * قائمة إطلاقًا؛ فمن أخطأ في مبلغٍ أو عنوانٍ قبل الإرسال لا يملك إلّا
+     * حذفَ المسودة وإعادةَ إنشائها — فيضيع رقمُها ورابطُها وسجلُّها.
+     *
+     * والمسودةُ وحدها تُعدَّل: بعد الإرسال للاعتماد صار للمبلغ والجهة
+     * أثرٌ يُراجَع، وتعديلُه صامتًا يهدم معنى الاعتماد. ومن أراد تغييرًا
+     * بعد الإرسال أعاده للتصحيح ثم عدّل.
+     *
+     * وكلُّ تغييرٍ يُكتب في التدقيق **قبل/بعد** للحقول التي مُسّت — لا
+     * «عُدّلت الحملة».
+     */
+    public function updateCampaign(CharityCampaign $campaign, array $data, User $admin, ?string $ownerCode = null): CharityCampaign
+    {
+        $action = 'charity.edit.campaign';
+        $editable = [
+            'category_id', 'title_ar', 'description_ar', 'story_md', 'location_ar',
+            'target_amount', 'beneficiary_count', 'beneficiary_description_ar',
+            'cover_image_url', 'start_at', 'deadline_at', 'is_urgent',
+        ];
+
+        $changes = array_intersect_key($data, array_flip($editable));
+        if ($changes === []) {
+            throw new \RuntimeException('لا حقولَ قابلةً للتعديل في الطلب');
+        }
+
+        $reason = trim((string) ($data['reason'] ?? 'تعديل مسودة الحملة'));
+        $fingerprint = $this->ownerApprovalFingerprint($admin, $action, $campaign, $ownerCode, $reason);
+
+        $updated = DB::transaction(function () use ($campaign, $admin, $changes, $reason, $action, $fingerprint) {
+            $locked = CharityCampaign::whereKey($campaign->id)->lockForUpdate()->firstOrFail();
+
+            if ($locked->status !== 'draft') {
+                throw new \RuntimeException('تُعدَّل المسودة وحدها؛ أعِد الحملة للتصحيح أو أنشئ نسخةً جديدة');
+            }
+
+            $org = CharityOrganization::whereKey($locked->org_id)->lockForUpdate()->firstOrFail();
+            if (! $org->isVerified()) {
+                throw new \RuntimeException('الجمعية غير موثقة — لا تعديل');
+            }
+
+            if (array_key_exists('target_amount', $changes)
+                && bccomp((string) $changes['target_amount'], '0', 4) <= 0) {
+                throw new \RuntimeException('الهدف يجب أن يكون أكبر من صفر');
+            }
+            if (array_key_exists('deadline_at', $changes) && $changes['deadline_at'] !== null
+                && \Illuminate\Support\Carbon::parse($changes['deadline_at'])->isPast()) {
+                throw new \RuntimeException('أجلُ الحملة في الماضي — اختر تاريخًا قادمًا');
+            }
+
+            $owner = $this->assertOwnerApproval($admin, $action, $locked, $reason, $fingerprint);
+
+            $before = [];
+            $after = [];
+            foreach ($changes as $field => $value) {
+                $old = $locked->getAttribute($field);
+                if ((string) $old === (string) $value) {
+                    continue;
+                }
+                $before[$field] = is_scalar($old) || $old === null ? $old : (string) $old;
+                $after[$field] = $value;
+            }
+
+            if ($after === []) {
+                return $locked; // لا شيءَ تغيّر — ولا سطرَ تدقيقٍ لضجيج.
+            }
+
+            $locked->update($after);
+
+            $this->audit->recordCritical([
+                'actor_type' => 'admin',
+                'actor_user_id' => $admin->id,
+                'subject_type' => 'charity_campaign',
+                'subject_id' => (string) $locked->id,
+                'action' => 'CHARITY_CAMPAIGN_EDITED',
+                'decision_code' => 'DRAFT_EDITED',
+                'reason' => mb_substr($reason, 0, 255),
+                'context' => [
+                    'action_key' => $action,
+                    'execution_mode' => $owner ? 'owner_direct' : 'independent',
+                    'before' => $before,
+                    'after' => $after,
+                ],
+                'severity' => 'info',
+            ]);
+
+            return $locked;
+        }, 3);
+
+        $campaign->setRawAttributes($updated->getAttributes(), true);
+
+        return $campaign;
+    }
+
+    /**
+     * إعادة حملةٍ مرفوضة إلى مسودةٍ للتصحيح.
+     *
+     * AMIAL-OWNER-CONTROL-360 · F: «إعادة للتصحيح» طورٌ في دورة الحياة،
+     * وليس رحمةً. فحملةٌ رُفضت لخطأٍ في وصفٍ أو أجلٍ لا تُحذف ولا تبقى
+     * مرفوضةً أبدًا: تُعاد مسودةً، فيُصحّح ما رُفض ثم تُرسَل من جديد.
+     * وتبقى في السجلّ واقعةُ الرفض الأولى — لا تُمحى بكتابةٍ فوقها.
+     */
+    public function reopenCampaign(CharityCampaign $campaign, User $admin, string $reason, ?string $ownerCode = null): CharityCampaign
+    {
+        $action = 'charity.reopen.campaign';
+        $reason = trim($reason);
+        if ($reason === '') {
+            throw new \RuntimeException('سبب إعادة الحملة للتصحيح مطلوب');
+        }
+
+        $fingerprint = $this->ownerApprovalFingerprint($admin, $action, $campaign, $ownerCode, $reason);
+
+        $updated = DB::transaction(function () use ($campaign, $admin, $reason, $action, $fingerprint) {
+            $locked = CharityCampaign::whereKey($campaign->id)->lockForUpdate()->firstOrFail();
+            if ($locked->status !== 'rejected') {
+                throw new \RuntimeException('تُعاد للتصحيح الحملةُ المرفوضة وحدها');
+            }
+
+            $org = CharityOrganization::whereKey($locked->org_id)->lockForUpdate()->firstOrFail();
+            if (! $org->isVerified()) {
+                throw new \RuntimeException('الجمعية غير موثقة — لا تُعاد حملتها للتصحيح');
+            }
+
+            $owner = $this->assertOwnerApproval($admin, $action, $locked, $reason, $fingerprint);
+            $previousReason = $locked->rejection_reason;
+
+            $locked->update([
+                'status' => 'draft',
+                'rejection_reason' => null,
+            ]);
+
+            $this->audit->recordCritical([
+                'actor_type' => 'admin',
+                'actor_user_id' => $admin->id,
+                'subject_type' => 'charity_campaign',
+                'subject_id' => (string) $locked->id,
+                'action' => 'CHARITY_CAMPAIGN_REOPENED',
+                'decision_code' => 'DRAFT',
+                'reason' => mb_substr($reason, 0, 255),
+                'context' => [
+                    'action_key' => $action,
+                    'execution_mode' => $owner ? 'owner_direct' : 'independent',
+                    'previous_rejection_reason' => $previousReason,
+                ],
+                'severity' => 'info',
+            ]);
+
+            return $locked;
+        }, 3);
+
+        $campaign->setRawAttributes($updated->getAttributes(), true);
+
+        return $campaign;
+    }
+
+    /**
+     * رفض حملةٍ معلّقة قبل اعتمادها.
+     *
+     * الرفضُ لا يمنح صلاحيةً ولا يمسّ مالًا: يُغلق المسار بسببٍ مكتوب،
+     * وتبقى الحملةُ في القاعدة ليراها صاحبُها ويعرف لماذا رُفضت.
+     */
+    public function rejectCampaign(CharityCampaign $campaign, User $admin, string $reason, ?string $ownerCode = null): CharityCampaign
+    {
+        $action = 'charity.reject.campaign';
+        $reason = trim($reason);
+        if ($reason === '') {
+            throw new \RuntimeException('سبب الرفض مطلوب');
+        }
+
+        $fingerprint = $this->ownerApprovalFingerprint($admin, $action, $campaign, $ownerCode, $reason);
+
+        $updated = DB::transaction(function () use ($campaign, $admin, $reason, $action, $fingerprint) {
+            $locked = CharityCampaign::whereKey($campaign->id)->lockForUpdate()->firstOrFail();
+            if ($locked->status !== 'pending_approval') {
+                throw new \RuntimeException('لا تُرفض إلا حملةٌ بانتظار الاعتماد');
+            }
+
+            $owner = $this->assertOwnerApproval($admin, $action, $locked, $reason, $fingerprint);
+
+            $locked->update([
+                'status' => 'rejected',
+                'rejection_reason' => mb_substr($reason, 0, 500),
+                'approved_by_admin_id' => null,
+                'approved_at' => null,
+            ]);
+
+            $this->audit->recordCritical([
+                'actor_type' => 'admin',
+                'actor_user_id' => $admin->id,
+                'subject_type' => 'charity_campaign',
+                'subject_id' => (string) $locked->id,
+                'action' => 'CHARITY_CAMPAIGN_REJECTED',
+                'decision_code' => 'REJECTED',
+                'reason' => mb_substr($reason, 0, 255),
+                'context' => [
+                    'action_key' => $action,
+                    'execution_mode' => $owner ? 'owner_direct' : 'independent',
+                    'owner_directive' => $owner,
+                    'previous_status' => 'pending_approval',
+                ],
+                'severity' => 'warning',
+            ]);
+
+            return $locked;
+        }, 3);
+
+        $campaign->setRawAttributes($updated->getAttributes(), true);
+
+        return $campaign;
+    }
+
+    /**
+     * إلغاء نهائي: يُغلق باب التبرّع ويُبقي كلّ ما جُمِع.
+     *
+     * **ولا يُستأنف بعده.** ومن يستأنف بعد إلغاءٍ نهائيّ يعيد فتح بابٍ
+     * أُغلق بقرار — فيُشترط للاستئناف حالُ `paused` وحدها (وهو ما تفعله
+     * `approveCampaign`)، ولا يُقبل `cancelled` فيها.
+     *
+     * ومصيرُ المال يُكتب في التدقيق قبل الفعل: كم تبرّعاً، وبكم، وكم منه
+     * لم يُسوَّ بعد — فلا يُغلق الملفّ ويُنسى حقُّ الجمعية.
+     */
+    public function cancelCampaign(CharityCampaign $campaign, User $admin, string $reason, ?string $ownerCode = null): CharityCampaign
+    {
+        $action = 'charity.cancel.campaign';
+        $reason = trim($reason);
+        if ($reason === '') {
+            throw new \RuntimeException('سبب الإلغاء مطلوب');
+        }
+
+        $fingerprint = $this->ownerApprovalFingerprint($admin, $action, $campaign, $ownerCode, $reason);
+
+        $updated = DB::transaction(function () use ($campaign, $admin, $reason, $action, $fingerprint) {
+            $locked = CharityCampaign::whereKey($campaign->id)->lockForUpdate()->firstOrFail();
+            if (!in_array($locked->status, ['active', 'paused'], true)) {
+                throw new \RuntimeException('لا تُلغى إلا حملةٌ نشطة أو موقوفة');
+            }
+
+            $owner = $this->assertOwnerApproval($admin, $action, $locked, $reason, $fingerprint);
+
+            $money = Donation::where('campaign_id', $locked->id)
+                ->selectRaw('COUNT(*) as donation_count, COALESCE(SUM(amount), 0) as total_amount, COALESCE(SUM(CASE WHEN settlement_id IS NULL THEN net_to_charity ELSE 0 END), 0) as unsettled_net')
+                ->first();
+
+            $locked->update([
+                'status' => 'cancelled',
+                'cancellation_reason' => mb_substr($reason, 0, 500),
+            ]);
+
+            $this->audit->recordCritical([
+                'actor_type' => 'admin',
+                'actor_user_id' => $admin->id,
+                'subject_type' => 'charity_campaign',
+                'subject_id' => (string) $locked->id,
+                'action' => 'CHARITY_CAMPAIGN_CANCELLED',
+                'decision_code' => 'CANCELLED',
+                'reason' => mb_substr($reason, 0, 255),
+                'context' => [
+                    'action_key' => $action,
+                    'execution_mode' => $owner ? 'owner_direct' : 'independent',
+                    'owner_directive' => $owner,
+                    'donation_count' => (int) ($money->donation_count ?? 0),
+                    'donations_total' => (string) ($money->total_amount ?? '0'),
+                    'unsettled_net_to_charity' => (string) ($money->unsettled_net ?? '0'),
+                    'reversal_note' => 'التبرعات والإيصالات والقيود تبقى؛ لا يُردّ مالٌ تلقائياً بالإلغاء',
+                ],
+                'severity' => 'critical',
+            ]);
+
+            return $locked;
+        }, 3);
+
+        $campaign->setRawAttributes($updated->getAttributes(), true);
+
+        return $campaign;
+    }
+
+    /**
+     * إغلاق حملةٍ بلغت هدفها أو انتهى أجلُها.
+     *
+     * الإغلاقُ ليس إلغاءً: لم يُقطع شيءٌ قبل موعده، بل انتهى ما بدأ.
+     * ويُشترط أحدُ السببين الحقيقيّين — بلوغ الهدف أو انقضاء الأجل —
+     * فلا تُغلق حملةٌ ما زالت تجمع بلا سبب.
+     */
+    public function closeCampaign(CharityCampaign $campaign, User $admin, string $reason, ?string $ownerCode = null): CharityCampaign
+    {
+        $action = 'charity.close.campaign';
+        $reason = trim($reason);
+        if ($reason === '') {
+            throw new \RuntimeException('سبب الإغلاق مطلوب');
+        }
+
+        $fingerprint = $this->ownerApprovalFingerprint($admin, $action, $campaign, $ownerCode, $reason);
+
+        $updated = DB::transaction(function () use ($campaign, $admin, $reason, $action, $fingerprint) {
+            $locked = CharityCampaign::whereKey($campaign->id)->lockForUpdate()->firstOrFail();
+            if (!in_array($locked->status, ['active', 'paused'], true)) {
+                throw new \RuntimeException('لا تُغلق إلا حملةٌ نشطة أو موقوفة');
+            }
+
+            $reachedGoal = (float) $locked->current_amount >= (float) $locked->target_amount;
+            $pastDeadline = $locked->deadline_at !== null && $locked->deadline_at->isPast();
+            if (!$reachedGoal && !$pastDeadline) {
+                throw new \RuntimeException('لا تُغلق حملةٌ لم تبلغ هدفها ولم ينقض أجلها');
+            }
+
+            $owner = $this->assertOwnerApproval($admin, $action, $locked, $reason, $fingerprint);
+
+            $locked->update(['status' => 'completed']);
+
+            $this->audit->recordCritical([
+                'actor_type' => 'admin',
+                'actor_user_id' => $admin->id,
+                'subject_type' => 'charity_campaign',
+                'subject_id' => (string) $locked->id,
+                'action' => 'CHARITY_CAMPAIGN_CLOSED',
+                'decision_code' => 'COMPLETED',
+                'reason' => mb_substr($reason, 0, 255),
+                'context' => [
+                    'action_key' => $action,
+                    'execution_mode' => $owner ? 'owner_direct' : 'independent',
+                    'reached_goal' => $reachedGoal,
+                    'past_deadline' => $pastDeadline,
+                    'current_amount' => (string) $locked->current_amount,
+                    'target_amount' => (string) $locked->target_amount,
+                ],
+                'severity' => 'info',
+            ]);
+
+            return $locked;
+        }, 3);
+
+        $campaign->setRawAttributes($updated->getAttributes(), true);
+
+        return $campaign;
+    }
+
+    /**
+     * أرشفة حملةٍ انتهت. لا تغيّر حكمًا ولا مالًا، وتُخرجها من قوائم العمل.
+     * ولا تُؤرشف حملةٌ نشطة: الأرشفةُ على المنتهي لا على الجاري.
+     */
+    public function archiveCampaign(CharityCampaign $campaign, User $admin, string $reason, ?string $ownerCode = null): CharityCampaign
+    {
+        $action = 'charity.archive.campaign';
+        $reason = trim($reason);
+        if ($reason === '') {
+            throw new \RuntimeException('سبب الأرشفة مطلوب');
+        }
+
+        $fingerprint = $this->ownerApprovalFingerprint($admin, $action, $campaign, $ownerCode, $reason);
+
+        $updated = DB::transaction(function () use ($campaign, $admin, $reason, $action, $fingerprint) {
+            $locked = CharityCampaign::whereKey($campaign->id)->lockForUpdate()->firstOrFail();
+            if (!in_array($locked->status, ['completed', 'cancelled', 'rejected'], true)) {
+                throw new \RuntimeException('تُؤرشف الحملة المنتهية أو الملغاة أو المرفوضة فقط');
+            }
+
+            $owner = $this->assertOwnerApproval($admin, $action, $locked, $reason, $fingerprint);
+
+            $previous = $locked->status;
+            $locked->update(['status' => 'archived']);
+
+            $this->audit->recordCritical([
+                'actor_type' => 'admin',
+                'actor_user_id' => $admin->id,
+                'subject_type' => 'charity_campaign',
+                'subject_id' => (string) $locked->id,
+                'action' => 'CHARITY_CAMPAIGN_ARCHIVED',
+                'decision_code' => 'ARCHIVED',
+                'reason' => mb_substr($reason, 0, 255),
+                'context' => [
+                    'action_key' => $action,
+                    'execution_mode' => $owner ? 'owner_direct' : 'independent',
+                    'previous_status' => $previous,
+                ],
+                'severity' => 'info',
+            ]);
+
+            return $locked;
+        }, 3);
+
+        $campaign->setRawAttributes($updated->getAttributes(), true);
+
+        return $campaign;
     }
 
     // ============================================================

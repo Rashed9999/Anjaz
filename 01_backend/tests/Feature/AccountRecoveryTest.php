@@ -233,7 +233,7 @@ class AccountRecoveryTest extends TestCase
             $user, '+967777222', ['d.jpg'], 'note', '1.2.3.4', 'Test'
         );
 
-        $ok = $this->svc->adminApprove($req, $admin->id, 'مراجعة ناجحة');
+        $ok = $this->approveLostPhone($req, $admin, 'مراجعة ناجحة');
 
         $this->assertTrue($ok);
         $req->refresh();
@@ -274,7 +274,7 @@ class AccountRecoveryTest extends TestCase
         $req = $this->svc->initiateLostPhoneRecovery(
             $user, '+967222', ['d.jpg'], null, '1.2.3.4', 'T'
         );
-        $this->svc->adminApprove($req, $admin->id, null);
+        $this->approveLostPhone($req, $admin);
 
         // نضع hold في الماضي (يحاكي انتهاء الـ hold)
         $user->refresh();
@@ -303,7 +303,7 @@ class AccountRecoveryTest extends TestCase
         $req = $this->svc->initiateLostPhoneRecovery(
             $user, '+967222', ['d.jpg'], null, '1.2.3.4', 'T'
         );
-        $this->svc->adminApprove($req, $admin->id, null);
+        $this->approveLostPhone($req, $admin);
 
         // الـ hold ساري بـ default
         $applied = $this->svc->applyApprovedChange($req);
@@ -358,5 +358,54 @@ class AccountRecoveryTest extends TestCase
         $this->assertStringNotContainsString($data['internal'], $notice->toJson());
         $this->assertSame($before, $user->fresh()->only(['phone', 'password', 'security_hold_until']));
         $this->assertSame('pending_review', $request->fresh()->status);
+    }
+
+    /**
+     * AMIAL-OWNER-CONTROL-360 · A — لا اعتمادَ استعادةٍ قبل إثبات الرقم الجديد.
+     */
+    private function approveLostPhone(\App\Models\AccountRecoveryRequest $req, User $admin, ?string $notes = null): bool
+    {
+        $this->svc->verifyOtp($req->fresh(), '', (string) $req->fresh()->otp_new_phone);
+
+        return $this->svc->adminApprove($req->fresh(), $admin->id, $notes);
+    }
+
+    public function test_lost_phone_approval_is_refused_when_new_number_otp_is_unverified(): void
+    {
+        $admin = User::factory()->create(['type' => 0]);
+        $user = User::factory()->create(['type' => 2, 'phone' => '+967777111', 'zone_code' => 'SOUTH']);
+
+        $req = $this->svc->initiateLostPhoneRecovery($user, '+967777222', ['d.jpg'], 'note', '1.2.3.4', 'Test');
+
+        $this->expectException(\DomainException::class);
+        $this->expectExceptionMessage('RECOVERY_OTP_REQUIRED');
+        $this->svc->adminApprove($req, $admin->id, 'اعتمادٌ قبل إثبات الرقم');
+    }
+
+    public function test_lost_phone_request_requires_at_least_one_document(): void
+    {
+        $user = User::factory()->create(['type' => 2, 'phone' => '+967777111', 'zone_code' => 'SOUTH']);
+
+        $this->expectException(\DomainException::class);
+        $this->expectExceptionMessage('RECOVERY_EVIDENCE_REQUIRED');
+        $this->svc->initiateLostPhoneRecovery($user, '+967777222', ['  ', ''], 'note', '1.2.3.4', 'Test');
+    }
+
+    public function test_lost_phone_request_cannot_be_approved_after_expiry(): void
+    {
+        $admin = User::factory()->create(['type' => 0]);
+        $user = User::factory()->create(['type' => 2, 'phone' => '+967777111', 'zone_code' => 'SOUTH']);
+        $req = $this->svc->initiateLostPhoneRecovery($user, '+967777222', ['d.jpg'], 'note', '1.2.3.4', 'Test');
+        $this->svc->verifyOtp($req->fresh(), '', (string) $req->fresh()->otp_new_phone);
+
+        $req->forceFill(['expires_at' => now()->subHour()])->save();
+
+        try {
+            $this->svc->adminApprove($req->fresh(), $admin->id, 'متأخر');
+            $this->fail('اعتُمد طلبٌ منتهي المهلة');
+        } catch (\DomainException $e) {
+            $this->assertStringContainsString('RECOVERY_EXPIRED', $e->getMessage());
+        }
+        $this->assertSame('expired', $req->fresh()->status);
     }
 }

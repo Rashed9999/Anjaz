@@ -211,6 +211,19 @@ class AdminHubTest extends TestCase
             'type' => ADMIN_TYPE, 'phone' => '967770009911', 'is_active' => 1,
         ]);
 
+        // AMIAL-OWNER-CONTROL-360 · C — **المعتمِدُ الثاني يملك صلاحية المال.**
+        // كان وجودُ حساب مشرفٍ نشطٍ يكفي؛ وصار الشرط أهليةً ماليّةً.
+        \Illuminate\Support\Facades\DB::table('platform_operator_tab_access')->insert([
+            'user_id' => $checker->id, 'tab_code' => 'finance', 'access_level' => 'write',
+            'granted_by_user_id' => null, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        \Illuminate\Support\Facades\DB::table('admin_user_permissions')->insert([
+            'user_id' => $checker->id,
+            'permission_id' => \Illuminate\Support\Facades\DB::table('permissions')
+                ->where('code', 'platform.treasury.issue')->value('id'),
+            'granted_by_user_id' => null, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+
         $before = (string) EMoney::where('user_id', $this->admin->id)->value('current_balance');
 
         $reqId = $this->actingAs($this->admin, 'user')

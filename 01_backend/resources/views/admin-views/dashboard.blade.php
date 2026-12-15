@@ -177,7 +177,18 @@
                 @if ($canCustomers)<a href="{{ route('admin.amial.customer.page') }}">👤 مركز العملاء</a>@endif
                 @if ($viewer?->hasPlatformPermission('saher.view'))<a href="{{ route('admin.amial.saher.index') }}">ساهر · نتائج فحوص الجودة والأمان</a>@endif
                 @if ($canAudit)<a href="{{ route('admin.amial.system.health') }}">الرصد التشغيلي · صحة النظام والأعطال</a>@endif
+                {{-- AMIAL-OWNER-CONTROL-360 · J — الحادث الأمنيّ يُفتح من أوّل شاشةٍ يراها المالك. --}}
+                @if ($viewer?->hasPlatformPermission('platform.security.act'))
+                    <a href="{{ route('admin.amial.sentinel.alerts.index') }}">🛡️ تنبيهات الأمان · افتح الحادث واغلقه</a>
+                @endif
                 @if ($canTickets)<a href="{{ route('admin.support-center.index') }}">🎧 مركز الدعم</a>@endif
+                {{-- AMIAL-OWNER-CONTROL-360 — **اللوحةُ مدخلُ فعلٍ لا جدولُ قراءة.** --}}
+                @if ($viewer?->hasPlatformPermission('platform.approvals.decide') && Route::has('admin.amial.charity.page'))
+                    <a href="{{ route('admin.amial.charity.page') }}">➕ حملة خيرية · أنشئ واعتمد وألغِ</a>
+                @endif
+                @if ($viewer?->hasPlatformPermission('platform.settings.update') && Route::has('admin.notification.add-new'))
+                    <a href="{{ route('admin.notification.add-new') }}">📣 إشعار جديد · اكتب وأرسل وأوقف</a>
+                @endif
                 @if ($canAudit)<a href="{{ route('admin.amial.ledger.page') }}">📚 ميزان المراجعة</a>@endif
             </div>
         </div>

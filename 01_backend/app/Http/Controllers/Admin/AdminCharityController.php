@@ -337,6 +337,134 @@ class AdminCharityController extends Controller
         return $this->ok([], 'DELETED', 'تم حذف الحملة الموقوفة');
     }
 
+    // ============== دورة حياة الحملة (AMIAL-OWNER-CONTROL-360) ==============
+
+    public function updateCampaign(Request $request, string $ulid): JsonResponse
+    {
+        $data = $request->validate([
+            'title_ar' => 'sometimes|string|min:3|max:255',
+            'description_ar' => 'sometimes|string|min:10|max:5000',
+            'story_md' => 'sometimes|nullable|string|max:20000',
+            'location_ar' => 'sometimes|nullable|string|max:255',
+            'category_id' => 'sometimes|integer|exists:charity_categories,id',
+            'target_amount' => 'sometimes|numeric|min:0.0001',
+            'beneficiary_count' => 'sometimes|integer|min:0',
+            'beneficiary_description_ar' => 'sometimes|nullable|string|max:2000',
+            'cover_image_url' => 'sometimes|nullable|string|max:500',
+            'start_at' => 'sometimes|nullable|date',
+            'deadline_at' => 'sometimes|nullable|date|after:now',
+            'is_urgent' => 'sometimes|boolean',
+            'reason' => 'sometimes|string|min:10|max:255',
+            'owner_code' => ['sometimes', 'required', 'string', 'regex:/^[0-9]{6}$/D'],
+        ]);
+
+        $campaign = CharityCampaign::where('campaign_ulid', $ulid)->first();
+        if (!$campaign) return $this->error('NOT_FOUND', 'Not found', 404);
+
+        try {
+            $campaign = $this->service->updateCampaign($campaign, $data, $request->user(), $data['owner_code'] ?? null);
+        } catch (\RuntimeException $e) {
+            return $this->error('UPDATE_FAILED', $e->getMessage(), 422);
+        }
+
+        return $this->ok(['campaign' => $campaign], 'UPDATED', 'تم تعديل مسودة الحملة');
+    }
+
+    public function rejectCampaign(Request $request, string $ulid): JsonResponse
+    {
+        $data = $request->validate([
+            'reason' => 'required|string|min:10|max:500',
+            'owner_code' => ['sometimes', 'required', 'string', 'regex:/^[0-9]{6}$/D'],
+        ]);
+
+        $campaign = CharityCampaign::where('campaign_ulid', $ulid)->first();
+        if (!$campaign) return $this->error('NOT_FOUND', 'Not found', 404);
+
+        try {
+            $campaign = $this->service->rejectCampaign($campaign, $request->user(), $data['reason'], $data['owner_code'] ?? null);
+        } catch (\RuntimeException $e) {
+            return $this->error('REJECT_FAILED', $e->getMessage(), 422);
+        }
+
+        return $this->ok(['campaign' => $campaign], 'REJECTED', 'تم رفض الحملة');
+    }
+
+    public function reopenCampaign(Request $request, string $ulid): JsonResponse
+    {
+        $data = $request->validate([
+            'reason' => 'required|string|min:10|max:500',
+            'owner_code' => ['sometimes', 'required', 'string', 'regex:/^[0-9]{6}$/D'],
+        ]);
+
+        $campaign = CharityCampaign::where('campaign_ulid', $ulid)->first();
+        if (!$campaign) return $this->error('NOT_FOUND', 'Not found', 404);
+
+        try {
+            $campaign = $this->service->reopenCampaign($campaign, $request->user(), $data['reason'], $data['owner_code'] ?? null);
+        } catch (\RuntimeException $e) {
+            return $this->error('REOPEN_FAILED', $e->getMessage(), 422);
+        }
+
+        return $this->ok(['campaign' => $campaign], 'DRAFT', 'أُعيدت الحملة مسودةً للتصحيح');
+    }
+
+    public function cancelCampaign(Request $request, string $ulid): JsonResponse
+    {
+        $data = $request->validate([
+            'reason' => 'required|string|min:10|max:500',
+            'owner_code' => ['sometimes', 'required', 'string', 'regex:/^[0-9]{6}$/D'],
+        ]);
+
+        $campaign = CharityCampaign::where('campaign_ulid', $ulid)->first();
+        if (!$campaign) return $this->error('NOT_FOUND', 'Not found', 404);
+
+        try {
+            $campaign = $this->service->cancelCampaign($campaign, $request->user(), $data['reason'], $data['owner_code'] ?? null);
+        } catch (\RuntimeException $e) {
+            return $this->error('CANCEL_FAILED', $e->getMessage(), 422);
+        }
+
+        return $this->ok(['campaign' => $campaign], 'CANCELLED', 'أُلغيت الحملة، وتبرّعاتها محفوظة');
+    }
+
+    public function closeCampaign(Request $request, string $ulid): JsonResponse
+    {
+        $data = $request->validate([
+            'reason' => 'required|string|min:10|max:500',
+            'owner_code' => ['sometimes', 'required', 'string', 'regex:/^[0-9]{6}$/D'],
+        ]);
+
+        $campaign = CharityCampaign::where('campaign_ulid', $ulid)->first();
+        if (!$campaign) return $this->error('NOT_FOUND', 'Not found', 404);
+
+        try {
+            $campaign = $this->service->closeCampaign($campaign, $request->user(), $data['reason'], $data['owner_code'] ?? null);
+        } catch (\RuntimeException $e) {
+            return $this->error('CLOSE_FAILED', $e->getMessage(), 422);
+        }
+
+        return $this->ok(['campaign' => $campaign], 'COMPLETED', 'أُغلقت الحملة');
+    }
+
+    public function archiveCampaign(Request $request, string $ulid): JsonResponse
+    {
+        $data = $request->validate([
+            'reason' => 'required|string|min:10|max:500',
+            'owner_code' => ['sometimes', 'required', 'string', 'regex:/^[0-9]{6}$/D'],
+        ]);
+
+        $campaign = CharityCampaign::where('campaign_ulid', $ulid)->first();
+        if (!$campaign) return $this->error('NOT_FOUND', 'Not found', 404);
+
+        try {
+            $campaign = $this->service->archiveCampaign($campaign, $request->user(), $data['reason'], $data['owner_code'] ?? null);
+        } catch (\RuntimeException $e) {
+            return $this->error('ARCHIVE_FAILED', $e->getMessage(), 422);
+        }
+
+        return $this->ok(['campaign' => $campaign], 'ARCHIVED', 'أُرشفت الحملة');
+    }
+
     // ============== Settlements ==============
 
     /**

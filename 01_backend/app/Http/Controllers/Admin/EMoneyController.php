@@ -51,7 +51,12 @@ class EMoneyController extends Controller
         $linked = \App\Models\Ledger\LedgerJournalEntry::whereIn('idempotency_key', $keys)
             ->pluck('entry_ulid', 'idempotency_key');
 
-        return view('admin-views.emoney.index', compact('balance', 'issuances', 'entries', 'linked'));
+        // AMIAL-OWNER-CONTROL-360 · C — أدلّة التمويل: لا إصدار فرديّ بلا دليل.
+        $fundingEvidence = \App\Models\Treasury\TreasuryFundingEvidence::with(['recorder', 'verifier'])
+            ->orderByRaw("CASE WHEN status = 'pending' THEN 0 WHEN status = 'verified' THEN 1 ELSE 2 END")
+            ->orderByDesc('id')->paginate(10, ['*'], 'evidence')->withQueryString();
+
+        return view('admin-views.emoney.index', compact('balance', 'issuances', 'entries', 'linked', 'fundingEvidence'));
     }
 
     public function store(Request $request): RedirectResponse
@@ -59,6 +64,7 @@ class EMoneyController extends Controller
         $request->validate([
             'amount' => ['required', 'numeric', 'regex:/^\d{1,12}(\.\d{1,2})?$/'],
             'reference' => ['required', 'string', 'max:120'],
+            'owner_code' => ['sometimes','nullable','string','regex:/^[0-9]{6}$/D'],
             'reason' => ['required', 'string', 'max:500'],
             // AMIAL-TREASURY-SOURCE-001 — الطرفُ المقابلُ في الدفتر يتبع
             // هذا الحقل. وغيابُه يعني أنّ كلَّ إصدارٍ يُقيَّد «نقدٌ في
@@ -79,6 +85,7 @@ class EMoneyController extends Controller
                 $request->input('reference'), $request->input('reason'),
                 (string) $request->input('funding_source', 'treasury_supply'),
                 $request->header('Idempotency-Key'),
+                $request->filled('owner_code') ? (string)$request->input('owner_code') : null,
             );
 
             if (($issued['mode'] ?? '') === 'pending_approval') {
@@ -98,4 +105,69 @@ class EMoneyController extends Controller
         }
         return back();
     }
+
+    // ══════════════════════════════════════════════════════════════════
+    // AMIAL-OWNER-CONTROL-360 · C — سجلّ أدلّة التمويل
+    //
+    // الإصدارُ الفرديّ المحروس كان يقبل مرجعًا نصّيًّا وحده — و«المرجعُ ليس
+    // إثباتَ وصول الأموال» كما قال تعليقُ الخدمة نفسُه. فصار لكلّ إصدارٍ
+    // مستندُ توريدٍ مسجَّلٌ ومُتحقَّقٌ منه بيد مشرفٍ آخر، ويُستهلك في
+    // معاملة الإصدار. وهذه الشاشةُ هي مدخلُه الوحيد.
+    // ══════════════════════════════════════════════════════════════════
+
+    public function storeFundingEvidence(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'funding_source' => ['required', 'string', 'max:40'],
+            'reference' => ['required', 'string', 'max:120'],
+            'amount' => ['required', 'numeric', 'gt:0'],
+            'received_at' => ['required', 'date', 'before_or_equal:today'],
+            'document_hash' => ['required', 'string', 'regex:/^[a-fA-F0-9]{64}$/'],
+            'document_path' => ['nullable', 'string', 'max:500'],
+            'notes' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        try {
+            app(\App\Services\Treasury\TreasuryFundingEvidenceService::class)
+                ->record($data, $request->user());
+            Toastr::success(translate('سُجّل دليل التمويل — يحتاج تحقّق مشرفٍ آخر قبل الإصدار.'));
+        } catch (\RuntimeException $e) {
+            Toastr::error($e->getMessage());
+        }
+
+        return back();
+    }
+
+    public function verifyFundingEvidence(Request $request, string $ulid): RedirectResponse
+    {
+        $data = $request->validate(['reason' => ['required', 'string', 'min:5', 'max:255']]);
+        $evidence = \App\Models\Treasury\TreasuryFundingEvidence::where('evidence_ulid', $ulid)->firstOrFail();
+
+        try {
+            app(\App\Services\Treasury\TreasuryFundingEvidenceService::class)
+                ->verify($evidence, $request->user(), $data['reason']);
+            Toastr::success(translate('اعتُمد دليل التمويل — صار صالحًا لإصدارٍ واحد.'));
+        } catch (\RuntimeException $e) {
+            Toastr::error($e->getMessage());
+        }
+
+        return back();
+    }
+
+    public function rejectFundingEvidence(Request $request, string $ulid): RedirectResponse
+    {
+        $data = $request->validate(['reason' => ['required', 'string', 'min:5', 'max:255']]);
+        $evidence = \App\Models\Treasury\TreasuryFundingEvidence::where('evidence_ulid', $ulid)->firstOrFail();
+
+        try {
+            app(\App\Services\Treasury\TreasuryFundingEvidenceService::class)
+                ->reject($evidence, $request->user(), $data['reason']);
+            Toastr::success(translate('رُفض دليل التمويل.'));
+        } catch (\RuntimeException $e) {
+            Toastr::error($e->getMessage());
+        }
+
+        return back();
+    }
+
 }

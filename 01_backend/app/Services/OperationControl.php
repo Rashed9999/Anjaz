@@ -85,9 +85,15 @@ final class OperationControl
         }
     }
 
-    public static function change(string $scope, User $actor, int $revision, string $action, string $reason, array $values = []): void
+    public static function decisionSubject(string $scope, object $row): array
     {
-        DB::transaction(function () use ($scope, $actor, $revision, $action, $reason, $values) {
+        return ['scope'=>$scope,'revision'=>(int)$row->revision,'maker'=>(int)$row->maker,
+            'settings'=>$row->settings,'proposal'=>$row->proposal];
+    }
+
+    public static function change(string $scope, User $actor, int $revision, string $action, string $reason, array $values = [], ?string $ownerProof = null): void
+    {
+        DB::transaction(function () use ($scope, $actor, $revision, $action, $reason, $values, $ownerProof) {
             $row = self::row($scope);
             if ((int) $row->revision !== $revision) {
                 throw ValidationException::withMessages(['revision' => 'تغيّرت السياسة. حدّث الصفحة.']);
@@ -105,7 +111,14 @@ final class OperationControl
                 $changes['maker'] = $actor->id;
             } else {
                 abort_unless(in_array($action, ['approve','reject'], true) && $row->proposal !== null, 422);
-                abort_if((int) $row->maker === (int) $actor->id, 403);
+                if ($ownerProof !== null) {
+                    abort_unless($action === 'reject', 403);
+                    $kind = explode(':', $scope, 2)[0];
+                    app(OwnerDirectiveService::class)->assertActionCurrent($actor, 'operation.reject.'.$kind,
+                        $reason, self::decisionSubject($scope, $row), $ownerProof);
+                } else {
+                    abort_if((int) $row->maker === (int) $actor->id, 403);
+                }
                 abort_unless($actor->hasPlatformPermission('platform.approvals.decide'), 403);
                 if ($action === 'approve') {
                     $changes['settings'] = $row->proposal;
@@ -117,6 +130,7 @@ final class OperationControl
                 'subject_id'=>$scope, 'action'=>'OPERATION_POLICY', 'decision_code'=>strtoupper($action),
                 'severity'=>'critical', 'reason'=>$reason,
                 'context'=>['before'=>$before, 'after'=>json_decode($changes['settings'] ?? $row->settings ?? '{}', true),
+                    'execution_mode'=>$ownerProof !== null ? 'owner_direct' : 'standard',
                     'maker'=>$row->maker, 'proposal'=>$changes['proposal'] ?? $row->proposal, 'revision'=>$revision + 1],
             ]);
         }, 3);

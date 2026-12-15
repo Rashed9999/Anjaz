@@ -48,7 +48,54 @@ class TreasuryMakerCheckerTest extends TestCase
 
     private function checker(): User
     {
-        return User::factory()->create(['type' => ADMIN_TYPE, 'is_active' => 1]);
+        $checker = User::factory()->create(['type' => ADMIN_TYPE, 'is_active' => 1]);
+
+        // AMIAL-OWNER-CONTROL-360 · C — «المعتمِدُ الثاني» يجب أن يملك
+        // صلاحية الإصدار فعلًا. الحسابُ النشطُ وحدَه لم يعد كافيًا.
+        $this->grantTreasuryIssue($checker);
+
+        return $checker;
+    }
+
+    private function grantTreasuryIssue(User $admin): void
+    {
+        \Illuminate\Support\Facades\DB::table('platform_operator_tab_access')->insert([
+            'user_id' => $admin->id,
+            'tab_code' => 'finance',
+            'access_level' => 'write',
+            'granted_by_user_id' => null,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $permissionId = \Illuminate\Support\Facades\DB::table('permissions')
+            ->where('code', 'platform.treasury.issue')->value('id');
+
+        $this->assertNotNull($permissionId, 'صلاحية platform.treasury.issue غير مهيأة في قاعدة الاختبار');
+
+        \Illuminate\Support\Facades\DB::table('admin_user_permissions')->insert([
+            'user_id' => $admin->id,
+            'permission_id' => $permissionId,
+            'granted_by_user_id' => null,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+    }
+
+
+    /** AMIAL-OWNER-CONTROL-360 · C — دليلُ تمويلٍ متحقَّقٌ منه قبل الإصدار الفرديّ. */
+    private function verifiedFundingEvidence(string $reference, string $amount): void
+    {
+        $svc = app(\App\Services\Treasury\TreasuryFundingEvidenceService::class);
+        $evidence = $svc->record([
+            'funding_source' => 'treasury_supply',
+            'reference' => $reference,
+            'amount' => $amount,
+            'received_at' => now()->toDateString(),
+            'document_hash' => str_repeat('b', 64),
+        ], $this->maker);
+
+        $svc->verify($evidence, $this->checker(), 'طابقت مستند التوريد وأؤكّد الاستلام');
     }
 
     private function treasury(): PlatformTreasuryService
@@ -230,4 +277,79 @@ class TreasuryMakerCheckerTest extends TestCase
         $this->expectException(\RuntimeException::class);
         $this->treasury()->requestIssuance('999',$this->maker,'REC-123','Different amount');
     }
+    public function test_guarded_owner_issuance_requires_existing_limits_and_preserves_daily_cap(): void
+    {
+        config(['amial.control_owner_id'=>$this->maker->id,'amial.treasury.approval_threshold'=>'0']);
+        $this->maker->forceFill(['two_factor_enabled'=>true,'two_factor_confirmed_at'=>now(),'two_factor_secret'=>'test-encrypted-secret'])->save();
+        $this->mock(\App\Services\TwoFactorAuthService::class,fn ($mock) => $mock->shouldReceive('verify')->andReturn(true));
+        try {
+            $this->treasury()->requestIssuance('100',$this->maker,'OWNER-NO-CAP','Confirmed cash supply',ownerCode:'123456');
+            $this->fail('Missing limits must fail closed');
+        } catch (\RuntimeException $e) { $this->assertStringContainsString('سقف',$e->getMessage()); }
+        $this->assertSame(0,bccomp($this->adminBalance(),'0',4));
+        foreach (['issuance:YER'=>['cap'=>'100','daily'=>'150'],'source:treasury_supply'=>['cap'=>'100']] as $scope=>$limits) {
+            \Illuminate\Support\Facades\DB::transaction(function () use ($scope,$limits) {
+                \App\Services\OperationControl::row($scope);
+                \Illuminate\Support\Facades\DB::table('operation_controls')->where('scope',$scope)->update(['settings'=>json_encode($limits)]);
+            });
+        }
+        // **المرجعُ وحدَه لا يكفي**: بلا دليلٍ مسجَّلٍ ومتحقَّقٍ منه لا يُخلق مال.
+        try {
+            $this->treasury()->requestIssuance('100',$this->maker,'OWNER-NO-EVIDENCE','Confirmed cash supply',ownerCode:'123456');
+            $this->fail('أُصدر رصيدٌ بمرجعٍ بلا دليل تمويل');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('لا دليلَ تمويلٍ', $e->getMessage());
+        }
+        $this->assertSame(0,bccomp($this->adminBalance(),'0',4));
+
+        $this->verifiedFundingEvidence('OWNER-1', '100');
+        $first = $this->treasury()->requestIssuance('100',$this->maker,'OWNER-1','Confirmed cash supply',ownerCode:'123456');
+        $this->assertSame('issued',$first['mode']);
+        $this->assertSame(0,bccomp($this->adminBalance(),'100',4));
+        $this->assertDatabaseHas('audit_decisions',['action'=>'OWNER_FUNDED_ISSUANCE','actor_user_id'=>$this->maker->id]);
+        $retry = $this->treasury()->requestIssuance('100',$this->maker,'OWNER-1','Confirmed cash supply',ownerCode:'123456');
+        $this->assertTrue($retry['duplicate']);
+        $this->verifiedFundingEvidence('OWNER-2', '100');
+        try {
+            $this->treasury()->requestIssuance('100',$this->maker,'OWNER-2','Confirmed cash supply',ownerCode:'123456');
+            $this->fail('Daily cap must not be exceeded');
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            $this->assertArrayHasKey('operation',$e->errors());
+        }
+        $this->assertSame(0,bccomp($this->adminBalance(),'100',4));
+    }
+
+
+    /**
+     * AMIAL-OWNER-CONTROL-360 · C — **المشرفُ بلا صلاحيةٍ ليس معتمِدًا.**
+     *
+     * كان `hasAnotherApprover` يسأل: «أيُّ حسابِ مشرفٍ نشطٍ غيرِ الطالب؟»
+     * فيُعدّ موظّفُ دعمٍ بلا صلاحية مالٍ «عيناً ثانيةً» للخزينة. وهذا
+     * الاختبارُ يُثبت أنّ الشرط صار أهليّةً مالّيةً لا مجرّدَ وجود.
+     */
+    public function test_active_admin_without_treasury_permission_is_not_an_approver(): void
+    {
+        config(['amial.treasury.approval_threshold' => '0']);
+
+        // مشرفٌ نشطٌ لكن بلا صلاحية إصدار — لا يكفي.
+        User::factory()->create(['type' => ADMIN_TYPE, 'is_active' => 1]);
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('لا مشرفَ ثانٍ يعتمد الطلب');
+
+        $this->treasury()->requestIssuance('250', $this->maker, 'REF-PLAIN', 'طلبٌ بلا معتمِدٍ مؤهّل');
+    }
+
+    public function test_admin_with_treasury_permission_counts_as_an_approver(): void
+    {
+        config(['amial.treasury.approval_threshold' => '0']);
+
+        $this->grantTreasuryIssue(User::factory()->create(['type' => ADMIN_TYPE, 'is_active' => 1]));
+
+        $result = $this->treasury()->requestIssuance('250', $this->maker, 'REF-QUAL', 'طلبٌ بمعتمِدٍ مؤهّل');
+
+        $this->assertArrayHasKey('request', $result);
+        $this->assertSame('pending', $result['request']->status ?? 'pending');
+    }
+
 }

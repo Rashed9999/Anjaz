@@ -309,7 +309,7 @@ class AgentBranchService
                 idempotencyKey: 'branch_funding_' . $reference,
             );
 
-            $this->audit->record([
+            $this->audit->recordCritical([
                 'actor_type' => 'agent',
                 'actor_user_id' => $actor->id,
                 'subject_type' => 'agent_branch',
@@ -394,7 +394,7 @@ class AgentBranchService
                 idempotencyKey: 'branch_sweep_' . $reference,
             );
 
-            $this->audit->record([
+            $this->audit->recordCritical([
                 'actor_type' => 'agent',
                 'actor_user_id' => $actor->id,
                 'subject_type' => 'agent_branch',

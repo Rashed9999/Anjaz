@@ -66,7 +66,7 @@ class AuditService
     /** قائمة المفاتيح الممنوع لها الدخول للـ context (PII حساس) */
     private const FORBIDDEN_KEYS = [
         'op_code', 'password', 'pin', 'old_pin', 'new_pin', 'transaction_pin',
-        'otp', 'token', 'access_token', 'refresh_token', 'authorization',
+        'otp', 'owner_code', 'token', 'access_token', 'refresh_token', 'authorization',
         'card_number', 'cvv', 'cvc', 'iban', 'private_key', 'secret',
     ];
 

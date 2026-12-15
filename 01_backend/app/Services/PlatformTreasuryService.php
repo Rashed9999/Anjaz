@@ -116,10 +116,14 @@ class PlatformTreasuryService
         string $reason,
         string $fundingSource = 'treasury_supply',
         ?string $idempotencyKey = null,
+        ?string $ownerCode = null,
     ): array {
         $amount = MoneyService::normalize($amount);
         if (bccomp($amount, '0', 4) <= 0) {
             throw new RuntimeException('يجب أن يكون مبلغ الإصدار موجباً.');
+        }
+        if ($ownerCode !== null) {
+            return $this->issueByOwner($amount,$actor,trim($reference),trim($reason),$fundingSource,$idempotencyKey,$ownerCode);
         }
         OperationControl::treasury($fundingSource, $amount);
         $threshold = MoneyService::normalize(
@@ -213,13 +217,91 @@ class PlatformTreasuryService
         ];
     }
 
+    /**
+     * Guarded solo issuance only under already-approved positive transaction and
+     * daily limits. No change to the limits, no pending-request bypass, and no
+     * accounting correction or agent-settlement shortcut.
+     */
+    private function issueByOwner(string $amount, User $actor, string $reference, string $reason, string $source, ?string $key, string $code): array
+    {
+        if (!in_array($source,['treasury_supply','bank_deposit','capital'],true)
+            || $reference === '' || mb_strlen($reference) > 120) {
+            throw new RuntimeException('الإصدار الفردي يتطلب مرجع تمويل حقيقي ومصدرًا مسموحًا.');
+        }
+        $subject = ['amount'=>$amount,'currency'=>'YER','reference'=>$reference,'source'=>$source,
+            'wallet_user_id'=>(int)Helpers::get_admin_id()];
+        $directive = app(OwnerDirectiveService::class);
+        $proof = $directive->verifyFundedIssuance($actor,$code,$reason,$subject);
+        return DB::transaction(function () use ($amount,$actor,$reference,$reason,$source,$key,$subject,$directive,$proof) {
+            $wallet = EMoney::where('user_id',$subject['wallet_user_id'])->lockForUpdate()->firstOrFail();
+            if ((int)Helpers::get_admin_id() !== $subject['wallet_user_id']) throw new RuntimeException('تغيّرت محفظة الإدارة.');
+            $directive->assertFundedIssuanceCurrent($actor,$reason,$subject,$proof);
+            // Materialize and lock both policies, including when no rule exists.
+            // No missing rule may be treated as unlimited in the owner path.
+            OperationControl::row('issuance:YER');
+            OperationControl::row('source:'.$source);
+            $limits = OperationControl::read('issuance:YER');
+            $sourceLimits = OperationControl::read('source:'.$source);
+            foreach ([$limits['cap'] ?? null,$limits['daily'] ?? null,$sourceLimits['cap'] ?? null] as $limit) {
+                if (!is_scalar($limit) || !preg_match('/^\d{1,16}(\.\d{1,4})?$/D',(string)$limit)
+                    || bccomp((string)$limit,'0',4) <= 0) {
+                    throw new RuntimeException('يلزم اعتماد سقف موجب للعملية واليوم ومصدر التمويل قبل الإصدار الفردي.');
+                }
+            }
+            $pending = \App\Models\ApprovalRequest::where('action_type','treasury_issuance')
+                ->where('status','pending')->where('payload->reference',$reference)->lockForUpdate()->first();
+            if ($pending) throw new RuntimeException('يوجد طلب إصدار معلّق بهذا المرجع؛ لا يجوز تجاوزه.');
+
+            // AMIAL-OWNER-CONTROL-360 · C — **المرجعُ ليس دليلًا.**
+            // يُطلب مستندُ توريدٍ مُتحقَّقٌ منه بيد مشرفٍ آخر، غيرِ مستهلك،
+            // ويُستهلك في هذه المعاملة نفسِها: فإن رُدّ الإصدارُ عاد الدليل.
+            // **وإعادةُ المحاولة ليست إصدارًا جديدًا**: إن كان القيدُ منشورًا
+            // بهذا المرجع فالدليلُ استُهلك فيه أصلًا، ولا يُطلب دليلٌ ثانٍ
+            // لإعادةٍ لا تخلق مالًا.
+            $alreadyPosted = \App\Models\Ledger\LedgerJournalEntry::where(
+                'idempotency_key', 'treasury:'.hash('sha256', $reference)
+            )->lockForUpdate()->first();
+
+            $evidence = $alreadyPosted === null
+                ? app(\App\Services\Treasury\TreasuryFundingEvidenceService::class)
+                    ->assertConsumable($source, $reference, $amount, 'YER')
+                : null;
+
+            // issueAdminFloat rechecks policy, daily cap, ledger and wallet under
+            // the same transaction and uses the business reference for deduplication.
+            $out = $this->issueAdminFloat($amount,$actor,$reference,$reason,$key,$source);
+            if (!$out['duplicate']) {
+                if ($evidence !== null) {
+                    app(\App\Services\Treasury\TreasuryFundingEvidenceService::class)
+                        ->consume($evidence, $out['entry']->entry_ulid);
+                }
+                $this->audit->recordCritical([
+                    'actor_type'=>'admin','actor_user_id'=>$actor->id,'subject_type'=>'treasury_issuance',
+                    'subject_id'=>$out['entry']->entry_ulid,'action'=>'OWNER_FUNDED_ISSUANCE',
+                    'decision_code'=>'POSTED','severity'=>'critical','reason'=>$reason,
+                    'context'=>['action_key'=>'treasury.issue.funded','execution_mode'=>'owner_guarded',
+                        'amount'=>$amount,'currency'=>'YER','funding_source'=>$source,'reference'=>$reference,
+                        'limits'=>['cap'=>$limits['cap'],'daily'=>$limits['daily'],'source_cap'=>$sourceLimits['cap']]],
+                ]);
+            }
+            return $out + ['mode'=>'issued'];
+        },3);
+    }
+
     /** أثمّة مشرفٌ آخرُ يستطيع الاعتماد؟ */
     private function hasAnotherApprover(User $actor): bool
     {
+        // AMIAL-OWNER-CONTROL-360 · C — **«ثانٍ» لا تعني «أيّ أحد».**
+        //
+        // كان الشرط: أيُّ حسابِ مشرفٍ نشطٍ غيرِ الطالب. فحسابُ مشرفٍ بلا
+        // صلاحية `platform.treasury.issue` كان يُعدّ «معتمِداً متاحاً»،
+        // فيُقبل الطلبُ ويُنتظر اعتمادٌ لا يستطيع أحدٌ تقديمَه — أو يُفتح
+        // البابُ لإصدارِ مالٍ بعينين ليست له أهليّةُ المال.
         return User::where('type', ADMIN_TYPE)
             ->where('id', '!=', $actor->id)
             ->where('is_active', 1)
-            ->exists();
+            ->get()
+            ->contains(fn (User $admin): bool => $admin->hasPlatformPermission('platform.treasury.issue'));
     }
 
     public function issueAdminFloat(
@@ -382,7 +464,7 @@ class PlatformTreasuryService
                 'zone_code' => (string) $operationalWallet->zone_code,
             ]);
 
-            $this->audit->record([
+            $this->audit->recordCritical([
                 'actor_type' => 'admin', 'actor_user_id' => $actor?->id,
                 'subject_type' => 'treasury_issuance', 'subject_id' => $entry->entry_ulid,
                 'action' => 'TREASURY_FLOAT_ISSUED', 'decision_code' => 'POSTED',

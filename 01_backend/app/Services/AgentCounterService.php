@@ -293,7 +293,7 @@ class AgentCounterService
                 $ledgerIdemKey ? ($ledgerIdemKey . '_fee') : null,
             );
 
-            $this->audit->record([
+            $this->audit->recordCritical([
                 'actor_type' => 'agent',
                 'actor_user_id' => $actor->id,
                 'subject_type' => 'user',
@@ -580,7 +580,7 @@ class AgentCounterService
                 $ledgerIdemKey ? ($ledgerIdemKey . '_fee') : null,
             );
 
-            $this->audit->record([
+            $this->audit->recordCritical([
                 'actor_type' => 'agent',
                 'actor_user_id' => $actor->id,
                 'subject_type' => 'user',

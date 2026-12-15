@@ -73,6 +73,8 @@ Route::prefix('control-center')->name('control-center.')->group(function () {
         ->middleware('platform:platform.settings.manage')->name('services');
     Route::get('/emergency', [$control, 'emergency'])
         ->middleware('platform:platform.settings.manage')->name('emergency');
+    Route::post('/governance', [$control, 'changeGovernance'])
+        ->middleware(['platform:platform.settings.update', 'throttle:6,1'])->name('governance.change');
     Route::post('/features/{key}', [$control, 'change'])
         ->where('key', '[a-z0-9_]+')
         ->middleware(['platform:platform.settings.update', 'throttle:12,1'])->name('features.change');
@@ -238,6 +240,19 @@ Route::prefix('charity')->name('charity.')
         ->where('ulid', '[A-Z0-9]{26}')->middleware('platform:platform.approvals.decide')->name('campaigns.approve');
     Route::post('/campaigns/{ulid}/pause', [AdminCharityController::class, 'pauseCampaign'])
         ->where('ulid', '[A-Z0-9]{26}')->middleware('platform:platform.approvals.decide')->name('campaigns.pause');
+    // AMIAL-OWNER-CONTROL-360 — دورة حياة كاملة: رفضٌ وإلغاءٌ وإغلاقٌ وأرشفة.
+    Route::put('/campaigns/{ulid}', [AdminCharityController::class, 'updateCampaign'])
+        ->where('ulid', '[A-Z0-9]{26}')->middleware('platform:platform.approvals.decide')->name('campaigns.update');
+    Route::post('/campaigns/{ulid}/reject', [AdminCharityController::class, 'rejectCampaign'])
+        ->where('ulid', '[A-Z0-9]{26}')->middleware('platform:platform.approvals.decide')->name('campaigns.reject');
+    Route::post('/campaigns/{ulid}/reopen', [AdminCharityController::class, 'reopenCampaign'])
+        ->where('ulid', '[A-Z0-9]{26}')->middleware('platform:platform.approvals.decide')->name('campaigns.reopen');
+    Route::post('/campaigns/{ulid}/cancel', [AdminCharityController::class, 'cancelCampaign'])
+        ->where('ulid', '[A-Z0-9]{26}')->middleware('platform:platform.approvals.decide')->name('campaigns.cancel');
+    Route::post('/campaigns/{ulid}/close', [AdminCharityController::class, 'closeCampaign'])
+        ->where('ulid', '[A-Z0-9]{26}')->middleware('platform:platform.approvals.decide')->name('campaigns.close');
+    Route::post('/campaigns/{ulid}/archive', [AdminCharityController::class, 'archiveCampaign'])
+        ->where('ulid', '[A-Z0-9]{26}')->middleware('platform:platform.approvals.decide')->name('campaigns.archive');
     Route::post('/campaigns/{ulid}/delete', [AdminCharityController::class, 'deleteCampaign'])
         ->where('ulid', '[A-Z0-9]{26}')->middleware('platform:platform.approvals.decide')->name('campaigns.delete');
     Route::get('/campaigns/{ulid}/donors', [AdminCharityController::class, 'campaignDonors'])
@@ -921,6 +936,16 @@ Route::prefix('sentinel')->name('sentinel.')->group(function () {
         ->middleware('platform:platform.security.act')->name('block');
     Route::post('/unblock', [App\Http\Controllers\Admin\SentinelDashboardController::class, 'unblock'])
         ->middleware('platform:platform.security.act')->name('unblock');
+
+    // AMIAL-OWNER-CONTROL-360 · J — دورةُ الحادث الأمنيّ: تُفتح وتُغلق بأثر.
+    Route::get('/alerts', [App\Http\Controllers\Admin\SecurityAlertsController::class, 'index'])
+        ->middleware('platform:platform.security.act')->name('alerts.index');
+    Route::post('/alerts/{id}/acknowledge', [App\Http\Controllers\Admin\SecurityAlertsController::class, 'acknowledge'])
+        ->whereNumber('id')->middleware(['platform:platform.security.act', 'throttle:30,1'])->name('security-alerts.acknowledge');
+    Route::post('/alerts/{id}/resolve', [App\Http\Controllers\Admin\SecurityAlertsController::class, 'resolve'])
+        ->whereNumber('id')->middleware(['platform:platform.security.act', 'throttle:30,1'])->name('security-alerts.resolve');
+    Route::post('/alerts/{id}/reopen', [App\Http\Controllers\Admin\SecurityAlertsController::class, 'reopen'])
+        ->whereNumber('id')->middleware(['platform:platform.security.act', 'throttle:30,1'])->name('security-alerts.reopen');
 });
 
 // ============ AMIAL-EXEC-DASHBOARD-001 — Executive Dashboard ============

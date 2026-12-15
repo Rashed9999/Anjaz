@@ -63,6 +63,10 @@ class ReceiptDocumentAfterCommitTest extends TestCase
         'roles', 'permissions', 'role_permissions',
         'charity_categories',
         'fee_schemes', 'zones',
+        // AMIAL-OWNER-CONTROL-360 — **إعداداتُ المنصّة ليست بياناتِ اختبار.**
+        // كانت تُفرَّغ فتُطوى معها حوكمةُ المالك (`solo`) وتبقى مفقودةً
+        // لكلّ اختبارٍ لاحق، فتُرفض القرارات المباشرة برسالةٍ لا تدلّ على سببها.
+        'operational_settings', 'feature_flags', 'runtime_settings',
     ];
 
     /**
@@ -133,5 +137,10 @@ class ReceiptDocumentAfterCommitTest extends TestCase
         $this->assertNull($fresh->pdf_storage_path);
         Storage::disk('local')->assertMissing($path);
         Queue::assertPushed(GeneratePdfReceiptJob::class);
+    }
+
+    protected function setUp(): void
+    {
+        parent::setUp();
     }
 }

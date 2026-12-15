@@ -21,30 +21,39 @@ class ApprovalService
 {
     public const EXPIRY_HOURS = 24;
 
-    // Explicit policy for every action. New actions fail closed until reviewed.
-    public const OWNER_APPROVAL_POLICY = [
-        'unfreeze_wallet' => 'direct',
-        'reset_pin' => 'direct',
-        'close_customer' => 'direct',
-        'clear_security_hold' => 'independent',
-        'mark_customer_deceased' => 'independent',
-        'treasury_issuance' => 'independent',
-        'profit_distribution' => 'independent',
-        'profit_distribution_paid' => 'independent',
-        'vault_legal_hold_place' => 'independent',
-        'vault_legal_hold_release' => 'independent',
-        'vault_export' => 'independent',
-    ];
+    // Compatibility alias; the central registry owns the classification.
+    public const OWNER_APPROVAL_POLICY = OwnerActionPolicy::APPROVAL_LEVELS;
 
     public function ownerMayApprove(ApprovalRequest $request): bool
     {
-        return (self::OWNER_APPROVAL_POLICY[$request->action_type] ?? null) === 'direct';
+        return OwnerActionPolicy::permitsSolo('approval.approve.'.$request->action_type);
     }
 
-    private function ownerFingerprint(User $actor, ?string $code, ?string $note): ?string
+    private function ownerSubject(ApprovalRequest $request, string $identity = '', string $handoff = ''): array
     {
-        return $code === null ? null : app(OwnerDirectiveService::class)
-            ->verify($actor, 'platform.approvals.decide', $code, (string) $note);
+        return [
+            'id' => (int) $request->id,
+            'subject_user_id' => (int) $request->subject_user_id,
+            'maker_admin_id' => (int) $request->maker_admin_id,
+            'status' => $request->status,
+            'expires_at' => $request->expires_at?->toISOString(),
+            'payload' => $request->payload,
+            'request_reason' => $request->reason,
+            'identity_digest' => hash('sha256', $identity),
+            'handoff_digest' => hash('sha256', $handoff),
+        ];
+    }
+
+    private function ownerFingerprint(User $actor, ApprovalRequest $request, string $decision, ?string $code, ?string $note, string $identity = '', string $handoff = ''): ?string
+    {
+        if ($code === null) return null;
+        if ($decision === 'approve' && (int) $request->subject_user_id === (int) $actor->id) {
+            throw new \DomainException('OWNER_FORBIDDEN');
+        }
+        return app(OwnerDirectiveService::class)->verifyAction(
+            $actor, 'approval.'.$decision.'.'.$request->action_type, $code, (string) $note,
+            $this->ownerSubject($request, $identity, $handoff)
+        );
     }
 
     public function __construct(
@@ -110,7 +119,7 @@ class ApprovalService
         if ($ownerCode !== null && !$this->ownerMayApprove($probe)) {
             throw new \DomainException('INDEPENDENT_APPROVAL_REQUIRED');
         }
-        $fingerprint = $this->ownerFingerprint($checker, $ownerCode, $note);
+        $fingerprint = $this->ownerFingerprint($checker, $probe, 'approve', $ownerCode, $note, $identity, $handoff);
         try {
             return $this->approveTx($checker, $requestId, $note, $identity, $handoff, $fingerprint);
         } catch (\DomainException $e) {
@@ -139,8 +148,11 @@ class ApprovalService
                 throw new \DomainException('NOT_PENDING');
             }
             if ($fingerprint !== null) {
-                if (!$this->ownerMayApprove($req)) throw new \DomainException('INDEPENDENT_APPROVAL_REQUIRED');
-                app(OwnerDirectiveService::class)->assertCurrent($checker, 'platform.approvals.decide', $fingerprint);
+                if ((int) $req->subject_user_id === (int) $checker->id) throw new \DomainException('OWNER_FORBIDDEN');
+                app(FourEyesService::class)->assertRegisteredDecision(
+                    [$req->maker_admin_id], $checker, 'approval.approve.'.$req->action_type, (string) $note,
+                    $this->ownerSubject($req, $identity, $handoff), $fingerprint
+                );
             } elseif ((int) $req->maker_admin_id === (int) $checker->id) {
                 throw new \DomainException('SELF_APPROVAL_FORBIDDEN');
             }
@@ -171,6 +183,8 @@ class ApprovalService
                     'request_number' => $req->request_number,
                     'maker_admin_id' => $req->maker_admin_id,
                     'owner_directive' => $fingerprint !== null,
+                    'execution_mode' => $fingerprint !== null ? 'owner_direct' : 'independent',
+                    'action_key' => 'approval.approve.'.$req->action_type,
                 ],
             ]);
 
@@ -181,7 +195,9 @@ class ApprovalService
     /** رفض الطلب (بدون تنفيذ). */
     public function reject(User $checker, int $requestId, string $note, ?string $ownerCode = null): ApprovalRequest
     {
-        $fingerprint = $this->ownerFingerprint($checker, $ownerCode, $note);
+        $fingerprint = $ownerCode === null ? null : $this->ownerFingerprint(
+            $checker, ApprovalRequest::findOrFail($requestId), 'reject', $ownerCode, $note
+        );
         return DB::transaction(function () use ($checker, $requestId, $note, $fingerprint) {
             /** @var ApprovalRequest $req */
             $req = ApprovalRequest::where('id', $requestId)->lockForUpdate()->firstOrFail();
@@ -190,7 +206,9 @@ class ApprovalService
                 throw new \DomainException('NOT_PENDING');
             }
             if ($fingerprint !== null) {
-                app(OwnerDirectiveService::class)->assertCurrent($checker, 'platform.approvals.decide', $fingerprint);
+                app(FourEyesService::class)->assertRegisteredDecision(
+                    [$req->maker_admin_id], $checker, 'approval.reject.'.$req->action_type, $note, $this->ownerSubject($req), $fingerprint
+                );
             } elseif ((int) $req->maker_admin_id === (int) $checker->id) {
                 throw new \DomainException('SELF_APPROVAL_FORBIDDEN');
             }
@@ -221,7 +239,9 @@ class ApprovalService
                 'decision_code' => strtoupper($req->action_type),
                 'reason' => $note,
                 'severity' => 'notice',
-                'context' => ['request_number' => $req->request_number, 'owner_directive' => $fingerprint !== null],
+                'context' => ['request_number' => $req->request_number, 'owner_directive' => $fingerprint !== null,
+                    'execution_mode' => $fingerprint !== null ? 'owner_direct' : 'independent',
+                    'action_key' => 'approval.reject.'.$req->action_type],
             ]);
 
             return $req->fresh();

@@ -1813,4 +1813,26 @@ class CustomerCenterTest extends TestCase
         $this->assertSame($this->customer->id, $visible[0]['user_id']);
     }
 
+    public function test_owner_unblocks_device_without_granting_trust_or_session(): void
+    {
+        $owner = $this->staff;
+        config(['amial.control_owner_id'=>$owner->id]);
+        $owner->forceFill(['two_factor_enabled'=>true,'two_factor_confirmed_at'=>now(),'two_factor_secret'=>'test-encrypted-secret'])->save();
+        $this->mock(\App\Services\TwoFactorAuthService::class,function ($mock) {
+            $mock->shouldReceive('verify')->once()->andReturn(true);
+        });
+        $device = \App\Models\UserLogHistory::create([
+            'user_id'=>$this->customer->id,'device_id'=>'OWNER-UNBLOCK-TEST','is_blocked'=>true,
+            'is_active'=>false,'is_trusted'=>false,'blocked_at'=>now(),'blocked_by_user_id'=>$owner->id,
+            'block_reason'=>'Test block pending review',
+        ]);
+        $url = route('admin.support-center.devices.unblock',$device->id);
+        $reason = ['reason'=>'Verified customer device block review'];
+        $this->actingAs($owner->fresh(),'user')->postJson($url,$reason)
+            ->assertStatus(422)->assertJsonPath('code','FOUR_EYES_VIOLATION');
+        $this->postJson($url,$reason+['owner_code'=>'123456'])->assertOk();
+        $this->assertDatabaseHas('user_log_histories',['id'=>$device->id,'is_blocked'=>0,'is_active'=>0,'is_trusted'=>0]);
+        $this->assertDatabaseHas('audit_decisions',['action'=>'SUPPORT_UNBLOCK_DEVICE','subject_id'=>(string)$this->customer->id,'actor_user_id'=>$owner->id]);
+    }
+
 }

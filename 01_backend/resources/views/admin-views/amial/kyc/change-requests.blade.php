@@ -176,6 +176,12 @@
                                     {{-- **ورفضٌ بلا سببٍ يجعل العميلَ يعيد الطلبَ نفسَه.** --}}
                                     <input type="text" name="reason" class="form-control form-control-sm"
                                            placeholder="سبب الرفض" required minlength="5">
+                                    @if(auth('user')->user()?->isPlatformOwner() && app(\App\Services\OwnerGovernanceService::class)->allowsDirect())
+                                        <label class="small">رمز المصادقة (لرفض الطلب بقرار المالك فقط)
+                                            <input type="password" name="owner_code" class="form-control form-control-sm" pattern="[0-9]{6}" maxlength="6" inputmode="numeric" autocomplete="one-time-code">
+                                        </label>
+                                        <small class="text-muted">رفض الطلب لا يغيّر بيانات العميل ولا يعتمد هويته. قرار المالك يتطلب سببًا من 10 أحرف على الأقل.</small>
+                                    @endif
                                     <button type="submit" class="btn btn-sm btn-outline-danger mt-1"
                                             data-testid="pcr-reject-{{ $r['id'] }}">رفض</button>
                                 </form>

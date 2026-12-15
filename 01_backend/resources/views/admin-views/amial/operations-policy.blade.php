@@ -73,6 +73,9 @@
                     @elseif((int)$control->maker !== (int)$actor->id && $actor->hasPlatformPermission('platform.approvals.decide'))
                         <button name="action" value="approve" class="btn btn-success">اعتماد مقترح الموظف #{{ $control->maker }}</button>
                         <button name="action" value="reject" class="btn btn-outline-dark">رفض المقترح</button>
+                    @elseif($actor->isPlatformOwner() && app(\App\Services\OwnerGovernanceService::class)->allowsDirect())
+                        <label>رمز المصادقة لرفض مقترحك فقط<input type="password" name="owner_code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" class="form-control"></label>
+                        <button name="action" value="reject" class="btn btn-outline-dark">رفض المقترح بقرار المالك</button>
                     @endif
                     <button name="action" value="pause" class="btn btn-outline-danger">{{ $kind === 'escrow' ? 'تثبيت مهلة الحجز' : 'تعليق فوري وإلغاء أي مقترح' }}</button>
                 </div>

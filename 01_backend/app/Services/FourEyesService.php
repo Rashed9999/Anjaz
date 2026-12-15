@@ -73,6 +73,22 @@ class FourEyesService
         }
     }
 
+    /**
+     * Explicit decision boundary for registered direct actions. A proof is
+     * required even when the owner did not make the original request.
+     * Existing financial and legal callers keep the strict methods above.
+     */
+    public function assertRegisteredDecision(
+        array $previousActorIds, User $reviewer, string $action,
+        string $reason, array $subject, ?string $ownerProof
+    ): void {
+        if ($ownerProof === null) {
+            $this->assertNotAmongPreviousActors($previousActorIds, $reviewer);
+            return;
+        }
+        app(OwnerDirectiveService::class)->assertActionCurrent($reviewer, $action, $reason, $subject, $ownerProof);
+    }
+
     /** كم فعلاً سابقاً لهذا الشخص على هذا الموضوع. */
     private function previousActionsBy(
         string $subjectType,

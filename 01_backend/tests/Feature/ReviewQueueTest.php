@@ -8,12 +8,26 @@ use App\Models\User;
 use App\Services\PlatformRoleService;
 use App\Services\PlatformTabAccessService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class ReviewQueueTest extends TestCase
 {
     use RefreshDatabase;
+
+    /**
+     * AMIAL-OWNER-CONTROL-360 — **حدُّ المعدّل حارسٌ أمنيّ، لا يُخفَّض لأجل اختبار.**
+     *
+     * دورةُ «كلّ المجالات» تُرسل قراراتٍ أكثر من ١٢ في الدقيقة فتضرب الحدّ
+     * (429) — وهو يعمل كما يجب. فالاختبارُ يمسح العدّاد بين الدورات كما لو
+     * مرّت دقيقة، ولا يمسّ الحدَّ نفسه.
+     */
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Cache::flush();
+    }
 
     private function manager(): User
     {
@@ -281,6 +295,110 @@ class ReviewQueueTest extends TestCase
         )->assertForbidden();
 
         $this->assertDatabaseHas('operation_files', ['id'=>$id,'state'=>'investigating','revision'=>1]);
+    }
+
+    public function test_owner_can_decide_own_documentary_review_in_all_registered_areas(): void
+    {
+        // AMIAL-OWNER-CONTROL-360 — **تشخيصٌ صريح قبل الحلقة**: إن لم يكن وضع
+        // الحوكمة SOLO فالقرار المباشر مرفوض، وكان الفشل يظهر كتحويلٍ صامتٍ
+        // إلى الخلف ثم «الصفّ لم يتغيّر» — رسالةٌ لا تدلّ على سببها.
+        $this->assertSame('solo', app(\App\Services\OwnerGovernanceService::class)->state()['mode'],
+            'وضع حوكمة المالك ليس SOLO في هذه البيئة — فالقرار المباشر مرفوض قبل رمز المالك.');
+
+        $owner = $this->manager();
+        config(['amial.control_owner_id' => $owner->id]);
+        $owner->forceFill(['two_factor_enabled'=>true,'two_factor_confirmed_at'=>now(),'two_factor_secret'=>'test-encrypted-secret'])->save();
+        $this->mock(\App\Services\TwoFactorAuthService::class, function ($mock) use ($owner) {
+            $mock->shouldReceive('verify')->withArgs(fn ($u,$code) => $u->id === $owner->id && $code === '123456')
+                ->times(count(ReviewQueueController::AREAS))->andReturn(true);
+        });
+        $this->assertEqualsCanonicalizing(array_keys(ReviewQueueController::AREAS), \App\Services\OwnerActionPolicy::REVIEW_AREAS);
+        $ledger = DB::table('ledger_journal_entries')->count();
+        foreach (array_keys(ReviewQueueController::AREAS) as $area) {
+            Cache::flush(); // دقيقةٌ جديدة — الحدُّ الأمنيّ باقٍ كما هو
+            $this->actingAs($owner->fresh(),'user')->post(route('admin.amial.review.save',$area), [
+                'reference'=>'OWNER-REVIEW','revision'=>0,'owner_id'=>$owner->id,'due_on'=>today()->toDateString(),
+                'action'=>'open','note'=>'Open owner documentary review for verification',
+            ])->assertRedirect();
+            $id = DB::table('operation_files')->where('area','review_'.$area)->where('reference','OWNER-REVIEW')->value('id');
+            $this->assertNotNull($id);
+            $this->get(route('admin.amial.review.index',['area'=>$area,'file'=>$id]))->assertOk()->assertSee('name="owner_code"',false);
+            $url = route('admin.amial.review.decide',['area'=>$area,'id'=>$id]);
+            $data = ['revision'=>1,'decision'=>'approve','note'=>'Owner confirms documentary review result'];
+            $this->post($url,$data)->assertForbidden();
+            $this->post($url,$data+['owner_code'=>'123456'])
+                ->assertRedirect()
+                ->assertSessionHasNoErrors(); // يكشف سبب الرفض بدل تحويلٍ صامت
+            $this->assertDatabaseHas('operation_files',['id'=>$id,'state'=>'approved','revision'=>2]);
+            $this->assertDatabaseHas('audit_decisions',['subject_type'=>'operation_file','subject_id'=>(string)$id,'action'=>'REVIEW_APPROVE','actor_user_id'=>$owner->id]);
+        }
+        $this->assertSame($ledger,DB::table('ledger_journal_entries')->count());
+    }
+
+    public function test_staff_cannot_use_owner_code_and_invalid_code_is_not_flashed(): void
+    {
+        $owner = $this->manager();
+        $staff = $this->manager();
+        config(['amial.control_owner_id'=>$owner->id]);
+        $owner->forceFill(['two_factor_enabled'=>true,'two_factor_confirmed_at'=>now(),'two_factor_secret'=>'test-encrypted-secret'])->save();
+        $this->mock(\App\Services\TwoFactorAuthService::class, function ($mock) use ($owner) {
+            $mock->shouldReceive('verify')->withArgs(fn ($u,$code) => $u->id === $owner->id && $code === '000000')->once()->andReturn(false);
+        });
+        $this->actingAs($owner->fresh(),'user')->post(route('admin.amial.review.save','leadership'), [
+            'reference'=>'OWNER-DENY','revision'=>0,'owner_id'=>$owner->id,'due_on'=>today()->toDateString(),
+            'action'=>'open','note'=>'Open documentary decision for negative testing',
+        ])->assertRedirect();
+        $id = DB::table('operation_files')->where('area','review_leadership')->where('reference','OWNER-DENY')->value('id');
+        $url = route('admin.amial.review.decide',['area'=>'leadership','id'=>$id]);
+        $data = ['revision'=>1,'decision'=>'reject','note'=>'Attempt to reject documentary review','owner_code'=>'000000'];
+        $this->actingAs($staff,'user')->post($url,$data)->assertForbidden();
+        $this->actingAs($owner->fresh(),'user')->post($url,$data)
+            ->assertSessionHasErrors('owner_code');
+        $this->assertNull(session()->getOldInput('owner_code'));
+        $this->assertDatabaseHas('operation_files',['id'=>$id,'state'=>'investigating','revision'=>1]);
+    }
+    public function test_owner_review_rolls_back_when_critical_audit_fails(): void
+    {
+        $owner = $this->manager();
+        config(['amial.control_owner_id'=>$owner->id]);
+        $owner->forceFill(['two_factor_enabled'=>true,'two_factor_confirmed_at'=>now(),'two_factor_secret'=>'test-encrypted-secret'])->save();
+        $this->mock(\App\Services\TwoFactorAuthService::class, function ($mock) {
+            $mock->shouldReceive('verify')->once()->andReturn(true);
+        });
+        $this->actingAs($owner->fresh(),'user')->post(route('admin.amial.review.save','leadership'), [
+            'reference'=>'OWNER-AUDIT-ROLLBACK','revision'=>0,'owner_id'=>$owner->id,'due_on'=>today()->toDateString(),
+            'action'=>'open','note'=>'Open a case for critical audit failure testing',
+        ])->assertRedirect();
+        $id = DB::table('operation_files')->where('area','review_leadership')->where('reference','OWNER-AUDIT-ROLLBACK')->value('id');
+        $this->partialMock(\App\Services\AuditService::class, function ($mock) {
+            $mock->shouldReceive('recordCritical')->once()->andThrow(new \RuntimeException('AUDIT_PERSISTENCE_FAILED'));
+        });
+        $this->post(route('admin.amial.review.decide',['area'=>'leadership','id'=>$id]), [
+            'revision'=>1,'decision'=>'approve','note'=>'Owner approves the documentary outcome','owner_code'=>'123456',
+        ])->assertStatus(500);
+        $this->assertDatabaseHas('operation_files',['id'=>$id,'state'=>'investigating','revision'=>1]);
+        $this->assertSame(1,DB::table('operation_file_events')->where('file_id',$id)->count());
+    }
+
+    public function test_owner_can_cancel_or_close_another_staff_review_with_step_up_only(): void
+    {
+        $staff = $this->manager();
+        $owner = $this->manager();
+        config(['amial.control_owner_id'=>$owner->id]);
+        $owner->forceFill(['two_factor_enabled'=>true,'two_factor_confirmed_at'=>now(),'two_factor_secret'=>'test-encrypted-secret'])->save();
+        $this->mock(\App\Services\TwoFactorAuthService::class, function ($mock) {
+            $mock->shouldReceive('verify')->twice()->andReturn(true);
+        });
+        foreach (['cancel'=>'cancelled','close'=>'closed'] as $action=>$state) {
+            $url = route('admin.amial.review.save','leadership');
+            $base = ['reference'=>'OWNER-LIFECYCLE-'.$action,'owner_id'=>$staff->id,
+                'due_on'=>today()->toDateString(),'note'=>'Documentary case lifecycle owner decision'];
+            $this->actingAs($staff,'user')->post($url,$base+['revision'=>0,'action'=>'open'])->assertRedirect();
+            $id = DB::table('operation_files')->where('area','review_leadership')->where('reference',strtoupper($base['reference']))->value('id');
+            $this->actingAs($owner->fresh(),'user')->post($url,$base+['revision'=>1,'action'=>$action])->assertForbidden();
+            $this->post($url,$base+['revision'=>1,'action'=>$action,'owner_code'=>'123456'])->assertRedirect();
+            $this->assertDatabaseHas('operation_files',['id'=>$id,'state'=>$state,'revision'=>2,'owner_id'=>$staff->id]);
+        }
     }
 
 }

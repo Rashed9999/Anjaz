@@ -143,6 +143,7 @@
     const CAN_ACK_INSIDER = @json($capabilities['approvals']);
     const CAN_DEVICES_VIEW = @json($capabilities['devices_view']);
     const CAN_DEVICE_CONTROL = @json($capabilities['device_control']);
+    const IS_PLATFORM_OWNER = @json((bool) auth('user')->user()?->isPlatformOwner() && app(\App\Services\OwnerGovernanceService::class)->allowsDirect());
     const CAN_WRONG_TRANSFER_OPEN = @json($capabilities['wrong_transfer_open']);
     const CAN_WRONG_TRANSFER_DECIDE = @json($capabilities['wrong_transfer_decide']);
     const CAN_RECOVERY_VIEW = @json($capabilities['recovery_view']);
@@ -599,7 +600,7 @@
                 <tbody>${rows || '<tr><td colspan="6" class="text-muted text-center py-3">لا أجهزة مسجَّلة</td></tr>'}</tbody>
             </table></div>
             <div class="small text-muted">${CAN_DEVICE_CONTROL
-                ? 'من حظر الجهاز لا يرفع الحظر عنه — يراجعه موظّف آخر.'
+                ? (IS_PLATFORM_OWNER ? 'رفع الحظر بقرار المالك يتطلب رمز المصادقة ولا يمنح الجهاز الثقة.' : 'من حظر الجهاز لا يرفع الحظر عنه — يراجعه موظّف آخر.')
                 : 'أنت في وضع التشخيص فقط؛ حظر الجهاز أو إنهاء الجلسات يحتاج فريق الأمن.'}</div>`;
     };
 
@@ -621,7 +622,11 @@
             await dialog.show('السبب إلزامي ويجب أن يتكوّن من 5 أحرف على الأقل.', 'بيانات ناقصة');
             return;
         }
-        const j = await post(`/devices/${b.dataset.row}/${b.dataset.do}`, {reason: reason.trim()});
+        const owner = IS_PLATFORM_OWNER && !isBlock;
+        if (owner && reason.trim().length < 10) { await dialog.show('سبب قرار المالك 10 أحرف على الأقل.'); return; }
+        const code = owner ? await dialog.request('رمز المصادقة الجديد (6 أرقام)', {title:'تأكيد رفع الحظر',inputType:'password'}) : null;
+        if (owner && !/^[0-9]{6}$/.test(code || '')) return;
+        const j = await post(`/devices/${b.dataset.row}/${b.dataset.do}`, {reason: reason.trim(), ...(owner ? {owner_code:code} : {})});
         await dialog.show(j.message || (j.success ? 'تم' : 'فشل'), j.success ? 'تم الإجراء' : 'تعذّر الإجراء');
         loadDevices(parseInt(b.dataset.user, 10));
     });
@@ -822,7 +827,7 @@
         const labels = {unfreeze_wallet: 'فكّ تجميد حساب', reset_pin: 'إعادة تعيين PIN'};
         const rows = j.meta.approvals.map(a => {
             const own = j.meta.owner_directive && String(a.maker_admin_id) === String(j.meta.owner_id);
-            const direct = own && j.meta.owner_approval_policy?.[a.action_type] === 'direct';
+            const direct = j.meta.owner_directive && j.meta.owner_approval_policy?.[a.action_type] === 'direct';
             return `
             <tr>
                 <td class="font-monospace">${esc(a.request_number)}</td>
@@ -833,7 +838,7 @@
                 <td class="small">${esc(a.created_at)}</td>
                 <td class="text-nowrap">
                     <button class="btn btn-sm btn-success js-apr" data-apr="approve" data-action="${esc(a.action_type)}" data-id="${a.id}" data-owner="${direct ? '1' : '0'}" ${own && !direct ? 'disabled title="يتطلب مراجعة مستقلة"' : ''}>${direct ? 'قرار المالك' : 'اعتماد'}</button>
-                    <button class="btn btn-sm btn-outline-danger js-apr" data-apr="reject" data-id="${a.id}" data-owner="${own ? '1' : '0'}">رفض</button>
+                    <button class="btn btn-sm btn-outline-danger js-apr" data-apr="reject" data-id="${a.id}" data-owner="${j.meta.owner_directive ? '1' : '0'}">رفض</button>
                 </td>
             </tr>`; }).join('');
         box.innerHTML = `<div class="table-responsive"><table class="table table-sm table-hover">

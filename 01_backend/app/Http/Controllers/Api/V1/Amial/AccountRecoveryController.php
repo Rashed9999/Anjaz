@@ -121,8 +121,12 @@ class AccountRecoveryController extends AmialApiController // AMIAL-FIX-007
             return $this->error('RECOVERY_NOT_FOUND', 'طلب الاستعادة غير موجود', [], 404);
         }
 
+        // AMIAL-OWNER-CONTROL-360 · A — في «الهاتف المفقود» لا رمزَ للقديم؛
+        // فالمطلوب رمزُ الرقم الجديد وحده، ويبقى قرارُ المستندات للمشرف.
+        $isLostPhone = $req->request_type === 'phone_change_lost_phone';
+
         $validator = Validator::make($request->all(), [
-            'otp_old' => 'required|string|size:6',
+            'otp_old' => $isLostPhone ? 'nullable|string|size:6' : 'required|string|size:6',
             'otp_new' => 'required|string|size:6',
         ]);
         if ($validator->fails()) {

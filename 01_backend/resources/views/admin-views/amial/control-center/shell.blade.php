@@ -95,6 +95,25 @@
     @if($canRequest && !config('amial.control_owner_id'))
         <div class="acc-notice mb-3">لم يُربط حساب المالك بعد. رقم حسابك الإداري #{{ auth('user')->id() }}. تبقى الموافقات المعتادة سارية حتى الربط.</div>
     @endif
+    @if($ownerIdentity)
+        <section class="acc-panel">
+            <div class="acc-panel-title">حوكمة المالك <span class="acc-tag muted">{{ $governance['mode'] === 'solo' ? 'إدارة فردية' : 'إدارة جماعية' }}</span></div>
+            <p>الإدارة الفردية تتيح القرارات المباشرة المسجلة بعد المصادقة. الإدارة الجماعية توقف استثناء المالك وتعيد تطبيق الفصل بين طالب القرار ومعتمده. لا يرفع أي وضع الضوابط المالية والقانونية الإلزامية.</p>
+            @if($hasAuthenticator && $governance['revision'])
+                <form id="owner-governance-form" method="POST" action="{{ route('admin.amial.control-center.governance.change') }}">
+                    @csrf
+                    <input type="hidden" name="revision" value="{{ $governance['revision'] }}">
+                    <label>الوضع المطلوب <select class="acc-field" name="mode"><option value="solo" @selected($governance['mode']==='solo')>فردية</option><option value="team" @selected($governance['mode']==='team')>جماعية</option></select></label>
+                    <label>سبب التغيير <input class="acc-field" name="reason" required minlength="20" maxlength="500"></label>
+                    <label>رمز المصادقة <input class="acc-field" name="owner_code" type="password" required pattern="[0-9]{6}" maxlength="6" inputmode="numeric" autocomplete="one-time-code"></label>
+                    <button class="acc-btn" type="submit">حفظ وضع الإدارة</button>
+                    <p id="owner-governance-result" role="status"></p>
+                </form>
+            @else
+                <p>يلزم تفعيل المصادقة الثنائية وتهيئة سجل الحوكمة.</p>
+            @endif
+        </section>
+    @endif
     @if($owner && $hasAuthenticator)
         <div class="acc-notice mb-3">تحكم المالك المباشر · يسري قرار التشغيل والإيقاف والصيانة والقفل فور التحقق برمز جديد.</div>
     @elseif($owner)
@@ -284,10 +303,16 @@
                                     @if($req->review_note)<p>{{ $req->review_note }}</p>@endif
                                 </details>
                             </td>
-                            <td><span class="acc-tag {{ $req->status === 'pending' ? 'warn' : ($req->status === 'approved' ? 'ok' : 'bad') }}">{{ $req->status === 'pending' && now()->gte($req->expires_at) ? 'انتهت المهلة' : (['pending'=>'بانتظار الموافقة دون تنفيذ','cancelled'=>'ألغاه مقدّم الطلب','superseded'=>'استُبدل بقرار فوري','approved'=>'اعتُمد','rejected'=>'رُفض'][$req->status] ?? $req->status) }}</span></td>
+                            <td><span class="acc-tag {{ $req->status === 'pending' ? 'warn' : ($req->status === 'approved' ? 'ok' : 'bad') }}">{{ $req->status === 'pending' && now()->gte($req->expires_at) ? 'انتهت المهلة' : (['pending'=>'بانتظار الموافقة دون تنفيذ','cancelled'=>'أُلغي الطلب','superseded'=>'استُبدل بقرار فوري','approved'=>'اعتُمد','rejected'=>'رُفض'][$req->status] ?? $req->status) }}</span></td>
                             <td>{{ $req->reviewed_by ? 'الموظف #'.$req->reviewed_by : '—' }}</td>
                             <td>
-                                @if($req->status === 'pending' && now()->lessThan($req->expires_at) && $canRequest && (int)$req->requested_by === (int)auth('user')->id())
+                                @if($req->status === 'pending' && now()->lessThan($req->expires_at) && $canRequest && $owner && $hasAuthenticator)
+                                    @if($canApprove && in_array($req->feature_key, \App\Services\ServiceControlRegistry::CONNECTED_KEYS,true))
+                                        <button class="acc-btn green sm js-decide" data-request="{{ $req->id }}" data-decision="approve" data-owner="1">اعتماد بقرار المالك</button>
+                                        <button class="acc-btn danger sm js-decide" data-request="{{ $req->id }}" data-decision="reject" data-owner="1">رفض بقرار المالك</button>
+                                    @endif
+                                    <button class="acc-btn danger sm js-decide" data-request="{{ $req->id }}" data-decision="cancel" data-owner="1">إلغاء الطلب بقرار المالك</button>
+                                @elseif($req->status === 'pending' && now()->lessThan($req->expires_at) && $canRequest && (int)$req->requested_by === (int)auth('user')->id())
                                     <button class="acc-btn danger sm js-decide" data-request="{{ $req->id }}" data-decision="cancel">إلغاء طلبي</button>
                                 @elseif($req->status === 'pending' && now()->lessThan($req->expires_at) && $canApprove && (int)$req->requested_by !== (int)auth('user')->id())
                                     <button class="acc-btn green sm js-decide" data-request="{{ $req->id }}" data-decision="approve">اعتماد</button>
@@ -309,7 +334,7 @@
             <section class="acc-panel">
                 <div class="acc-panel-title">🛡️ سلامة التنفيذ</div>
                 <div class="acc-detail-line"><strong>التحقق من الأرصدة</strong><span class="acc-tag {{ $unknownBalances ? 'warn' : 'ok' }}">{{ $unknownBalances ? 'يتطلب تحققًا' : 'متاح' }}</span></div>
-                <div class="acc-detail-line"><strong>توقيع القرار</strong><span class="acc-tag ok">موظفان مختلفان</span></div>
+                <div class="acc-detail-line"><strong>توقيع القرار</strong><span class="acc-tag ok">{{ $governance['mode']==='solo' ? 'قرار مالك موثّق أو موظفان' : 'موظفان مختلفان' }}</span></div>
                 <div class="acc-detail-line"><strong>فحص رقم مراجعة السياسة (Revision)</strong><span class="acc-tag ok">إلزامي لمنع القرارات المتقادمة</span></div>
                 <div class="acc-detail-line"><strong>السجلات</strong><span class="acc-tag ok">مرتبطة بالموظف والسبب</span></div>
             </section>
@@ -379,6 +404,23 @@
     const submit = document.getElementById('acc-confirm');
     const base = @json(url('admin/amial/control-center'));
     const token = @json(csrf_token());
+    const governanceForm = document.getElementById('owner-governance-form');
+    governanceForm?.addEventListener('submit', async event => {
+        event.preventDefault();
+        const fields = governanceForm.elements;
+        const payload = {mode:fields.mode.value,revision:Number(fields.revision.value),reason:fields.reason.value.trim(),owner_code:fields.owner_code.value};
+        fields.owner_code.value = '';
+        const button = governanceForm.querySelector('button[type=submit]');
+        const status = document.getElementById('owner-governance-result');
+        button.disabled = true;
+        try {
+            const response = await fetch(base+'/governance',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json','X-CSRF-TOKEN':token},body:JSON.stringify(payload)});
+            const body = await response.json();
+            if (!response.ok || !body.success) throw new Error(body.message || 'تعذر تغيير الوضع');
+            status.textContent = body.message;
+            window.location.reload();
+        } catch (error) { status.textContent = error.message; button.disabled = false; }
+    });
     const features = @json($features);
     const modeLabels = @json($modeLabels);
     const owner = @json($owner);
@@ -387,12 +429,12 @@
     let action = null;
     function updateImpact() {
         const f = featureByKey.get(action.key);
-        const immediate = f && direct;
+        const immediate = (f && direct) || (action.type === 'approve' && action.ownerDecision && direct);
         code.value = '';
         code.hidden = code.disabled = !immediate;
         code.required = !code.hidden;
         const review = f && f.approval_required && !owner;
-        submit.disabled = Boolean(f && owner && !direct);
+        submit.disabled = Boolean((f && owner && !direct) || (action.ownerDecision && !direct));
         submit.textContent = !f ? 'تأكيد القرار' : review ? 'إرسال للموافقة' : 'تطبيق فوري';
         document.getElementById('impact').textContent = !f ? '' : submit.disabled ? 'فعّل المصادقة الثنائية أولًا'
             : review ? 'الحالة الحالية تبقى نافذة حتى اعتماد موظف آخر.'
@@ -409,7 +451,7 @@
         if (next.type === 'approve') {
             modeWrap.style.display = 'none';
             label.textContent = (next.decision === 'cancel' ? 'إلغاء طلب التغيير #' : next.decision === 'approve' ? 'اعتماد طلب رقم #' : 'رفض طلب رقم #') + next.id;
-            desc.textContent = next.decision === 'cancel' ? 'ستبقى حالة الخدمة كما هي. اكتب سبب إلغاء الطلب.' : 'الموافق الثاني يجب أن يكون مختلفًا عن طالب التغيير.';
+            desc.textContent = next.decision === 'cancel' ? 'ستبقى حالة الخدمة كما هي. اكتب سبب إلغاء الطلب.' : next.ownerDecision ? 'قرار المالك موثّق برمز المصادقة؛ تبقى مراجعة حالة الخدمة ورقم نسختها إلزامية.' : 'الموافق الثاني يجب أن يكون مختلفًا عن طالب التغيير.';
         } else {
             modeWrap.style.display = 'block';
             const defaultTarget = next.preferredMode || (next.enabled ? 'RUNNING' : 'PAUSE_NEW');
@@ -436,7 +478,7 @@
     });
     document.querySelectorAll('.js-decide').forEach(button => {
         button.addEventListener('click', () => openDialog({
-            type: 'approve', id: button.dataset.request, decision: button.dataset.decision
+            type: 'approve', id: button.dataset.request, decision: button.dataset.decision, ownerDecision: button.dataset.owner === '1'
         }));
     });
     document.getElementById('acc-cancel').addEventListener('click', () => modal.close());
