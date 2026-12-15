@@ -67,7 +67,7 @@
                 ['📊 كشف المعاملات (فلاتر + تصدير)', route('admin.transaction.index'), 'platform.transactions.view'],
                 ['🧾 تسويات الوكلاء', route('admin.amial.hub.settlements'), 'platform.money.view'],
                 ['🤝 تسويات الشركاء (الموافقة المزدوجة)', route('admin.amial.partner-settlements.page'), 'platform.money.view'],
-                ['🏦 رصيد المنصّة (إنشاء/شحن)', route('admin.emoney.index'), 'platform.money.move'],
+                ['🏦 رصيد المنصّة (إنشاء/شحن)', route('admin.emoney.index'), 'platform.money.view'],
                 ['💸 مصاريف المنصّة', route('admin.expense.index'), 'platform.money.view'],
                 ['📈 إدارة الرسوم', route('admin.amial.fees.index'), 'platform.fees.view'],
             ],

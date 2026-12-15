@@ -29,7 +29,7 @@ final class WrongTransferPartyController extends Controller
     public function pause(Request $r, string $ulid) {
         return $this->act($r, $ulid, fn ($c) => app(WrongTransferProtectionService::class)->pause($c, $r->user(), 'إلغاء تفويض المستلم'));
     }
-    public function authorize(Request $r, string $ulid) {
+    public function authorizeCollection(Request $r, string $ulid) {
         $d = $r->validate(['pin' => 'required|string|min:4|max:10', 'consent' => 'accepted',
             'daily_cap' => 'required|string|regex:/^\d{1,16}(\.\d{1,4})?$/D',
             'protected_floor' => 'required|string|regex:/^\d{1,16}(\.\d{1,4})?$/D',

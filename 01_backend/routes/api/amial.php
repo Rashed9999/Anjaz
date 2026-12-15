@@ -146,7 +146,7 @@ Route::middleware(['auth:api', 'trackLastActiveAt', 'amial.pos-device'])->group(
         $wc = \App\Http\Controllers\Api\V1\Amial\WrongTransferPartyController::class;
         Route::get('/', [$wc, 'index'])->name('index');
         Route::post('/{ulid}/objection', [$wc, 'object'])->middleware(['throttle:5,1', 'amial.idempotency'])->name('objection');
-        Route::post('/{ulid}/authorize', [$wc, 'authorize'])->middleware(['throttle:5,1', 'amial.idempotency'])->name('authorize');
+        Route::post('/{ulid}/authorize', [$wc, 'authorizeCollection'])->middleware(['throttle:5,1', 'amial.idempotency'])->name('authorize');
         Route::post('/{ulid}/pause', [$wc, 'pause'])->middleware(['throttle:5,1', 'amial.idempotency'])->name('pause');
     });
 

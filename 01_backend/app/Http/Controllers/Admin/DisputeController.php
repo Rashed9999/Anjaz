@@ -107,6 +107,9 @@ class DisputeController extends Controller
                     throw new \DomainException('تغيّرت حالة البلاغ. حدّث الصفحة قبل اتخاذ القرار.');
                 }
                 if ($request->status === 'disputed') {
+                    if ($before !== 'approved' || $request->input('expected_status') !== 'approved') {
+                        throw new \DomainException('اقبل البلاغ أولاً ثم راجع المبلغ من قائمة البلاغات المقبولة.');
+                    }
                     $original = \App\Models\Transaction::whereKey($dispute->transaction_id)
                         ->where('transaction_id',$dispute->trx_id)->lockForUpdate()->first();
                     if (!$original || (int)$original->from_user_id !== (int)$dispute->sender_id

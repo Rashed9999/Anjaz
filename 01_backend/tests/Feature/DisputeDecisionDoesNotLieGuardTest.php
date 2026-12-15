@@ -86,6 +86,7 @@ class DisputeDecisionDoesNotLieGuardTest extends TestCase
     public function a_decision_that_could_not_move_money_is_not_saved_as_resolved(): void
     {
         $dispute = $this->openDispute('100000');
+        $dispute->update(['status' => 'approved']);
 
         // رصيدُ سالمٍ صفرٌ — أنفقه عند التجّار.
         $this->assertSame('0.0000', (string) EMoney::where('user_id', $this->salem->id)->value('current_balance'));
@@ -93,12 +94,12 @@ class DisputeDecisionDoesNotLieGuardTest extends TestCase
         $response = $this->actingAs($this->admin, 'user')
             ->post(route('admin.disputes.change-status'), [
                 'dispute_id' => $dispute->id,
-                'status' => 'disputed',
+                'status' => 'disputed', 'expected_status' => 'approved',
             ]);
 
         $response->assertRedirect();
 
-        $this->assertSame('pending', $dispute->fresh()->status,
+        $this->assertSame('approved', $dispute->fresh()->status,
             "**الملفُّ يقول «حُلّ» ولا ريالَ تحرّك.**\n"
             .'فالحفظُ وقع خارج معاملة حركة المال، فبقي القرارُ محفوظاً بعد '
             ."سقوطها — ويُغلَق الملفُّ على المشتكي إلى الأبد.\n"
@@ -121,11 +122,12 @@ class DisputeDecisionDoesNotLieGuardTest extends TestCase
     public function the_refusal_names_the_next_step(): void
     {
         $dispute = $this->openDispute('100000');
+        $dispute->update(['status' => 'approved']);
 
         $this->actingAs($this->admin, 'user')
             ->post(route('admin.disputes.change-status'), [
                 'dispute_id' => $dispute->id,
-                'status' => 'disputed',
+                'status' => 'disputed', 'expected_status' => 'approved',
             ])
             ->assertRedirect();
 
@@ -179,7 +181,8 @@ class DisputeDecisionDoesNotLieGuardTest extends TestCase
             ->get(route('admin.disputes.index'))
             ->assertOk()
             ->assertSee('بلاغات العملاء', false)
-            ->assertSee('نقلُ المبلغ', false);
+            ->assertSee('data-testid="dispute-approve"', false)
+            ->assertDontSee('data-testid="dispute-resolve"', false);
     }
 
     /**
@@ -240,6 +243,24 @@ class DisputeDecisionDoesNotLieGuardTest extends TestCase
         $this->post($url, $decision + ['expected_status' => 'approved'])->assertRedirect();
         $this->post($url, ['dispute_id' => $claim->id, 'status' => 'approved'])->assertRedirect();
         $this->assertSame('denied', $claim->fresh()->status);
+        $this->assertSame(0, Transaction::where('transaction_type', ADDED_DISPUTE_MONEY)->count());
+    }
+
+    public function test_transfer_requires_a_reviewed_claim_and_an_approved_screen(): void
+    {
+        $claim = $this->openDispute('100000');
+        $this->actingAs($this->admin, 'user');
+        $url = route('admin.disputes.change-status');
+        $decision = ['dispute_id' => $claim->id, 'status' => 'disputed'];
+        $this->post($url, $decision + ['expected_status' => 'pending'])->assertRedirect();
+        $this->assertStringContainsString('اقبل البلاغ', collect(session('toastr::messages'))->pluck('message')->implode(' '));
+        $this->assertSame('pending', $claim->fresh()->status);
+        $this->post($url, ['dispute_id' => $claim->id, 'status' => 'approved', 'expected_status' => 'pending'])->assertRedirect();
+        $this->get(route('admin.disputes.index', ['trx_type' => 'approved']))
+            ->assertOk()->assertSee('data-testid="dispute-resolve"', false);
+        $this->post($url, $decision)->assertRedirect();
+        $this->assertStringContainsString('اقبل البلاغ', collect(session('toastr::messages'))->pluck('message')->implode(' '));
+        $this->assertSame('approved', $claim->fresh()->status);
         $this->assertSame(0, Transaction::where('transaction_type', ADDED_DISPUTE_MONEY)->count());
     }
 }

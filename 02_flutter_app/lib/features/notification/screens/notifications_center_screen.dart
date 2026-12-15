@@ -65,7 +65,7 @@ class _NotificationsCenterScreenState extends State<NotificationsCenterScreen> {
       appBar: AppBar(
         title: const Text('الإشعارات'),
         actions: [
-          IconButton(icon: const Icon(Icons.gavel), tooltip: 'مطالبات التحويل الخاطئ', onPressed: () => Get.to(() => const WrongTransferClaimsScreen())),
+          IconButton(icon: const Icon(Icons.gavel), tooltip: 'wtc_title'.tr, onPressed: () => Get.to(() => const WrongTransferClaimsScreen())),
           IconButton(
             onPressed: _toggleVoice,
             tooltip: _voiceEnabled
