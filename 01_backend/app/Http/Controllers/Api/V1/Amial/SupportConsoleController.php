@@ -689,7 +689,7 @@ class SupportConsoleController extends Controller
 
         $data = $request->validate([
             'note' => 'nullable|string|max:500',
-            'owner_code' => ['sometimes', 'required', 'string', 'regex:/^[0-9]{6}$/D'],
+            'owner_code' => ['sometimes', 'required', 'string', 'regex:/^(?:[0-9]{6}|[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4})$/D'],
         ]);
         try {
             $handoff = bin2hex(random_bytes(12));
@@ -724,7 +724,7 @@ class SupportConsoleController extends Controller
     {
         if ($resp = $this->requireAdmin($request)) return $resp;
 
-        $data = $request->validate(['note' => 'required|string|min:5|max:500', 'owner_code' => ['sometimes', 'required', 'string', 'regex:/^[0-9]{6}$/D']]);
+        $data = $request->validate(['note' => 'required|string|min:5|max:500', 'owner_code' => ['sometimes', 'required', 'string', 'regex:/^(?:[0-9]{6}|[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4})$/D']]);
 
         try {
             $req = $this->approvals->reject($request->user(), $id, $data['note'], $data['owner_code'] ?? null);
@@ -931,7 +931,7 @@ class SupportConsoleController extends Controller
         if ($resp = $this->requireReason($request)) return $resp;
         $data = $request->validate([
             'reason'=>'required|string|min:5|max:500',
-            'owner_code'=>['sometimes','required','string','regex:/^[0-9]{6}$/D'],
+            'owner_code'=>['sometimes','required','string','regex:/^(?:[0-9]{6}|[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4})$/D'],
         ]);
         $actor = $request->user();
         $reason = trim($data['reason']);
@@ -1605,7 +1605,7 @@ class SupportConsoleController extends Controller
         // يرجع من تلقائه، والحسمُ ينقل مالاً ولا يرجع — ومن نقل مالَ
         // إنسانٍ إلى آخرَ يكتب لماذا.
         $data = $request->validate(['note' => 'required|string|min:5|max:500',
-            'preview_token' => 'nullable|string|size:64', 'owner_code' => 'nullable|string|regex:/^[0-9]{6}$/D']);
+            'preview_token' => 'nullable|string|size:64', 'owner_code' => 'nullable|string|regex:/^(?:[0-9]{6}|[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4})$/D']);
 
         $claim = \App\Models\WrongTransferClaim::where('claim_ulid', $ulid)->first();
 
