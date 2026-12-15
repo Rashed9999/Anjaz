@@ -217,6 +217,32 @@ class PlatformProfitDistributionTest extends TestCase
     }
 
     /** @test */
+    public function invalid_owner_step_up_cannot_approve_a_profit_withdrawal(): void
+    {
+        $owner = $this->soloOwner();
+        $request = $this->service()->requestAllocation(
+            $owner, '10', 'Owner requests a protected profit withdrawal', 'OWNER-PROFIT-BAD-2FA-001'
+        );
+
+        $this->mock(TwoFactorAuthService::class, function ($mock) {
+            $mock->shouldReceive('verify')->once()->andReturn(false);
+        });
+
+        try {
+            app(ApprovalService::class)->approve(
+                $owner, $request->id, 'Owner attempts approval with an invalid step-up code',
+                ownerCode: '000000'
+            );
+            $this->fail('Invalid owner 2FA must not approve a profit withdrawal.');
+        } catch (DomainException $error) {
+            $this->assertSame('OWNER_CODE_INVALID', $error->getMessage());
+        }
+
+        $this->assertSame('pending', $request->fresh()->status);
+        $this->assertSame(0, LedgerJournalEntry::where('source_type', PlatformProfitDistributionService::ALLOCATE)->count());
+    }
+
+    /** @test */
     public function guarded_profit_self_approval_remains_blocked_in_team_mode(): void
     {
         $owner = $this->soloOwner('team');
