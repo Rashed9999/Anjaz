@@ -220,13 +220,25 @@ class PlatformProfitDistributionService
     }
 
     /** Called only inside ApprovalService's locked approval transaction. */
-    public function execute(ApprovalRequest $request, User $checker): void
+    public function execute(ApprovalRequest $request, User $checker, bool $ownerSoloApproval = false): void
     {
         $this->assertActor($checker, true);
         $maker = User::findOrFail($request->maker_admin_id);
         $this->assertActor($maker);
+
+        $ownerSolo = $ownerSoloApproval
+            && $checker->isPlatformOwner()
+            && app(OwnerGovernanceService::class)->state(true)['mode'] === 'solo';
+        if ($ownerSoloApproval && (
+            !$ownerSolo
+            || !OwnerActionPolicy::supportsGuardedSoloApproval((string) $request->action_type)
+        )) {
+            throw new DomainException('PROFIT_OWNER_SOLO_FORBIDDEN');
+        }
+
         if (!DB::transactionLevel() || $request->status !== 'pending'
-            || (int) $request->maker_admin_id === (int) $checker->id
+            || ((int) $request->maker_admin_id === (int) $checker->id
+                && (!$ownerSolo || !$maker->isPlatformOwner()))
             || (int) $request->subject_user_id !== (int) Helpers::get_admin_id()
             || ($request->expires_at && $request->expires_at->isPast())) {
             throw new DomainException('PROFIT_APPROVAL_REQUIRED');
