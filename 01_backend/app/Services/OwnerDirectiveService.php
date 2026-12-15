@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\ApprovalRequest;
 use App\Models\User;
 use DomainException;
 use Illuminate\Support\Facades\DB;
@@ -97,6 +98,97 @@ final class OwnerDirectiveService
         if (!hash_equals($this->actionProof($fingerprint,$actor,'charity.payout.settlement',$reason,$subject,$revision),$proof)) {
             throw new DomainException('OWNER_FORBIDDEN');
         }
+    }
+
+    /**
+     * Dedicated guarded proof for the two platform-profit approval actions.
+     * It is not accepted by generic direct-action endpoints.
+     */
+    public function verifyProfitDistributionApproval(User $actor, ApprovalRequest $request, string $code, string $reason): string
+    {
+        $this->assertProfitDistributionRequest($request);
+        $reason = trim($reason);
+        if (mb_strlen($reason) < 10 || mb_strlen($reason) > 500) {
+            throw new DomainException('OWNER_REASON_REQUIRED');
+        }
+        $revision = app(OwnerGovernanceService::class)->assertDirective('profit.distribution.owner');
+        $fingerprint = $this->verify($actor, 'platform.treasury.issue', $code, $reason);
+
+        return $this->actionProof(
+            $fingerprint,
+            $actor,
+            'profit.distribution.owner',
+            $reason,
+            $this->profitDistributionSubject($request),
+            $revision
+        );
+    }
+
+    /**
+     * Lock the owner and solo-governance revision before locking the approval
+     * row. This preserves the owner -> governance -> approval lock order.
+     */
+    public function lockProfitDistributionApprovalContext(User $actor): array
+    {
+        if (DB::transactionLevel() === 0) {
+            throw new DomainException('OWNER_FORBIDDEN');
+        }
+
+        $owner = User::whereKey($actor->id)->lockForUpdate()->firstOrFail();
+        $fingerprint = $this->currentFingerprint($owner, 'platform.treasury.issue');
+        $revision = app(OwnerGovernanceService::class)->assertDirective('profit.distribution.owner', true);
+
+        return ['fingerprint' => $fingerprint, 'revision' => $revision];
+    }
+
+    /** Rebind the proof to the locked approval payload and current solo-mode revision. */
+    public function assertProfitDistributionApprovalCurrent(
+        User $actor,
+        ApprovalRequest $request,
+        string $reason,
+        string $proof,
+        array $context
+    ): void {
+        if (DB::transactionLevel() === 0 || !isset($context['fingerprint'], $context['revision'])) {
+            throw new DomainException('OWNER_FORBIDDEN');
+        }
+
+        $this->assertProfitDistributionRequest($request);
+        $expected = $this->actionProof(
+            (string) $context['fingerprint'],
+            $actor,
+            'profit.distribution.owner',
+            trim($reason),
+            $this->profitDistributionSubject($request),
+            (int) $context['revision']
+        );
+
+        if (!hash_equals($expected, $proof)) {
+            throw new DomainException('OWNER_FORBIDDEN');
+        }
+    }
+
+    private function assertProfitDistributionRequest(ApprovalRequest $request): void
+    {
+        if (!OwnerActionPolicy::supportsGuardedSoloApproval((string) $request->action_type)
+            || $request->status !== 'pending'
+            || ($request->expires_at && $request->expires_at->isPast())) {
+            throw new DomainException('PROFIT_APPROVAL_REQUIRED');
+        }
+    }
+
+    private function profitDistributionSubject(ApprovalRequest $request): array
+    {
+        return [
+            'id' => (int) $request->id,
+            'action_type' => (string) $request->action_type,
+            'subject_user_id' => (int) $request->subject_user_id,
+            'maker_admin_id' => (int) $request->maker_admin_id,
+            'status' => (string) $request->status,
+            'expires_at' => $request->expires_at?->toISOString(),
+            'payload' => $request->payload,
+            'request_reason' => (string) $request->reason,
+        ];
     }
 
     public function verifyRecovery(User $actor, string $code, string $reason, array $subject): string
