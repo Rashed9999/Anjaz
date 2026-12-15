@@ -1,0 +1,157 @@
+<?php
+
+namespace App\Http\Controllers\Admin;
+
+use App\Http\Controllers\Controller;
+use App\Models\ApprovalRequest;
+use App\Services\ApprovalService;
+use App\Models\Ledger\LedgerJournalEntry;
+use App\Services\PlatformProfitDistributionService;
+use App\Services\Treasury\ProfitDistributionSettings;
+use Brian2694\Toastr\Facades\Toastr;
+use Illuminate\Contracts\View\View;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+
+/**
+ * AMIAL-OWNER-CONTROL-360 · C — **مركزُ أرباح المنصّة.**
+ *
+ * المشكلةُ التي قالها المالك: «الرسومُ تُفرض ولا أعرف أين تذهب، ولا كيف
+ * أسحبها، رغم أنّ الأنظمة موجودة». والسببُ المقيس: المحرّكُ كان يعمل
+ * بمفاتيح بيئةٍ معطّلة افتراضًا، وشاشتُه مدفونةٌ في «الرسوم» بلا شرحٍ
+ * لمسار المال. فصارت هذه الشاشةُ:
+ *
+ *   ١) تقول أين المال: رسومٌ محقّقة · نقدٌ · مستحقٌّ للمالك · موزَّع.
+ *   ٢) تقول ما يمنع السحبَ **الآن** بسببٍ واحدٍ صريح.
+ *   ٣) تُتيح تفعيلَ السياسة من اللوحة بإثبات مالك (لا env).
+ *   ٤) تُدير الدورة: طلب → اعتمادٌ ثانٍ → إثباتُ صرفٍ خارجيّ موثّق.
+ */
+class PlatformProfitController extends Controller
+{
+    public function index(Request $request): View
+    {
+        $operator = Auth::guard('user')->user();
+        $service = app(PlatformProfitDistributionService::class);
+
+        $canView = $operator && $operator->hasPlatformPermission('platform.money.view');
+        $assessment = $canView ? $service->assessment() : null;
+        $readiness = $service->readiness();
+
+        $requests = $canView
+            ? ApprovalRequest::whereIn('action_type', ['profit_distribution', 'profit_distribution_paid'])
+                ->orderByDesc('id')->limit(40)->get()
+            : collect();
+
+        $entries = $canView
+            ? LedgerJournalEntry::whereIn('source_type', ['profit_distribution', 'profit_distribution_paid'])
+                ->orderByDesc('id')->limit(20)->get()
+            : collect();
+
+        return view('admin-views.amial.profits.index', [
+            'assessment' => $assessment,
+            'readiness' => $readiness,
+            'requests' => $requests,
+            'entries' => $entries,
+            'canManage' => (bool) ($operator?->hasPlatformPermission('platform.treasury.issue')),
+            'canDecide' => (bool) ($operator?->hasPlatformPermission('platform.treasury.issue')
+                && $operator?->hasPlatformPermission('platform.approvals.decide')),
+        ]);
+    }
+
+    public function updateSettings(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'enabled' => ['sometimes', 'boolean'],
+            'beneficiary' => ['nullable', 'string', 'max:160'],
+            'reserve' => ['nullable', 'string', 'max:32'],
+            'revision' => ['required', 'integer', 'min:0'],
+            'reason' => ['required', 'string', 'min:10', 'max:255'],
+            'owner_code' => ['required', 'string', 'regex:/^[0-9]{6}$/D'],
+        ]);
+
+        try {
+            app(ProfitDistributionSettings::class)->update(
+                $request->user(),
+                [
+                    'enabled' => $request->boolean('enabled'),
+                    'beneficiary' => (string) ($data['beneficiary'] ?? ''),
+                    'reserve' => (string) ($data['reserve'] ?? ''),
+                ],
+                (int) $data['revision'],
+                $data['reason'],
+                $data['owner_code'],
+            );
+            Toastr::success('حُفظت سياسة توزيع الأرباح.');
+        } catch (\Throwable $e) {
+            Toastr::error($e->getMessage());
+        }
+
+        return back();
+    }
+
+    public function request(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'amount' => ['required', 'regex:/^\d{1,16}(\.\d{1,4})?$/'],
+            'reference' => ['required', 'string', 'max:160'],
+            'reason' => ['required', 'string', 'min:10', 'max:500'],
+        ]);
+
+        try {
+            $approval = app(PlatformProfitDistributionService::class)->requestAllocation(
+                $request->user(), $data['amount'], $data['reason'], $data['reference']
+            );
+            Toastr::success('رُفع طلب توزيع برقم '.$approval->request_number.' — لا يخرج مالٌ قبل اعتماد مشرفٍ ثانٍ.');
+        } catch (\DomainException|\RuntimeException $e) {
+            Toastr::error($e->getMessage());
+        }
+
+        return back();
+    }
+
+    public function decide(Request $request, int $id): RedirectResponse
+    {
+        $data = $request->validate([
+            'decision' => ['required', 'in:approve,reject'],
+            'note' => ['required', 'string', 'min:5', 'max:500'],
+        ]);
+
+        $approval = ApprovalRequest::whereKey($id)
+            ->whereIn('action_type', ['profit_distribution', 'profit_distribution_paid'])
+            ->firstOrFail();
+
+        try {
+            $service = app(ApprovalService::class);
+            $data['decision'] === 'approve'
+                ? $service->approve($request->user(), $approval->id, $data['note'])
+                : $service->reject($request->user(), $approval->id, $data['note']);
+            Toastr::success('سُجّل القرار وقُيّد في الدفتر إن كان اعتمادًا.');
+        } catch (\DomainException|\RuntimeException $e) {
+            Toastr::error($e->getMessage());
+        }
+
+        return back();
+    }
+
+    public function pay(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'allocation_id' => ['required', 'integer', 'min:1'],
+            'cash_account' => ['required', 'in:TREASURY_CASH_RESERVE,TREASURY_BANK'],
+            'proof' => ['required', 'string', 'min:5', 'max:160'],
+            'reason' => ['required', 'string', 'min:10', 'max:500'],
+        ]);
+
+        try {
+            $approval = app(PlatformProfitDistributionService::class)->requestPaymentRecord(
+                $request->user(), (int) $data['allocation_id'], $data['cash_account'], $data['proof'], $data['reason']
+            );
+            Toastr::success('رُفع إثبات الصرف برقم '.$approval->request_number.' — ينتظر اعتمادًا ثانيًا.');
+        } catch (\DomainException|\RuntimeException $e) {
+            Toastr::error($e->getMessage());
+        }
+
+        return back();
+    }
+}

@@ -891,6 +891,24 @@ Route::prefix('fees')->name('fees.')->group(function () {
         Route::post('/profit/payment-record', [App\Http\Controllers\Admin\FeeSchemeController::class, 'recordProfitPayment'])->name('profit.payment-record');
     });
 
+    // AMIAL-OWNER-CONTROL-360 · C — **مركز أرباح المنصّة**: مسارُ المال كاملًا
+    // (رسومٌ → حقوق ملكية → مستحقٌّ للمالك → صرفٌ خارجيّ بإثبات) وإعدادُ
+    // السياسة من اللوحة بدل مفاتيح البيئة المعطّلة افتراضًا.
+    Route::prefix('profits')->name('profits.')->group(function () {
+        Route::get('/', [App\Http\Controllers\Admin\PlatformProfitController::class, 'index'])
+            ->middleware('platform:platform.money.view')->name('index');
+        Route::post('/settings', [App\Http\Controllers\Admin\PlatformProfitController::class, 'updateSettings'])
+            ->middleware('platform:platform.treasury.issue')->name('settings');
+        Route::post('/request', [App\Http\Controllers\Admin\PlatformProfitController::class, 'request'])
+            ->middleware('platform:platform.treasury.issue')->name('request');
+        Route::post('/pay', [App\Http\Controllers\Admin\PlatformProfitController::class, 'pay'])
+            ->middleware('platform:platform.treasury.issue')->name('pay');
+        Route::post('/{id}/decide', [App\Http\Controllers\Admin\PlatformProfitController::class, 'decide'])
+            ->whereNumber('id')
+            ->middleware(['platform:platform.treasury.issue', 'platform:platform.approvals.decide'])
+            ->name('decide');
+    });
+
     Route::post('/profit/distribution/{id}/decide', [App\Http\Controllers\Admin\FeeSchemeController::class, 'decideProfitDistribution'])
         ->whereNumber('id')->middleware(['platform:platform.fees.view', 'platform:platform.money.view',
             'platform:platform.treasury.issue', 'platform:platform.approvals.decide', 'throttle:6,1',

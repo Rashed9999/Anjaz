@@ -186,6 +186,9 @@
                 @if ($viewer?->hasPlatformPermission('platform.approvals.decide') && Route::has('admin.amial.charity.page'))
                     <a href="{{ route('admin.amial.charity.page') }}">➕ حملة خيرية · أنشئ واعتمد وألغِ</a>
                 @endif
+                @if ($viewer?->hasPlatformPermission('platform.money.view') && Route::has('admin.amial.fees.profits.index'))
+                    <a href="{{ route('admin.amial.fees.profits.index') }}">💰 أرباح المنصّة · من أين تأتي وكيف تُسحب</a>
+                @endif
                 @if ($viewer?->hasPlatformPermission('platform.settings.update') && Route::has('admin.notification.add-new'))
                     <a href="{{ route('admin.notification.add-new') }}">📣 إشعار جديد · اكتب وأرسل وأوقف</a>
                 @endif

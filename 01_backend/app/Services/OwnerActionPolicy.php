@@ -38,6 +38,8 @@ final class OwnerActionPolicy
     {
         if ($action === OwnerGovernanceService::CHANGE) return self::OWNER_DIRECT;
         if ($action === 'treasury.issue.funded') return self::OWNER_GUARDED;
+        // سياسةُ توزيع الأرباح قرارٌ ماليّ: مالكٌ بإثباتٍ مرتبطٍ بالطلب.
+        if ($action === 'profit.settings.update') return self::OWNER_DIRECT;
         $parts = explode('.', $action);
         if (count($parts) !== 3) {
             return null;
@@ -89,6 +91,7 @@ final class OwnerActionPolicy
         self::assertSolo($action);
         return match (true) {
             str_starts_with($action, 'service.'), $action === OwnerGovernanceService::CHANGE => 'platform.settings.update',
+            $action === 'profit.settings.update' => 'platform.treasury.issue',
             $action === 'security.unblock.device' => 'platform.customers.sessions',
             default => 'platform.approvals.decide',
         };
