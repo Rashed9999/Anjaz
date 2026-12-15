@@ -113,14 +113,21 @@ ReceiptDocumentAfterCommitTest + SmsOperationsJournalTest + ReviewQueueTest
 → 90 passed (228 assertions)
 ```
 
-### CI على SHA `b97dbd7c`
+### CI على SHA `b3af6b1f` — **نجحت كلها**
 
-| المسار | الحالة |
+Run `49423546126` · الحالة: **success**
+
+| الوظيفة | النتيجة |
 |---|---|
-| Saher AutoFix — focused security gates | **success** |
-| Amial Control Center — security and approval gates | **success** |
-| أميال باي — حارس KYC Biometric | **success** |
-| أميال باي — CI | in_progress عند كتابة هذا السطر |
+| فحص بنيوي | success |
+| dependency-audit | success |
+| اختبارات الباكند (PHPUnit) | **success** |
+| Flutter (تحليل + اختبار) | success |
+| بناء صورتَي Docker (Dockerfile · Dockerfile.prod) | success |
+| بناء APK (Linux) | success |
+| إطلاق نشرة Coolify | skipped (لا نشر من فرع PR) |
+
+**هذا يُغلق شرط «CI خضراء على SHA واحد»** — للمرة الأولى في هذا العمل.
 
 ## ما لم يُثبَت بعد (لا يُحسب نجاحًا)
 
