@@ -181,7 +181,8 @@ class NotificationService
         try {
             DB::afterCommit($afterCommit);
         } catch (\Throwable $e) {
-            // خارج transaction أو في driver قديم: لا نخسر القنوات بسبب hook.
+            // Never send a private financial notice for an uncommitted operation.
+            if ($privateNotice && DB::transactionLevel() > 0) throw $e;
             $afterCommit();
         }
     }

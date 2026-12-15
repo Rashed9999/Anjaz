@@ -147,6 +147,28 @@ class WrongTransferRecoveryGuardTest extends TestCase
      * المتاح.
      */
     /** @test */
+    public function both_parties_receive_persisted_notices_for_each_collection(): void
+    {
+        $tx = $this->sendMoney('100000');
+        $this->spendAtMerchant($this->salem, '60000');
+        $claim = $this->svc->resolve($this->svc->open($tx, '+967700111233'), null, 'ثبت الخطأ');
+        $this->creditWallet($this->salem, '2000');
+        $this->assertSame('2000.0000', $this->svc->collectReceivables());
+        $notices = \App\Models\AmialNotification::where('type', 'wrong_transfer_claim_notice')
+            ->where('data->claim_ulid', $claim->claim_ulid)->where('data->event', 'collected')->get();
+        $this->assertCount(2, $notices);
+        foreach ([$this->ahmed, $this->salem] as $party) {
+            $notice = $notices->firstWhere('user_id', $party->id);
+            $this->assertNotNull($notice);
+            $this->assertSame('2000.0000', $notice->data['amount']);
+            $this->assertSame('58000.0000', $notice->data['outstanding']);
+        }
+        $this->assertSame('0.0000', $this->svc->collectReceivables());
+        $this->assertSame(2, \App\Models\AmialNotification::where('type', 'wrong_transfer_claim_notice')
+            ->where('data->claim_ulid', $claim->claim_ulid)->where('data->event', 'collected')->count());
+    }
+
+    /** @test */
     public function collection_never_takes_more_than_what_is_owed(): void
     {
         $tx = $this->sendMoney('100000');
