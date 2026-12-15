@@ -644,8 +644,8 @@
         }
         const owner = IS_PLATFORM_OWNER && !isBlock;
         if (owner && reason.trim().length < 10) { await dialog.show('سبب قرار المالك 10 أحرف على الأقل.'); return; }
-        const code = owner ? await dialog.request('رمز المصادقة الجديد (6 أرقام)', {title:'تأكيد رفع الحظر',inputType:'password'}) : null;
-        if (owner && !/^[0-9]{6}$/.test(code || '')) return;
+        const code = owner ? await dialog.request('رمز المصادقة من 6 أرقام أو رمز الاسترداد', {title:'تأكيد رفع الحظر',inputType:'password'}) : null;
+        if (owner && !/^(?:[0-9]{6}|[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4})$/.test(code || '')) return;
         const j = await post(`/devices/${b.dataset.row}/${b.dataset.do}`, {reason: reason.trim(), ...(owner ? {owner_code:code} : {})});
         await dialog.show(j.message || (j.success ? 'تم' : 'فشل'), j.success ? 'تم الإجراء' : 'تعذّر الإجراء');
         loadDevices(parseInt(b.dataset.user, 10));
@@ -899,7 +899,7 @@
             let ownerCode = null;
             if (resolve && IS_WRONG_TRANSFER_OWNER) {
                 ownerCode = prompt('رمز المصادقة للمالك (6 أرقام)');
-                if (!ownerCode || !/^[0-9]{6}$/.test(ownerCode)) return;
+                if (!ownerCode || !/^(?:[0-9]{6}|[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4})$/.test(ownerCode)) return;
             }
             j = await post('/wrong-transfer/' + encodeURIComponent(ulid) + (resolve ? '/resolve' : '/reject'),
                 {note: note.trim(), ...(resolve ? {preview_token: resolve.dataset.preview} : {}),
@@ -971,7 +971,7 @@
         if (!dialog) return;
         const id = b.dataset.id;
         const owner = b.dataset.owner === '1';
-        const stepUp = async () => dialog.request('رمز المصادقة الجديد (6 أرقام)', {title: 'تأكيد قرار المالك', inputType: 'password'});
+        const stepUp = async () => dialog.request('رمز المصادقة من 6 أرقام أو رمز الاسترداد', {title: 'تأكيد قرار المالك', inputType: 'password'});
         if (b.dataset.apr === 'approve') {
             let identity;
             if (b.dataset.action === 'reset_pin') {
@@ -982,7 +982,7 @@
             if (note === null) return;
             if (owner && note.trim().length < 10) { await dialog.show('سبب القرار 10 أحرف على الأقل'); return; }
             const code = owner ? await stepUp() : null;
-            if (owner && !/^[0-9]{6}$/.test(code || '')) return;
+            if (owner && !/^(?:[0-9]{6}|[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4})$/.test(code || '')) return;
             const j = await post(`/approvals/${id}/approve`, {note, identification_number: identity, ...(owner ? {owner_code: code} : {})});
             if (j.success && j.meta?.in_person_code) {
                 await dialog.show('سلّم هذا الرمز حضورياً للعميل فقط: ' + j.meta.in_person_code, 'رمز استعادة للاستخدام مرة واحدة');
@@ -996,7 +996,7 @@
                 return;
             }
             const code = owner ? await stepUp() : null;
-            if (owner && !/^[0-9]{6}$/.test(code || '')) return;
+            if (owner && !/^(?:[0-9]{6}|[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4})$/.test(code || '')) return;
             const j = await post(`/approvals/${id}/reject`, {note: note.trim(), ...(owner ? {owner_code: code} : {})});
             await dialog.show(j.message || (j.success ? 'رُفض' : 'فشل'), j.success ? 'تم الرفض' : 'تعذّر الرفض');
         }
