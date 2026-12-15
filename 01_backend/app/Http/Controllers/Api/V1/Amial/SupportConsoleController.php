@@ -1417,8 +1417,12 @@ class SupportConsoleController extends Controller
         $data = $request->validate([
             'transaction_id' => 'required|string|max:64',
             'intended_phone' => 'nullable|string|max:32',
+            'claim_type' => 'required|in:wrong_recipient,unauthorized,fraud,technical_error,commercial_dispute',
         ]);
 
+        if ($data['claim_type'] !== 'wrong_recipient') {
+            return $this->error('CLAIM_TYPE_REQUIRES_SPECIALIST', 'هذا البلاغ يحتاج مسار التحقيق المختص؛ لم يُفتح حجز تحويل خاطئ.', 422);
+        }
         try {
             $claim = app(\App\Services\WrongTransferRecoveryService::class)->open(
                 $data['transaction_id'],

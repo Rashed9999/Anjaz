@@ -757,6 +757,7 @@
                 <div class="input-group input-group-sm">
                     <span class="input-group-text">الرقم الذي قصده</span>
                     <input class="form-control" id="wtc-phone" placeholder="اختياري — وهو أقوى إشارةٍ في التقدير">
+                    <select id="wtc-type" class="form-control mb-2"><option value="">حدد نوع البلاغ</option><option value="wrong_recipient">خطأ في رقم المستلم</option><option value="unauthorized">عملية غير مصرح بها</option><option value="fraud">احتيال</option><option value="technical_error">خطأ تقني</option><option value="commercial_dispute">نزاع تجاري</option></select>
                     <button class="btn btn-warning" id="wtc-open" data-wtc-tx="${esc(t.transaction_id)}" data-testid="wtc-open">فتح بلاغ تحويل خاطئ</button>
                 </div>
             </div>` : '';
@@ -849,6 +850,7 @@
         if (open) {
             j = await post('/wrong-transfer/open', {
                 transaction_id: open.dataset.wtcTx,
+                claim_type: (document.getElementById('wtc-type') || {}).value || '',
                 intended_phone: (document.getElementById('wtc-phone') || {}).value || null,
                 idempotency_key: 'wtc-open-' + open.dataset.wtcTx,
             });

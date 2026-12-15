@@ -182,7 +182,7 @@ class WrongTransferRecoveryService
                 'claimed_intended_phone' => $intendedPhone,
                 'status' => WrongTransferClaim::OPEN,
                 'risk_score' => $assessment['score'],
-                'risk_signals' => $assessment['signals'],
+                'risk_signals' => $assessment['signals'] + ['claim_type' => 'wrong_recipient'],
                 'opened_by' => $openedBy,
                 'hold_expires_at' => now()->addHours(self::HOLD_HOURS),
             ]);
@@ -495,6 +495,9 @@ class WrongTransferRecoveryService
             }
             app(WrongTransferProtectionService::class)->assertNoPendingObjection($claim);
             if ($adminId !== null) {
+                if (!$claim->created_at || $claim->created_at->copy()->addHours(24)->isFuture()) {
+                    throw new \DomainException('يجب إتاحة 24 ساعة على الأقل للمستلم للاعتراض قبل القرار الإداري.');
+                }
                 $actor = User::findOrFail($adminId);
                 if (!$actor->hasPlatformPermission('platform.disputes.decide') || in_array($adminId, [(int) $claim->claimant_user_id, (int) $claim->recipient_user_id], true)) {
                     throw new \DomainException('قرار غير مصرح أو تضارب مصالح.');
