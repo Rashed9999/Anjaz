@@ -229,8 +229,12 @@ class LoginController extends Controller
                     $locked, 'platform.staff.manage', $fingerprint
                 );
 
-                $existingHash = $this->loginPins->hashFor((int) $locked->id);
-                if ($existingHash && Hash::check($data['new_login_pin'], $existingHash)) {
+                $pinRow = DB::table('platform_login_pins')
+                    ->where('user_id', $locked->id)
+                    ->lockForUpdate()
+                    ->first();
+                $existingHash = $pinRow?->pin_hash;
+                if ($existingHash && Hash::check($data['new_login_pin'], (string) $existingHash)) {
                     throw new \DomainException('PIN_UNCHANGED');
                 }
 
