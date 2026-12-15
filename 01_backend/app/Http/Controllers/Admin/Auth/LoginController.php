@@ -207,11 +207,8 @@ class LoginController extends Controller
             return back()->withErrors(['owner_recovery' => 'تعذّر التحقق من بيانات استعادة المالك.']);
         }
 
-        $currentHash = $this->loginPins->hashFor((int) $owner->id);
-        if ($currentHash && Hash::check($data['new_login_pin'], $currentHash)) {
-            return back()->withErrors(['new_login_pin' => 'اختر PIN مختلفاً عن الرمز الحالي.']);
-        }
-
+        // Do not compare against the current PIN until after 2FA has passed;
+        // otherwise the public endpoint could become a PIN-guessing oracle.
         $reason = 'استعادة رمز PIN للمالك بعد نسيانه والتحقق من كلمة المرور والمصادقة الثنائية';
         try {
             $fingerprint = app(\App\Services\OwnerDirectiveService::class)->verify(
