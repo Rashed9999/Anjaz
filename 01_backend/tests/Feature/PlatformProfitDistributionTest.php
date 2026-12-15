@@ -10,7 +10,10 @@ use App\Services\ApprovalService;
 use App\Services\LedgerService;
 use App\Services\PlatformProfitDistributionService;
 use App\Services\PlatformRoleService;
+use App\Services\TwoFactorAuthService;
+use App\Services\OwnerGovernanceService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 use DomainException;
 
@@ -82,6 +85,110 @@ class PlatformProfitDistributionTest extends TestCase
     private function balance(string $code): string
     {
         return (string) LedgerAccount::where('account_code', $code)->firstOrFail()->current_balance;
+    }
+
+    private function soloOwner(string $mode = 'solo'): User
+    {
+        $owner = User::factory()->create([
+            'type' => ADMIN_TYPE,
+            'role' => 'super_admin',
+            'is_active' => 1,
+            'two_factor_enabled' => true,
+            'two_factor_confirmed_at' => now(),
+            'two_factor_secret' => 'test-owner-secret',
+        ]);
+        config(['amial.control_owner_id' => $owner->id]);
+
+        DB::table('operational_settings')->updateOrInsert(
+            ['key' => OwnerGovernanceService::KEY],
+            [
+                'group_key' => 'governance',
+                'value_type' => 'json',
+                'is_secret' => false,
+                'value_json' => json_encode($mode, JSON_THROW_ON_ERROR),
+                'version' => 1,
+                'reason' => 'Test owner governance mode',
+                'updated_by' => $owner->id,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
+        );
+
+        return $owner->fresh();
+    }
+
+    /** @test */
+    public function configured_owner_without_employee_role_can_approve_and_record_own_profit_in_solo_mode(): void
+    {
+        $owner = $this->soloOwner();
+        $this->assertSame(0, DB::table('admin_user_roles')->where('user_id', $owner->id)->count());
+
+        $this->mock(TwoFactorAuthService::class, function ($mock) use ($owner) {
+            $mock->shouldReceive('verify')->twice()
+                ->withArgs(fn ($candidate, $code) => (int) $candidate->id === (int) $owner->id && $code === 'ABCD-1234')
+                ->andReturn(true);
+        });
+
+        $service = $this->service();
+        $approval = app(ApprovalService::class);
+        $allocation = $service->requestAllocation(
+            $owner, '50', 'Owner requests a verified platform profit withdrawal', 'OWNER-PROFIT-SOLO-001'
+        );
+
+        $approval->approve(
+            $owner, $allocation->id, 'Owner verifies available profit allocation and beneficiary',
+            ownerCode: 'ABCD-1234'
+        );
+
+        $this->assertSame('approved', $allocation->fresh()->status);
+        $this->assertSame('50.0000', $this->balance('PLATFORM_PROFIT_PAYABLE'));
+        $this->assertSame(1, LedgerJournalEntry::where('source_type', PlatformProfitDistributionService::ALLOCATE)->count());
+
+        // This step records a transfer already executed outside the platform;
+        // it does not call a bank or create an external transfer.
+        $payment = $service->requestPaymentRecord(
+            $owner,
+            $allocation->id,
+            'TREASURY_CASH_RESERVE',
+            'BANK-OWNER-SOLO-001',
+            'Owner verified completed external payment to configured beneficiary'
+        );
+        $approval->approve(
+            $owner, $payment->id, 'Owner verifies external payment evidence and exact amount',
+            ownerCode: 'ABCD-1234'
+        );
+
+        $this->assertSame('approved', $payment->fresh()->status);
+        $this->assertSame('0.0000', $this->balance('PLATFORM_PROFIT_PAYABLE'));
+        $this->assertSame('940.0000', $this->balance('TREASURY_CASH_RESERVE'));
+        $this->assertSame(1, LedgerJournalEntry::where('source_type', PlatformProfitDistributionService::PAID)->count());
+        $this->assertDatabaseHas('audit_decisions', [
+            'actor_user_id' => $owner->id,
+            'action' => 'APPROVAL_GRANTED',
+            'decision_code' => 'PROFIT_DISTRIBUTION_PAID',
+        ]);
+    }
+
+    /** @test */
+    public function guarded_profit_self_approval_remains_blocked_in_team_mode(): void
+    {
+        $owner = $this->soloOwner('team');
+        $request = $this->service()->requestAllocation(
+            $owner, '10', 'Owner requests profit allocation in team mode', 'OWNER-PROFIT-TEAM-001'
+        );
+
+        try {
+            app(ApprovalService::class)->approve(
+                $owner, $request->id, 'Owner attempts self approval while team mode is active',
+                ownerCode: '123456'
+            );
+            $this->fail('Team mode must require an independent checker.');
+        } catch (DomainException $error) {
+            $this->assertSame('INDEPENDENT_APPROVAL_REQUIRED', $error->getMessage());
+        }
+
+        $this->assertSame('pending', $request->fresh()->status);
+        $this->assertSame(0, LedgerJournalEntry::where('source_type', PlatformProfitDistributionService::ALLOCATE)->count());
     }
 
     /** @test */
