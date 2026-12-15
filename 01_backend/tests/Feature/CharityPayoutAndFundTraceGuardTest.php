@@ -433,7 +433,8 @@ class CharityPayoutAndFundTraceGuardTest extends TestCase
     public function test_owner_can_pay_charity_settlement_with_a_one_time_2fa_recovery_code(): void
     {
         $row = $this->pendingSettlement('200.0000');
-        $recipient = User::factory()->create(['phone' => '967100000078', 'is_active' => true]);
+        // The wallet recipient must match the verified organization's registered contact phone.
+        $recipient = User::factory()->create(['phone' => $this->org->contact_phone, 'is_active' => true]);
         EMoney::create(['user_id' => $recipient->id, 'current_balance' => '0.0000']);
         config()->set('amial.control_owner_id', $this->admin->id);
         DB::table('admin_user_roles')->where('user_id', $this->admin->id)->delete();
