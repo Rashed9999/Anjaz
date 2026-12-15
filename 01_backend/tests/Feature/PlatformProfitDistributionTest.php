@@ -175,7 +175,7 @@ class PlatformProfitDistributionTest extends TestCase
     {
         $owner = $this->soloOwner();
         $this->mock(TwoFactorAuthService::class, function ($mock) use ($owner) {
-            $mock->shouldReceive('verify')->once()
+            $mock->shouldReceive('verify')->twice()
                 ->withArgs(fn ($candidate, $code) => (int) $candidate->id === (int) $owner->id && $code === 'ABCD-1234')
                 ->andReturn(true);
         });
@@ -214,6 +214,33 @@ class PlatformProfitDistributionTest extends TestCase
 
         $this->assertSame('approved', $request->fresh()->status);
         $this->assertSame('25.0000', $this->balance('PLATFORM_PROFIT_PAYABLE'));
+
+        $this->post(route('admin.amial.fees.profits.pay'), [
+            'allocation_id' => $request->id,
+            'cash_account' => 'TREASURY_CASH_RESERVE',
+            'proof' => 'BANK-OWNER-WEB-001',
+            'reason' => 'Owner confirms the external bank transfer was completed',
+            'idempotency_key' => (string) \Illuminate\Support\Str::uuid(),
+        ])->assertRedirect()->assertSessionHas('profit_approval');
+
+        $payment = ApprovalRequest::where('action_type', PlatformProfitDistributionService::PAID)->firstOrFail();
+
+        $this->actingAs($owner, 'user')
+            ->get('/admin/amial/fees/profits')
+            ->assertOk()
+            ->assertSee('اعتماد السحب');
+
+        $this->post(route('admin.amial.fees.profits.decide', $payment->id), [
+            'decision' => 'approve',
+            'note' => 'Owner verifies the external bank reference and confirms the amount',
+            'owner_code' => 'ABCD-1234',
+            'idempotency_key' => (string) \Illuminate\Support\Str::uuid(),
+        ])->assertRedirect()->assertSessionHas('profit_decision');
+
+        $this->assertSame('approved', $payment->fresh()->status);
+        $this->assertSame('0.0000', $this->balance('PLATFORM_PROFIT_PAYABLE'));
+        $this->assertSame('965.0000', $this->balance('TREASURY_CASH_RESERVE'));
+        $this->assertSame(1, LedgerJournalEntry::where('source_type', PlatformProfitDistributionService::PAID)->count());
     }
 
     /** @test */
